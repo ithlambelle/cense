@@ -47,6 +47,17 @@ function match(answers: unknown, rewardsFor?: RewardsLookup) {
 }
 
 describe("ResultsView", () => {
+  it("only adds ongoing estimates when explicitly supplied, with unchanged cards", () => {
+    const view = match(ALL_SIX);
+    const { unmount } = render(<ResultsView view={view} />);
+    expect(screen.queryByText(/ongoing rewards per year/)).toBeNull();
+    unmount();
+    render(<ResultsView view={view} explanations={{ [view.options[0].card.id]: { ongoingRewardsCents: 4200 } }} />);
+    expect(screen.getByText(/About \$42 in ongoing rewards per year/)).toBeTruthy();
+    expect(screen.getByText("Matches the criteria you shared")).toBeTruthy();
+    expect(screen.getAllByRole("heading", { level: 3 }).map(x => x.textContent)).toEqual(view.options.map(x => cardDisplayName(x.card)));
+  });
+
   it("sends an unfinished quiz back to the quiz, counting what is left as Home does", () => {
     const { unmount } = render(<ResultsView view={{ kind: "quiz_unfinished" }} />);
     expect(screen.getByRole("link", { name: "Start the quiz" }).getAttribute("href")).toBe("/quiz?from=results");
