@@ -2,7 +2,7 @@
 -- rules for Plaid transactions in the database (US-14,
 -- 20261106210000_plaid_transactions.sql and
 -- 20261113000000_plaid_transactions_item_binding.sql): who can touch
--- plaid.transactions and its functions, the 730-day window, what counts as
+-- plaid.transactions and its functions, that rows of any age are kept, what counts as
 -- spending, the cap of 10,000 rows per student, that a sync only lands on the
 -- Item and cursor it was read from, and what deletes the rows.
 -- Run with `npx supabase test db` on the local stack (CI does this in the e2e
@@ -15,7 +15,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(64);
+select plan(59);
 
 -- ana and ben have a linked bank, cap fills up to the limit, nobank has none,
 -- and relink disconnects and links a new bank while a sync is in flight.
@@ -71,10 +71,8 @@ select ok(not has_function_privilege('anon', 'public.apply_plaid_transactions_sy
   'anon cannot save a sync');
 select ok(not has_function_privilege('anon', 'public.spending_by_category(integer)', 'execute'), 'anon cannot read spending');
 select ok(not has_function_privilege('anon', 'public.income_by_month(integer)', 'execute'), 'anon cannot read income');
-select ok(not has_function_privilege('anon', 'public.purge_old_plaid_transactions()', 'execute'), 'anon cannot purge');
-select ok(not has_function_privilege('authenticated', 'public.purge_old_plaid_transactions()', 'execute'), 'students cannot purge');
-select ok(has_function_privilege('service_role', 'public.purge_old_plaid_transactions()', 'execute'),
-  'the daily job (service role) can purge');
+-- Rows stay while the bank is linked (20261119000000): no delete by age.
+select ok(to_regprocedure('public.purge_old_plaid_transactions()') is null, 'there is no daily purge by age');
 
 -- anon, as the Data API runs it
 set local role anon;
@@ -95,7 +93,7 @@ select is(public.apply_plaid_transactions_sync('item-ana', null,
     pg_temp.txn('ana-loan', 6, 3000, 'LOAN_PAYMENTS'),
     pg_temp.txn('ana-pay', 2, -48000, 'INCOME'),
     pg_temp.txn('ana-edge', 730, 777),
-    pg_temp.txn('ana-old', 731, 999)),
+    pg_temp.txn('ana-old', 1100, 999)),
   '[]', '[]', 'c1'), true, 'a student saves their own sync');
 select is(public.plaid_transactions_cursor('item-ana'), 'c1', 'and the cursor moves with it');
 select is(public.plaid_transactions_cursor('item-other'), null, 'a cursor is read only for the caller''s own Item');
@@ -119,10 +117,10 @@ select is((select counterparty_name || ' / ' || location_city || ', ' || locatio
            from plaid.transactions where transaction_id = 'ana-trip'),
   'Blue Bottle Coffee / Brooklyn, NY / 2600', 'and never wipes them, while updating the rest');
 
-select is((select count(*)::int from plaid.transactions where transaction_id = 'ana-old'), 0,
-  'a transaction 731 days old is never stored');
+select is((select count(*)::int from plaid.transactions where transaction_id = 'ana-old'), 1,
+  'a transaction 3 years old is stored, since rows stay while the bank is linked');
 select is((select count(*)::int from plaid.transactions where transaction_id = 'ana-edge'), 1,
-  'one exactly 730 days old is kept');
+  'and so is one 2 years old');
 select is((select merchant_name || ' / ' || account_id from plaid.transactions where transaction_id = 'ana-food'),
   'Chipotle / acc-1', 'the merchant name and account id are kept for bill detection and card spending');
 
@@ -153,18 +151,6 @@ set local "request.jwt.claims" to '{"role": "authenticated"}';
 select throws_ok($$select public.apply_plaid_transactions_sync('item-none', null, '[]', '[]', '[]', 'n1')$$, '28000', null,
   'a session with no student is refused');
 reset role;
-
--- the daily purge
-insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents)
-values ('d0000000-0000-4000-8000-000000000001', 'ana-stale', 'acc-1', current_date - 800, 500),
-  ('d0000000-0000-4000-8000-000000000001', 'ana-last-year', 'acc-1', current_date - 400, 500);
-set local role service_role;
-select is(public.purge_old_plaid_transactions(), 1, 'the purge deletes what is older than 730 days');
-reset role;
-select is((select count(*)::int from plaid.transactions where transaction_id in ('ana-stale', 'ana-edge')), 1,
-  'and keeps what is 730 days old or newer');
-select is((select count(*)::int from plaid.transactions where transaction_id = 'ana-last-year'), 1,
-  'a transaction from last year (400 days) is kept');
 
 -- the cap: 10,000 rows per student
 insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents)

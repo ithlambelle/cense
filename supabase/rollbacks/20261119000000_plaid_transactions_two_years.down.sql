@@ -1,8 +1,9 @@
 -- Undo 20261119000000_plaid_transactions_two_years.sql: back to 180 days and
--- the sync as in 20261116000000. The three new columns are dropped with
--- whatever they hold. Rows between 180 and 730 days old are kept until the
--- next daily purge deletes them. Run by hand in the Supabase SQL editor,
--- cense-preview first. Safe to run again.
+-- the sync as in 20261116000000, with the daily purge put back. The three
+-- new columns are dropped with whatever they hold. Rows older than 180 days
+-- are deleted by the next daily purge only if the app that calls it is
+-- deployed again. Run by hand in the Supabase SQL editor, cense-preview
+-- first. Safe to run again.
 
 create or replace function public.apply_plaid_transactions_sync(
   p_item_id text,

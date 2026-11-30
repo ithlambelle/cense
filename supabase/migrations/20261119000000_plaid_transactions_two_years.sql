@@ -1,34 +1,38 @@
--- Created with Claude Code (2026-11-19). Keep 2 years of bank transactions
--- instead of 180 days, and make room for the other party's name and the
--- place of each one.
+-- Created with Claude Code (2026-11-19, changed 2026-11-29). Keep bank
+-- transactions for as long as the bank stays linked, instead of 180 days,
+-- and make room for the other party's name and the place of each one.
 --
--- Why: the team decided on Nov 18 to keep 2 years (Ben, after the call with
--- Aditya on Nov 17). 180 days misses twice-a-year bills like insurance and
--- never covers a full school year. The other party's name and the city and
--- state help name merchants Plaid leaves blank and tell a trip from a normal
--- week. The bank consent line already says "up to 2 years" (#125).
+-- Why: after the call with Aditya on Nov 17, the team first chose 2 years
+-- (Nov 18), then (Ben, Nov 22) chose to keep transactions while the bank
+-- stays linked, with no delete by age: 180 days misses twice-a-year bills
+-- like insurance and never covers a full school year. Plaid sends up to 2
+-- years when a bank is linked. Rows still go when the student disconnects
+-- the bank or deletes their account; accounts with no sign-in for 24 months
+-- will be deleted in a separate change. The 10,000-row cap and the bank
+-- consent line ("up to 2 years", #125) are unchanged here. The other party's
+-- name and the city and state help name merchants Plaid leaves blank and
+-- tell a trip from a normal week.
 --
 -- What this does:
 -- 1. plaid.transactions gets `counterparty_name` (Plaid's counterparty name,
 --    up to 100 characters), `location_city` (up to 100) and `location_state`
 --    (Plaid's region, up to 50). All three stay in the private plaid schema,
---    are empty until the app sends them (Mabelle's change to the sync and to
---    the link), and are deleted with the bank link like the rest of the row.
--- 2. apply_plaid_transactions_sync() keeps rows up to 730 days old (was 180)
---    and saves the three new fields; a sync that does not send them never
---    wipes ones already saved. Everything else as in 20261116000000.
--- 3. purge_old_plaid_transactions() deletes only what is older than 730 days.
---
--- Banks linked before the app asks Plaid for 730 days still only have the
--- 180 days Plaid fetched when they were linked: Plaid sets that once per
--- link. Nothing older than 180 days is deleted from the day this runs.
+--    are empty until the app sends them (Mabelle's change to the sync), and
+--    are deleted with the bank link like the rest of the row.
+-- 2. apply_plaid_transactions_sync() no longer skips old rows (it skipped
+--    rows over 180 days old), and saves the three new fields; a sync that
+--    does not send them never wipes ones already saved. Everything else as
+--    in 20261116000000, including the 10,000-row cap.
+-- 3. purge_old_plaid_transactions(), the daily delete by age, is dropped.
+--    The app stops calling it in the same change; an older app that still
+--    calls it only logs plaid_purge_failed and carries on.
 --
 -- Applied by hand in the Supabase SQL editor after
 -- 20261116000000_plaid_transaction_descriptions.sql: cense-preview first,
--- then production. Either order with the app code is safe: the app drops
--- rows older than its own window before sending, and this function ignores
--- fields it is not sent. Safe to run again. Undo:
--- supabase/rollbacks/20261119000000_plaid_transactions_two_years.down.sql.
+-- then production. Safe to run again, and safe on a database that already
+-- ran the earlier 730-day version of this file. Apply it before the app
+-- deploys, so the sync stops skipping rows when the app stops dropping them.
+-- Undo: supabase/rollbacks/20261119000000_plaid_transactions_two_years.down.sql.
 
 -- 1. The three fields.
 alter table plaid.transactions add column if not exists counterparty_name text;
@@ -44,7 +48,7 @@ alter table plaid.transactions drop constraint if exists transactions_location_s
 alter table plaid.transactions add constraint transactions_location_state_check
   check (char_length(location_state) between 1 and 50);
 
--- 2. The sync keeps 730 days and saves the three fields.
+-- 2. The sync keeps rows of any age and saves the three fields.
 create or replace function public.apply_plaid_transactions_sync(
   p_item_id text,
   p_start_cursor text,
@@ -100,7 +104,6 @@ begin
         pending boolean, category text, category_detailed text, merchant_name text, description text, payment_app text,
         counterparty_name text, location_city text, location_state text)
   ) x
-  where x.posted_on >= current_date - 730
   order by x.transaction_id, x.source desc, x.ord desc
   on conflict (student_id, transaction_id) do update set
     account_id = excluded.account_id,
@@ -138,23 +141,5 @@ $$;
 revoke execute on function public.apply_plaid_transactions_sync(text, text, jsonb, jsonb, jsonb, text) from public, anon;
 grant execute on function public.apply_plaid_transactions_sync(text, text, jsonb, jsonb, jsonb, text) to authenticated;
 
--- 3. The daily purge, run by the reminders cron (service role): every
--- transaction older than 730 days, for every student, including students who
--- stopped syncing. Returns the number deleted.
-create or replace function public.purge_old_plaid_transactions()
-returns integer
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_deleted integer;
-begin
-  delete from plaid.transactions where posted_on < current_date - 730;
-  get diagnostics v_deleted = row_count;
-  return v_deleted;
-end;
-$$;
-
-revoke execute on function public.purge_old_plaid_transactions() from public, anon, authenticated;
-grant execute on function public.purge_old_plaid_transactions() to service_role;
+-- 3. No delete by age: rows stay while the bank is linked.
+drop function if exists public.purge_old_plaid_transactions();
