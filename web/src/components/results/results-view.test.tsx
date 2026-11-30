@@ -229,7 +229,7 @@ describe("ResultsView", () => {
     const view = match(ALL_SIX);
     render(<ResultsView view={view} />);
     const details = view.options.map((option) => option.fit.reasons[0]);
-    expect(details).toEqual([NO_HISTORY_STUDENT_CARD, NO_HISTORY_STUDENT_CARD, "Made for people starting with no credit history, like you."]);
+    expect(details).toEqual([NO_HISTORY_STUDENT_CARD, "Made for people starting with no credit history, like you.", NO_HISTORY_STUDENT_CARD]);
     expect(details).not.toContain("You meet what the issuer says this card is for.");
     expect(screen.getAllByText(NO_HISTORY_STUDENT_CARD)).toHaveLength(2);
     expect(screen.getByText("Made for people starting with no credit history, like you.")).toBeTruthy();
