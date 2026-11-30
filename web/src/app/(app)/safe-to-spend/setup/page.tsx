@@ -23,6 +23,7 @@ export default async function SafeToSpendSetupPage({ searchParams }: PageProps<"
   const step = Number.isInteger(raw) && raw >= 1 && raw <= SET_ASIDE_STEP ? raw : 1;
   return (
     <SetupFlow
+      studentOptions={process.env.CENSE_STUDENT_MONEY_UI === "true"}
       step={step}
       savedBills={loaded.value.bills}
       savedSetAsideCents={loaded.value.setAsideCents}

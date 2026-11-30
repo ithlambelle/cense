@@ -24,8 +24,10 @@ export function YourMoneyView({
   data,
   budget,
   today,
+  explain = false,
 }: {
   tab: YourMoneyTab;
+  explain?: boolean;
   data: SafeToSpendData;
   // This month's budget; null only when it could not be read, and then the
   // This month tab loads its page instead of switching in place.
@@ -90,9 +92,9 @@ export function YourMoneyView({
             {/* A quick fade as the rows change, none with reduced motion. */}
             <div key={tab} className="flex flex-1 flex-col gap-2 motion-safe:animate-[tab-fade_180ms_ease-out]">
               {tab === "month" && budget ? (
-                <MonthTab budget={budget} shared={shared} />
+                <MonthTab explain={explain} budget={budget} shared={shared} />
               ) : (
-                <TodayTab data={data} today={today} shared={shared} />
+                <TodayTab explain={explain} data={data} today={today} shared={shared} />
               )}
             </div>
           </MoneyTabsContext.Provider>

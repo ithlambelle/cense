@@ -40,7 +40,7 @@ const HELLO_ART = { src: "/mascot/astro-pig/hello.png", srcSet: "/mascot/astro-p
 const GO_ART = { src: "/mascot/astro-pig/thumbs-up.png", srcSet: "/mascot/astro-pig/thumbs-up.png 1x, /mascot/astro-pig/thumbs-up@2x.png 2x" };
 
 // `next` is where "Let's go" leads, decided on the server.
-export function WelcomeFlow({ next }: { next: string }) {
+export function WelcomeFlow({ next, quizFirst = false }: { next: string; quizFirst?: boolean }) {
   const [stage, setStage] = useState<WelcomeStage>("hello");
 
   // W2's art loads while W1 plays, so Penny's thumbs up is ready on time.
@@ -56,7 +56,7 @@ export function WelcomeFlow({ next }: { next: string }) {
     <div className="flex min-h-dvh justify-center bg-navy">
       <div className="relative flex w-full max-w-phone flex-col overflow-hidden">
         <StarField stage={stage} />
-        {stage === "hello" ? <Hello onSkip={() => setStage("go")} /> : <LetsGo next={next} />}
+        {stage === "hello" ? <Hello onSkip={() => setStage("go")} /> : <LetsGo next={next} quizFirst={quizFirst} />}
       </div>
     </div>
   );
@@ -101,7 +101,7 @@ function Hello({ onSkip }: { onSkip: () => void }) {
   );
 }
 
-function LetsGo({ next }: { next: string }) {
+function LetsGo({ next, quizFirst }: { next: string; quizFirst: boolean }) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -152,7 +152,7 @@ function LetsGo({ next }: { next: string }) {
         <h1 ref={heading} tabIndex={-1} className="font-heading text-h1 font-medium text-balance text-white outline-none">
           {WELCOME_COPY.goTitle}
         </h1>
-        <p className="text-body-m text-pretty text-white/70">{WELCOME_COPY.goLine}</p>
+        <p className="text-body-m text-pretty text-white/70">{quizFirst ? "First, find your card match. Your money plan is optional and comes after the quiz." : WELCOME_COPY.goLine}</p>
       </div>
       <div className="flex-1" />
       <div

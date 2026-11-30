@@ -18,6 +18,8 @@ import {
   saveSafeToSpendAnswers,
   type BillAnswer,
 } from "@/lib/api-client/safe-to-spend";
+import { SAVING_PERIODS, monthlySaving, studentCoverageLabel, STUDENT_BILL_HELP, type SavingPeriod } from "@/lib/safe-to-spend/student-options";
+import { moneyAmount } from "@/lib/money";
 import { centsToInput } from "@/lib/money";
 import { ROUTES, safeToSpendSetupPath, signInPath } from "@/lib/routes";
 import { parseDay } from "@/lib/api-client/reminder-setup";
@@ -75,8 +77,10 @@ export function SetupFlow({
   savedBills,
   savedSetAsideCents,
   answered,
+  studentOptions = false,
 }: {
   step: number;
+  studentOptions?: boolean;
   savedBills: BillAnswer[];
   savedSetAsideCents: number;
   // True when the student is changing answers saved before.
@@ -96,6 +100,7 @@ export function SetupFlow({
     }
     return initial;
   });
+  const [period, setPeriod] = useState<SavingPeriod>("monthly");
   const [setAside, setSetAside] = useState(answered && savedSetAsideCents > 0 ? centsToInput(savedSetAsideCents) : "");
   // Shown only on the step it belongs to.
   const [error, setError] = useState<FieldError | null>(null);
@@ -139,7 +144,7 @@ export function SetupFlow({
       goTo(unfinished);
       return;
     }
-    const setAsideCents = setAside.trim() === "" ? 0 : parseAmount(setAside);
+    const setAsideCents = studentOptions ? monthlySaving(setAside, period) : setAside.trim() === "" ? 0 : parseAmount(setAside);
     if (setAsideCents === null) {
       setError({ step, text: AMOUNT_ERROR, field: "amount" });
       return;
@@ -155,7 +160,7 @@ export function SetupFlow({
           coveredBy: coveredBy!,
           // Tuition is typed per semester and saved as its monthly figure.
           monthlyCents: typed === null ? null : bill === SEMESTER_BILL ? monthlyFromSemester(typed) : typed,
-          dueDay: needsDueDay(bill, coveredBy) ? parseDay(dueDay) : null,
+          dueDay: studentOptions && bill === "groceries" ? null : needsDueDay(bill, coveredBy) ? parseDay(dueDay) : null,
         };
       }),
       setAsideCents,
@@ -185,8 +190,10 @@ export function SetupFlow({
           total={BILLS.length + 1}
         />
         <main className="flex flex-1 flex-col">
+          {studentOptions ? <div className="px-6 pt-3 text-body-s"><p>Optional: build your money plan after your card quiz. Bank balances and reviewed transactions inform the estimate; they do not tell us your guaranteed future pay.</p><Link className="inline-block min-h-11 content-center text-violet underline" href={ROUTES.results}>Skip setup and return to my matches</Link></div> : null}
           {step <= BILLS.length ? (
             <BillStep
+              studentOptions={studentOptions}
               key={step}
               bill={BILLS[step - 1]}
               answer={draft[BILLS[step - 1]]}
@@ -199,10 +206,10 @@ export function SetupFlow({
             />
           ) : (
             <form method="post" noValidate onSubmit={save} className="flex flex-1 flex-col gap-4 px-6 pt-4 pb-6">
-              <h1 className="font-heading text-h3 font-medium text-navy">{SAFE_TO_SPEND_COPY.setAsideTitle}</h1>
+              <h1 className="font-heading text-h3 font-medium text-navy">{studentOptions ? "How much would you like to save?" : SAFE_TO_SPEND_COPY.setAsideTitle}</h1>
               <p className="text-body-s text-indigo-black">{SAFE_TO_SPEND_COPY.setAsideBody}</p>
               <TextField
-                label={SAFE_TO_SPEND_COPY.setAsideLabel}
+                label={studentOptions ? "Amount to save" : SAFE_TO_SPEND_COPY.setAsideLabel}
                 hint="Optional"
                 inputMode="decimal"
                 autoComplete="off"
@@ -215,6 +222,15 @@ export function SetupFlow({
                 error={stepError?.field === "amount" ? stepError.text : undefined}
                 disabled={pending}
               />
+              {studentOptions ? <>
+                <label className="flex flex-col gap-2 text-body-s">How often?
+                  <select className={cn(SENSITIVE, "min-h-11 rounded-card border border-hairline bg-white p-3")} value={period} disabled={pending} onChange={event => setPeriod(event.target.value as SavingPeriod)}>
+                    {Object.entries(SAVING_PERIODS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+                <p className={SENSITIVE}>{monthlySaving(setAside, period) === null ? "Enter an amount whose monthly equivalent is at most $100,000." : `${moneyAmount(monthlySaving(setAside, period)!)} per month will be reserved in your plan.`}</p>
+                <details className="text-body-s"><summary className="min-h-11 cursor-pointer content-center">How we convert this</summary><p>Daily × 365 ÷ 12; weekly paycheck × 52 ÷ 12; every-two-weeks paycheck × 26 ÷ 12; twice-monthly paycheck × 2; yearly ÷ 12. Rounded to cents. Only the monthly equivalent is saved, so reopening shows that monthly amount. This does not schedule transfers or track paydays.</p></details>
+              </> : null}
               <div className="flex-1" />
               {stepError && !stepError.field ? <ErrorMessage>{stepError.text}</ErrorMessage> : null}
               <Button type="submit" pending={pending}>
@@ -250,6 +266,7 @@ function StepHeader({ href, label, step, total }: { href: string; label: string;
 }
 
 function BillStep({
+  studentOptions = false,
   bill,
   answer,
   error,
@@ -257,6 +274,7 @@ function BillStep({
   onSubmit,
 }: {
   bill: Bill;
+  studentOptions?: boolean;
   answer: BillDraft;
   error: { text: string; field?: "amount" | "day" } | null;
   onChange: (next: Partial<BillDraft>) => void;
@@ -268,9 +286,9 @@ function BillStep({
     <form method="post" noValidate onSubmit={onSubmit} className="flex flex-1 flex-col gap-4 px-6 pt-4 pb-6">
       <div className="flex flex-col gap-2">
         <h1 id={titleId} className="font-heading text-h3 font-medium text-navy">
-          {copy.question}
+          {studentOptions && bill === "car" ? "Who covers your transport?" : studentOptions && bill === "rent" ? "Who covers your rent or dorm housing?" : copy.question}
         </h1>
-        <p className="text-body-s text-indigo-black">{SAFE_TO_SPEND_COPY.familyNote}</p>
+        <p className="text-body-s text-indigo-black">{studentOptions ? (STUDENT_BILL_HELP[bill] ?? "Enter only the share you pay. Family-paid bills are not subtracted from your balance.") : SAFE_TO_SPEND_COPY.familyNote}</p>
       </div>
       {/* Who pays a student's bills is personal: masked in session replay. */}
       <div role="group" aria-labelledby={titleId} className={cn(SENSITIVE, "flex flex-col gap-3")}>
@@ -284,7 +302,7 @@ function BillStep({
               onClick={() => onChange({ coveredBy })}
               legacyClassName={legacyCard.whoCovers}
             >
-              {COVERED_BY_LABELS[coveredBy]}
+              {studentOptions ? studentCoverageLabel(bill, coveredBy) : COVERED_BY_LABELS[coveredBy]}
             </ChoiceCard>
           );
         })}
@@ -292,7 +310,7 @@ function BillStep({
       {paysPart(answer.coveredBy) ? (
         <TextField
           label={
-            answer.coveredBy === "split" ? (bill === SEMESTER_BILL ? SEMESTER_SHARE_LABEL : SHARE_LABEL) : copy.amountLabel
+            answer.coveredBy === "split" ? (bill === SEMESTER_BILL ? SEMESTER_SHARE_LABEL : SHARE_LABEL) : studentOptions && bill === "car" ? "Your transport costs each month" : copy.amountLabel
           }
           inputMode="decimal"
           autoComplete="off"
@@ -302,7 +320,7 @@ function BillStep({
           error={error?.field === "amount" ? error.text : undefined}
         />
       ) : null}
-      {needsDueDay(bill, answer.coveredBy) ? (
+      {needsDueDay(bill, answer.coveredBy) && !(studentOptions && bill === "groceries") ? (
         <TextField
           label={bill === "groceries" || bill === "car" ? `${DUE_DAY_LABEL} (optional)` : DUE_DAY_LABEL}
           inputMode="numeric"

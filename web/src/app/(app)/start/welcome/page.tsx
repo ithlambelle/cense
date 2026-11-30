@@ -17,5 +17,5 @@ export const metadata: Metadata = { title: "Welcome | CENSE" };
 export default async function StartWelcomePage() {
   const student = await requireStudent(ROUTES.start);
   if (!(await needsWelcome(student))) redirect(ROUTES.start);
-  return <WelcomeFlow next={plaidConfig() ? ROUTES.startLinkBank : ROUTES.startNextStep} />;
+  return <WelcomeFlow quizFirst={process.env.CENSE_STUDENT_MONEY_UI === "true"} next={process.env.CENSE_STUDENT_MONEY_UI === "true" ? ROUTES.start : plaidConfig() ? ROUTES.startLinkBank : ROUTES.startNextStep} />;
 }
