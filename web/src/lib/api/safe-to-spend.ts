@@ -191,7 +191,9 @@ export function safeToSpendFromRows(
   return {
     institutionName: link.institution_name,
     status: bankLinkStatusSchema.parse(link.status),
-    linkedAt: iso(link.linked_at),
+    // This is also the generation checked by atomic initialization. Keep
+    // PostgreSQL's microseconds; Date.toISOString() truncates them.
+    linkedAt: link.linked_at,
     refreshedAt: link.refreshed_at ? iso(link.refreshed_at) : null,
     answered: link.answered_at !== null,
     accounts,
