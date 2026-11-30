@@ -54,6 +54,24 @@ afterEach(() => {
 });
 
 describe("YourPlan", () => {
+  it("keeps the preview absent by default and does not save on render", () => {
+    show();
+    expect(screen.queryByText("How this plan affects your day")).toBeNull();
+    expect(acceptGoalPlan).not.toHaveBeenCalled();
+  });
+
+  it("shows an opt-in preview without changing the accept payload", async () => {
+    acceptGoalPlan.mockResolvedValue({ kind: "ok", data: null });
+    render(<YourPlan goal={GOAL} previousSetAsideCents={0}
+      summary={planSummary({ incomeCents: 210000, bills: BILLS, setAsideCents: GOAL.monthlyCents })}
+      impactPreview={{ beforeDailyCents: 1000, afterDailyCents: 311, beforeSetAsideCents: 0, afterSetAsideCents: GOAL.monthlyCents, uncoveredCents: 0, refreshedAt: "2026-11-30T15:00:00Z", days: 30 }} />);
+    expect(screen.getByText("How this plan affects your day")).toBeTruthy();
+    expect(acceptGoalPlan).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Accept plan" }));
+    await waitFor(() => expect(acceptGoalPlan).toHaveBeenCalledWith(GOAL.monthlyCents));
+    expect(saveSafeToSpendAnswers).not.toHaveBeenCalled();
+  });
+
   it("names the goal and its date, and shows the month in four lines", () => {
     show();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Your plan");
