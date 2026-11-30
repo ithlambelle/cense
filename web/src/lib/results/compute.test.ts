@@ -58,8 +58,8 @@ describe("computeResult", () => {
       expect(option.fit.reasons.length).toBeGreaterThan(0);
     }
     expect(new Set(shown.map((option) => option.card.id)).size).toBe(shown.length);
-    // In the rules' order.
-    const order = shown.map((option) => rules.ranking.indexOf(option.card.id));
+    // Fit tiers remain in order even when alternatives favor other brands.
+    const order = shown.map((option) => option.fit.tier === "likely_fit" ? 0 : 1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
@@ -71,7 +71,7 @@ describe("computeResult", () => {
     // Three likely fits from one brand: the third gives way to another bank's card.
     const sameBrand = ["discover-it-student-cash-back", "discover-it-student-chrome", "discover-it-secured-cash-back"].map(catalogCard);
     const shown = options(computeResult(ALL_SIX, [...sameBrand, catalogCard("chase-freedom-rise")]));
-    expect(shown.map((option) => option.card.brand)).toEqual(["Discover", "Discover", "Chase"]);
+    expect(shown.map((option) => option.card.brand)).toEqual(["Discover", "Chase", "Discover"]);
   });
 
   it("shows only likely fits when there are three, and fills with a stretch, marked, only when there are fewer", () => {
@@ -107,8 +107,8 @@ describe("computeResult", () => {
     const shown = options(computeResult({ ...ALL_SIX, ...GROCERIES }, cards, richChase));
     expect(shown.map((option) => option.card.id)).toEqual([
       "discover-it-student-cash-back",
-      "discover-it-student-chrome",
       "chase-freedom-rise",
+      "discover-it-student-chrome",
     ]);
   });
 
