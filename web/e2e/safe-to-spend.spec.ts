@@ -319,7 +319,12 @@ test("Your money: a student edits a bill on Today, reads This month from their o
   const total = page.getByRole("list", { name: "From you" }).getByRole("listitem").filter({ hasText: "Left for 30 days" });
   await page.getByLabel("Rent each month").fill("700");
   await expect(total).toContainText("$140");
+  // The total is optimistic: wait for the durable save before a reload can
+  // cancel its request. A failed save must fail this persistence journey.
+  const rentSaved = page.waitForResponse(response =>
+    response.url().endsWith("/api/v1/safe-to-spend/answers") && response.request().method() === "PUT");
   await page.getByLabel("Rent each month").press("Enter");
+  expect((await rentSaved).status()).toBe(200);
   await expect(page.getByRole("region", { name: "Safe to spend today" })).toContainText("$4.66");
   // Not an amount: flagged, nothing saved.
   await page.getByLabel("Savings goal").fill("lots");
