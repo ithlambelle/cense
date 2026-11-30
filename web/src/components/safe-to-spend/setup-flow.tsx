@@ -224,7 +224,7 @@ export function SetupFlow({
               />
               {studentOptions ? <>
                 <label className="flex flex-col gap-2 text-body-s">How often?
-                  <select className="min-h-11 rounded-card border border-hairline bg-white p-3" value={period} disabled={pending} onChange={event => setPeriod(event.target.value as SavingPeriod)}>
+                  <select className={cn(SENSITIVE, "min-h-11 rounded-card border border-hairline bg-white p-3")} value={period} disabled={pending} onChange={event => setPeriod(event.target.value as SavingPeriod)}>
                     {Object.entries(SAVING_PERIODS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </label>
