@@ -11,5 +11,5 @@ export const metadata: Metadata = { title: "Quiz | CENSE" };
 export default async function QuizPage({ searchParams }: PageProps<"/quiz">) {
   await requireStudent(ROUTES.quiz);
   const { from } = await searchParams;
-  return <QuizFlow backHref={quizBackHref(from)} />;
+  return <QuizFlow studentOptions={process.env.CENSE_STUDENT_QUIZ_UI === "true"} backHref={quizBackHref(from)} />;
 }

@@ -26,6 +26,7 @@ import {
   WHY_TITLE,
   whyLines,
 } from "@/lib/copy/results";
+import { VALUE_ASSUMPTIONS } from "@/lib/results/value";
 import { SENSITIVE } from "@/lib/analytics";
 import { hasDeposit } from "@/lib/cards/deposit";
 import { PENNY_FROM_RESULTS } from "@/lib/penny/navigation";
@@ -44,10 +45,12 @@ export function ResultsView({
   view,
   answered = 0,
   topTracked = false,
+  explainEstimates = false,
 }: {
   view: ResultView;
   answered?: number;
   topTracked?: boolean;
+  explainEstimates?: boolean;
 }) {
   if (view.kind === "quiz_unfinished") {
     // The same count and words as Home's quiz card (quizProgress).
@@ -127,7 +130,7 @@ export function ResultsView({
         <h2 id="top-match" className="font-heading text-h6 font-medium text-indigo-black">
           Top match
         </h2>
-        <OptionCard option={top} top tracked={topTracked} />
+        <OptionCard option={top} top tracked={topTracked} explain={explainEstimates} />
       </section>
 
       {others.length > 0 ? (
@@ -136,7 +139,7 @@ export function ResultsView({
             Other options
           </h2>
           {others.map((option) => (
-            <OptionCard key={option.card.id} option={option} />
+            <OptionCard key={option.card.id} option={option} explain={explainEstimates} />
           ))}
         </section>
       ) : null}
@@ -156,7 +159,7 @@ export function ResultsView({
 // card) puts "Check if you're preapproved" and "Apply at {issuer}" on the top
 // match (TopMatchActions); the other options end with "See details". The top
 // match draws no "See details", so its name is the stretched link instead.
-function OptionCard({ option, top = false, tracked = false }: { option: ResultOption; top?: boolean; tracked?: boolean }) {
+function OptionCard({ option, top = false, tracked = false, explain = false }: { option: ResultOption; top?: boolean; tracked?: boolean; explain?: boolean }) {
   const { card, fit, rewards } = option;
   const lines = whyLines(option);
   const name = cardDisplayName(card);
@@ -216,6 +219,12 @@ function OptionCard({ option, top = false, tracked = false }: { option: ResultOp
         {top ? fit.notes.map((note) => <NoteLine key={note.id}>{note.text}</NoteLine>) : null}
       </div>
 
+      {explain && option.estimate ? <details className="relative z-10 rounded-card bg-light-blue/20 p-3 text-body-s">
+        <summary className="min-h-11 cursor-pointer content-center">How these rewards are estimated</summary>
+        <p>Monthly spending bands use {moneyAmount(VALUE_ASSUMPTIONS.monthlySpendCents.under_200)}, {moneyAmount(VALUE_ASSUMPTIONS.monthlySpendCents["200_to_500"])} or {moneyAmount(VALUE_ASSUMPTIONS.monthlySpendCents.over_500)} per month, multiplied by 12. When you pick categories, 60% is shared equally across them and 40% uses the base rate. With none picked, all uses the base rate.</p>
+        <p>Eligible rates and caps are applied. Rotating or conditional rates are excluded; unknown point values stay unknown. First-year rates and a cashback match can make year one different from later years.</p>
+        <p className={SENSITIVE}>Purchase rewards in this estimate: {option.estimate.rewardsCents === null ? "unknown" : moneyAmount(option.estimate.rewardsCents)}. First-year cashback match: {moneyAmount(option.estimate.matchCents)}. Bonuses have separate spending requirements; annual fees and interest are not deducted from these reward amounts.</p>
+      </details> : null}
       <dl className="flex flex-wrap items-start gap-3">
         <FactChip label="Annual fee" value={moneyAmount(card.annualFeeCents)} />
         {hasDeposit(card) ? <FactChip label="Deposit" value={`From ${moneyAmount(card.depositMinCents)}`} /> : null}
