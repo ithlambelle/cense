@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 
 import { ResultsView } from "@/components/results/results-view";
@@ -35,7 +36,7 @@ export default async function ResultsPage() {
   await saveRecommendation(student, answers.kept, cards);
   const view = computeResult(answers.kept, cards);
   const topTracked = view.kind === "match" ? await tracksCard(student, view.options[0].card.id) : false;
-  return <ResultsView view={view} answered={answeredCount(answers.kept)} topTracked={topTracked} />;
+  return <>{process.env.CENSE_STUDENT_MONEY_UI === "true" && view.kind !== "quiz_unfinished" ? <aside className="mx-auto max-w-phone bg-light-blue/30 p-4"><h2 className="font-heading text-h6">Your money plan is optional</h2><p>Your quiz answers are saved. You can choose a card without linking a bank.</p><Link className="inline-block min-h-11 content-center text-violet underline" href={ROUTES.startLinkBank}>Explore my budget after the quiz</Link></aside> : null}<ResultsView view={view} answered={answeredCount(answers.kept)} topTracked={topTracked} /></>;
 }
 
 // Like the card page, the top match offers no preapproval check or apply

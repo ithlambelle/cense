@@ -32,7 +32,7 @@ function parseLine(line: BudgetLine, text: string): number | null {
 // `shared` holds the bills and savings goal for both tabs (YourMoneyView):
 // saving is the savings goal, so it shows and saves the shared copy, never
 // an older one from before a save on Today.
-export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAnswers }) {
+export function MonthTab({ budget, shared, explain = false }: { budget: Budget; shared: SharedAnswers; explain?: boolean }) {
   const router = useRouter();
   const lines = budget as unknown as BudgetLines;
   const savingLine: BudgetLine = { ...lines.saving, amountCents: shared.answers.setAsideCents };
@@ -198,6 +198,7 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
           left={short && summary.fixedOverIncome ? YOUR_MONEY_COPY.fixedOverIncome : YOUR_MONEY_COPY.leftLine}
         />
       )}
+      {explain ? <details className="rounded-card bg-off-white p-4 text-body-s"><summary className="min-h-11 cursor-pointer content-center">How we calculate this month</summary><p>Money in minus needs, wants and your planned monthly saving gives the amount left over. A negative amount is shown as Short. Bank figures come from the last full month; a number you type overrides that line until you undo it. Transfers and card repayments should not count as new income or new purchases.</p></details> : null}
       <MoneyTabs active="month" />
       <ul aria-label="Income" className="flex flex-col">
         {row(lines.income)}
