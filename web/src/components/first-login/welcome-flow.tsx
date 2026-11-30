@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { preload } from "react-dom";
 
 import { StarField, type WelcomeStage } from "@/components/first-login/star-field";
+import { PennyAnimation } from "@/components/mascot/penny-animation";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { apiRequest, failureMessage, isUnauthorized } from "@/lib/api-client/client";
@@ -40,11 +41,11 @@ const HELLO_ART = { src: "/mascot/astro-pig/hello.png", srcSet: "/mascot/astro-p
 const GO_ART = { src: "/mascot/astro-pig/thumbs-up.png", srcSet: "/mascot/astro-pig/thumbs-up.png 1x, /mascot/astro-pig/thumbs-up@2x.png 2x" };
 
 // `next` is where "Let's go" leads, decided on the server.
-export function WelcomeFlow({ next }: { next: string }) {
+export function WelcomeFlow({ next, animatedPenny = false }: { next: string; animatedPenny?: boolean }) {
   const [stage, setStage] = useState<WelcomeStage>("hello");
 
   // W2's art loads while W1 plays, so Penny's thumbs up is ready on time.
-  preload(GO_ART.src, { as: "image", imageSrcSet: GO_ART.srcSet, fetchPriority: "low" });
+  if (!animatedPenny) preload(GO_ART.src, { as: "image", imageSrcSet: GO_ART.srcSet, fetchPriority: "low" });
 
   useEffect(() => {
     if (stage !== "hello") return;
@@ -56,7 +57,7 @@ export function WelcomeFlow({ next }: { next: string }) {
     <div className="flex min-h-dvh justify-center bg-navy">
       <div className="relative flex w-full max-w-phone flex-col overflow-hidden">
         <StarField stage={stage} />
-        {stage === "hello" ? <Hello onSkip={() => setStage("go")} /> : <LetsGo next={next} />}
+        {stage === "hello" ? <Hello animatedPenny={animatedPenny} onSkip={() => setStage("go")} /> : <LetsGo animatedPenny={animatedPenny} next={next} />}
       </div>
     </div>
   );
@@ -68,13 +69,14 @@ export function WelcomeFlow({ next }: { next: string }) {
 // the frames do ("We're so glad / you're here!") with the app's Sora Medium.
 const COLUMN = "relative flex flex-1 flex-col items-center gap-4 px-6 pt-11 pb-[max(1.5rem,env(safe-area-inset-bottom))]";
 
-function Hello({ onSkip }: { onSkip: () => void }) {
+function Hello({ onSkip, animatedPenny }: { onSkip: () => void; animatedPenny: boolean }) {
   return (
     <main className={COLUMN}>
       <div className="flex-1" />
       {/* Penny (821:8426), 230 by 301: the astro pig, exported from the frame
           at 1x and 2x. */}
-      {/* eslint-disable-next-line @next/next/no-img-element -- fixed art with its own 1x and 2x files */}
+      {animatedPenny ? <PennyAnimation pose="hello" size={230} height={301} priority className="h-[301px] w-[230px] shrink-0 object-contain" /> : (
+      /* eslint-disable-next-line @next/next/no-img-element -- fixed art with its own 1x and 2x files */
       <img
         src={HELLO_ART.src}
         srcSet={HELLO_ART.srcSet}
@@ -83,7 +85,7 @@ function Hello({ onSkip }: { onSkip: () => void }) {
         height={301}
         fetchPriority="high"
         className={`h-[301px] w-[230px] max-w-none shrink-0 ${styles.pennyFloats}`}
-      />
+      />)}
       <div className={`flex w-full flex-col items-center gap-4 text-center ${styles.wordsIn}`}>
         <h1 className="font-heading text-h1 font-medium text-balance text-white">{WELCOME_COPY.helloTitle}</h1>
         <p className="text-body-m leading-[normal] text-white/70">{WELCOME_COPY.helloLine}</p>
@@ -101,7 +103,7 @@ function Hello({ onSkip }: { onSkip: () => void }) {
   );
 }
 
-function LetsGo({ next }: { next: string }) {
+function LetsGo({ next, animatedPenny }: { next: string; animatedPenny: boolean }) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -139,7 +141,8 @@ function LetsGo({ next }: { next: string }) {
       <div className="flex-1" />
       {/* Penny (821:8470), 220 by 187: the thumbs-up pose from the Penny
           page, exported from this frame's image fill at 1x and 2x. */}
-      {/* eslint-disable-next-line @next/next/no-img-element -- fixed art with its own 1x and 2x files */}
+      {animatedPenny ? <PennyAnimation pose="proud" size={220} height={187} priority className="h-[187px] w-[220px] shrink-0 object-contain" /> : (
+      /* eslint-disable-next-line @next/next/no-img-element -- fixed art with its own 1x and 2x files */
       <img
         src={GO_ART.src}
         srcSet={GO_ART.srcSet}
@@ -147,7 +150,7 @@ function LetsGo({ next }: { next: string }) {
         width={220}
         height={187}
         className={`h-[187px] w-[220px] max-w-none shrink-0 ${styles.pennyThumbsUp}`}
-      />
+      />)}
       <div className={`flex w-full flex-col items-center gap-4 text-center ${styles.goIn}`}>
         <h1 ref={heading} tabIndex={-1} className="font-heading text-h1 font-medium text-balance text-white outline-none">
           {WELCOME_COPY.goTitle}

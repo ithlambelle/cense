@@ -17,5 +17,5 @@ export const metadata: Metadata = { title: "Welcome | CENSE" };
 export default async function StartWelcomePage() {
   const student = await requireStudent(ROUTES.start);
   if (!(await needsWelcome(student))) redirect(ROUTES.start);
-  return <WelcomeFlow next={plaidConfig() ? ROUTES.startLinkBank : ROUTES.startNextStep} />;
+  return <WelcomeFlow animatedPenny={process.env.CENSE_PENNY_ANIMATIONS === "true"} next={plaidConfig() ? ROUTES.startLinkBank : ROUTES.startNextStep} />;
 }
