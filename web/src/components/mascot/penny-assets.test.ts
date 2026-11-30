@@ -7,6 +7,18 @@ import { PENNY_ANIMATIONS } from "./penny-animations";
 // Guard the shipped files themselves: a CSS reduced-motion rule cannot stop
 // an infinite WebP, so inspect its real animation metadata and still export.
 describe("Penny animation assets", () => {
+  for (const pose of ["hello", "proud"]) {
+    it(`${pose} has an original-resolution welcome export`, () => {
+      const base = resolve(process.cwd(), "public/mascot/astro-pig/animations", pose);
+      const webp = readFileSync(`${base}@2x.webp`);
+      expect(webp.readUIntLE(24, 3) + 1).toBe(512);
+      expect(webp.readUIntLE(27, 3) + 1).toBe(512);
+      expect(webp.length).toBeLessThan(3_000_000);
+      const png = readFileSync(`${base}-still@2x.png`);
+      expect(png.readUInt32BE(16)).toBe(512);
+      expect(png.readUInt32BE(20)).toBe(512);
+    });
+  }
   for (const pose of Object.keys(PENNY_ANIMATIONS)) {
     it(`${pose} plays a finite short cycle and has a matching-size PNG fallback`, () => {
       const base = resolve(process.cwd(), "public/mascot/astro-pig/animations", pose);
@@ -27,11 +39,15 @@ describe("Penny animation assets", () => {
       expect(frames).toBeGreaterThan(1);
       expect(duration).toBeGreaterThan(0);
       expect(duration).toBeLessThanOrEqual(5000);
-      expect(webp.length).toBeLessThan(350_000);
+      expect(webp.length).toBeLessThan(1_000_000);
+      // VP8X holds the real animation canvas size, not just the PNG still.
+      expect(webp.toString("ascii", 12, 16)).toBe("VP8X");
+      expect(webp.readUIntLE(24, 3) + 1).toBe(256);
+      expect(webp.readUIntLE(27, 3) + 1).toBe(256);
       const png = readFileSync(`${base}-still.png`);
       expect(png.toString("ascii", 1, 4)).toBe("PNG");
-      expect(png.readUInt32BE(16)).toBe(128);
-      expect(png.readUInt32BE(20)).toBe(128);
+      expect(png.readUInt32BE(16)).toBe(256);
+      expect(png.readUInt32BE(20)).toBe(256);
     });
   }
 });

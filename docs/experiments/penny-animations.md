@@ -4,7 +4,7 @@ Artist: culuoart. Imported from the user-supplied `astro-pigs` exports. The READ
 
 Seven motions: hello (floating/hi), proud (thumbs-up/proud), thinking (star-chaser-front/reach), sparkle (star-chaser-front/sparkle), wiggle (top-down/wiggle), sleepy (floating/sleepy), zoomies (standing-front/zoomies).
 
-The original 128px transparent animated WebP frames are preserved. Only the WebP ANIM loop-count field changes from infinite to one cycle. Each animation is 36 frames / 2,376 milliseconds, under 300 KB. Each still PNG is the matching first frame extracted with Sharp. No GIF/video, unsafe SVG markup, new dependencies, animation framework or script-driven rendering is used.
+The original 512px exports are the source for the Retina-quality assets. Small animations are downsampled to 256px at WebP quality 90 with full alpha quality, rather than enlarging the old 128px files. Welcome's wave and thumbs-up also have original 512px exports, selected by responsive srcSet/sizes. Small icons do not request the 512px variants. The larger exports preserve all original frame data except the finite loop count. Each animation remains 36 frames / 2,376 milliseconds; 256px animations are under 1 MB and the two 512px variants under 3 MB each. Still PNGs match the selected resolution. No GIF/video, unsafe SVG markup, new dependencies, animation framework or script-driven rendering is used.
 
 ## Preview and integration
 
@@ -18,4 +18,8 @@ No database migrations, API changes, user-data writes or production configuratio
 
 ## Validation
 
-24 single-worker focused tests passed: finite animation metadata and matching still dimensions, reduced-motion source selection, explicit gallery replay/stopping, default welcome art and existing save/navigation behavior. Targeted ESLint and TypeScript checks passed after Next route type generation. No local full build, Docker or database was started. Hosted CI and visual preview review are tracked on the PR.
+27 single-worker focused tests passed: finite animation metadata, 256/512px canvas and still dimensions, responsive asset selection, reduced-motion source selection, explicit gallery replay/stopping, default welcome art and existing save/navigation behavior. Targeted ESLint and TypeScript checks passed after Next route type generation. No local full build, Docker or database was started. Hosted CI and visual preview review are tracked on the PR.
+
+## Quality follow-up
+
+The first implementation stretched 128px art on the welcome screen, softening the original crayon detail. A side-by-side first-frame comparison confirmed visibly sharper detail using the 512px source. Animation timing and all app behavior are unchanged. The artwork intentionally retains the artist’s soft crayon texture; no artificial sharpening or new artwork is added. The quality-only follow-up commit can be reverted independently of the original animation integration.

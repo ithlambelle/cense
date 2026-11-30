@@ -9,12 +9,19 @@ describe("PennyAnimation", () => {
     const { container } = render(<PennyAnimation pose="hello" size={230} height={301} priority />);
     const source = container.querySelector("source");
     expect(source?.media).toBe("(prefers-reduced-motion: reduce)");
-    expect(source?.srcset).toBe("/mascot/astro-pig/animations/hello-still.png");
+    expect(source?.srcset).toBe("/mascot/astro-pig/animations/hello-still.png 256w, /mascot/astro-pig/animations/hello-still@2x.png 512w");
+    expect(container.querySelector("img")?.getAttribute("srcset")).toContain("hello@2x.webp 512w");
+    expect(container.querySelector("img")?.getAttribute("sizes")).toBe("230px");
     const img = container.querySelector("img")!;
     expect(img.getAttribute("alt")).toBe("");
     expect(img.getAttribute("width")).toBe("230");
     expect(img.getAttribute("height")).toBe("301");
     expect(img.getAttribute("loading")).toBe("eager");
+  });
+  it("does not send a large welcome export to small Penny icons", () => {
+    const { container } = render(<PennyAnimation pose="hello" size={60} />);
+    expect(container.querySelector("img")?.getAttribute("srcset")).toBeNull();
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("/mascot/astro-pig/animations/hello.webp");
   });
   it("loads a still instead of decoding animation when not playing", () => {
     const { container } = render(<PennyAnimation pose="sleepy" size={60} animate={false} />);
