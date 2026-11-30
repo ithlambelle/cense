@@ -57,3 +57,18 @@ describe("plaidConfig", () => {
     }
   });
 });
+
+describe("Plaid redirect and webhook configuration", () => {
+  const app="https://cense.example";
+  it("accepts fixed same-origin HTTPS endpoints", () => {
+    expect(plaidConfig({...PRODUCTION,APP_BASE_URL:app,PLAID_REDIRECT_URI:app+"/safe-to-spend/oauth",PLAID_WEBHOOK_URL:app+"/api/v1/bank-link/webhook"})).toMatchObject({redirectUri:app+"/safe-to-spend/oauth",webhookUrl:app+"/api/v1/bank-link/webhook"});
+  });
+  it.each(["https://evil.example/safe-to-spend/oauth",app+"/other",app+"/safe-to-spend/oauth?next=evil",app+"/safe-to-spend/oauth#state","http://cense.example/safe-to-spend/oauth","https://user:pass@cense.example/safe-to-spend/oauth"])("rejects unsafe or mismatched redirect %s", url => {
+    expect(plaidConfig({...PRODUCTION,APP_BASE_URL:app,PLAID_REDIRECT_URI:url})).toBeNull();
+  });
+  it("allows loopback HTTP only in sandbox", () => {
+    const values={APP_BASE_URL:"http://localhost:3300",PLAID_REDIRECT_URI:"http://localhost:3300/safe-to-spend/oauth"};
+    expect(plaidConfig({...ENV,...values})).not.toBeNull();
+    expect(plaidConfig({...PRODUCTION,...values})).toBeNull();
+  });
+});

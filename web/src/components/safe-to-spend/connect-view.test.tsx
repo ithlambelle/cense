@@ -71,7 +71,7 @@ describe("ConnectView", () => {
     render(<ConnectView sandbox />);
     fireEvent.click(screen.getByRole("button", { name: "Link your bank" }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/safe-to-spend/setup"));
-    expect(openLink).toHaveBeenCalledWith("link-sandbox-1");
+    expect(openLink).toHaveBeenCalledWith("link-sandbox-1", expect.any(Object));
     expect(linkBank).toHaveBeenCalledWith("public-sandbox-1");
   });
 

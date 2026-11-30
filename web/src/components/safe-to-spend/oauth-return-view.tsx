@@ -1,0 +1,47 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { linkBank, refreshBank } from "@/lib/api-client/safe-to-spend";
+import { openLink, pendingOAuth } from "@/lib/plaid/link";
+import { ROUTES } from "@/lib/routes";
+
+// No arbitrary next URL: create returns to Your money; update to Accounts.
+// A ref prevents duplicate Link instances under React's effect replay.
+export function OAuthReturnView({ studentId }: { studentId: string }) {
+  const started = useRef(false);
+  const router = useRouter();
+  const [message, setMessage] = useState("Finishing your bank connection…");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    async function resume() {
+      const pending = pendingOAuth();
+      const url = new URL(window.location.href);
+      if (!pending || pending.studentId !== studentId || !url.searchParams.get("oauth_state_id")) {
+        setMessage("This bank connection has expired. Start again from Accounts."); setFailed(true); return;
+      }
+      const outcome = await openLink(pending.token, { ...pending, receivedRedirectUri: url.href });
+      // Remove OAuth parameters from history after Plaid consumes them.
+      window.history.replaceState(null, "", url.pathname);
+      if (outcome.kind !== "connected") {
+        setMessage("The bank connection didn’t finish. You can try again from Accounts."); setFailed(true); return;
+      }
+      // Update mode reuses the existing Item. Never exchange its public token.
+      const result = pending.mode === "update" ? await refreshBank() : await linkBank(outcome.publicToken);
+      if (result.kind !== "ok") {
+        setMessage(result.kind === "failed" ? result.message : "Sign in again to finish connecting your bank."); setFailed(true); return;
+      }
+      router.replace(pending.mode === "update" ? ROUTES.accounts : ROUTES.safeToSpend);
+      router.refresh();
+    }
+    void resume();
+  }, [router, studentId]);
+  return <main className="mx-auto flex min-h-dvh max-w-phone flex-col gap-4 px-6 py-12">
+    <h1 className="font-heading text-h2 text-navy">Your bank connection</h1>
+    <p role={failed ? "alert" : "status"}>{message}</p>
+    {failed ? <Link className="inline-flex min-h-11 items-center underline" href={ROUTES.accounts}>Back to Accounts</Link> : null}
+  </main>;
+}

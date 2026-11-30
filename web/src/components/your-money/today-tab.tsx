@@ -6,6 +6,7 @@
 // the page and saved as the same answers Change your answers saves
 // (PUT /safe-to-spend/answers). Disconnect lives on Accounts (E4), not here.
 import Link from "next/link";
+import { BankUpdateNotice } from "@/components/safe-to-spend/bank-update-notice";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -164,6 +165,7 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
 
   return (
     <>
+      <BankUpdateNotice updatedAt={data.bankUpdateAt} />
       <MoneyHero
         label={YOUR_MONEY_COPY.todayLabel}
         amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(sum.dailyCents)}

@@ -828,6 +828,11 @@ components:
           format: date-time
         answered:
           type: boolean
+        bankUpdateAt:
+          type:
+            - string
+            - "null"
+          format: date-time
         accounts:
           type: array
           items:
@@ -930,6 +935,9 @@ components:
       properties:
         linkToken:
           type: string
+        studentId:
+          type: string
+          format: uuid
         expiration:
           type: string
           format: date-time
@@ -940,6 +948,7 @@ components:
             - update
       required:
         - linkToken
+        - studentId
         - expiration
         - mode
       additionalProperties: false
@@ -3069,6 +3078,61 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /bank-link/webhook:
+    post:
+      operationId: receiveBankWebhook
+      summary: Receive a Plaid-signed bank update; no student session
+      parameters:
+        - schema:
+            type: string
+          required: true
+          name: plaid-verification
+          in: header
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                webhook_type:
+                  type: string
+                webhook_code:
+                  type: string
+                item_id:
+                  type: string
+                environment:
+                  type: string
+                  enum:
+                    - sandbox
+                    - production
+              required:
+                - webhook_type
+                - webhook_code
+                - item_id
+                - environment
+              additionalProperties: {}
+      responses:
+        "200":
+          description: Verified update received
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received:
+                    type: boolean
+                    enum:
+                      - true
+                required:
+                  - received
+        "400":
+          description: Invalid payload
+        "401":
+          description: Invalid Plaid signature
+        "413":
+          description: Body too large
+        "503":
+          description: Updates unavailable
   /bank-link/link-token:
     post:
       operationId: createBankLinkToken
