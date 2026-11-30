@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { YourPlan } from "@/components/goals/your-plan";
 import { loadBudget } from "@/lib/budget/store";
+import { goalImpact } from "@/lib/goals/impact";
 import { planSummary } from "@/lib/goals/plan";
 import { autopayApplicationId, loadGoal } from "@/lib/goals/store";
 import { plaidConfig } from "@/lib/plaid/config";
@@ -44,6 +45,7 @@ export default async function StartPlanPage() {
 
   return (
     <YourPlan
+      impactPreview={process.env.CENSE_GOAL_IMPACT_PREVIEW === "true" ? goalImpact(money.value, goal.value.monthlyCents) : null}
       autopayHref={autopayHref}
       goal={goal.value}
       previousSetAsideCents={money.value.setAsideCents}

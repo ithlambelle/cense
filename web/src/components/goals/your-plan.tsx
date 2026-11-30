@@ -1,6 +1,8 @@
 "use client";
 
 import Image from "next/image";
+import { GoalImpactPreview } from "./impact-preview";
+import type { GoalImpact } from "@/lib/goals/impact";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -32,11 +34,13 @@ import { cn } from "@/lib/utils";
 // No Figma frame exists for it; the rows are Looks right?'s and This month's.
 export function YourPlan({
   goal,
+  impactPreview = null,
   previousSetAsideCents,
   summary,
   autopayHref = null,
 }: {
   goal: Goal;
+  impactPreview?: GoalImpact | null;
   // Pay off my card's step: autopay setup for an approved card without it.
   autopayHref?: string | null;
   previousSetAsideCents: number;
@@ -138,6 +142,7 @@ export function YourPlan({
                 </ul>
               </section>
 
+              {impactPreview ? <GoalImpactPreview impact={impactPreview} targetDate={targetDate} /> : null}
               {replaces ? <p className={cn(SENSITIVE, "text-body-s text-indigo-black/70")}>{PLAN_COPY.replaces(moneyAmount(previousSetAsideCents))}</p> : null}
               {tooMuch ? <ErrorMessage>{PLAN_COPY.tooMuch}</ErrorMessage> : null}
 
