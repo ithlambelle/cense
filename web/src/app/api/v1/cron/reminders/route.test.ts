@@ -276,7 +276,11 @@ describe("GET /cron/reminders", () => {
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("reminder_follow_ups_failed");
   });
 
-  it("purges Penny and email limit counts older than two days on every run", async () => {
+  // Security audit of a8fe7d4: quota rows of deleted students must go even
+  // when nobody claims, so the cron purges them every run. The same call
+  // deletes sign-in attempt records older than a day
+  // (20261119090000_purge_auth_attempts.sql).
+  it("purges limit counts older than two days and sign-in records older than a day on every run", async () => {
     const calls = database({ purge_old_quota_rows: [{ data: 4, error: null }] });
     resend();
     expect((await cron()).status).toBe(200);
