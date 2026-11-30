@@ -56,7 +56,7 @@ describe("inferring the setup answers from a linked bank", () => {
   it("averages groceries by month, ignoring pending charges and refunds, and keeps them reserved all month", () => {
     // Whole months only: September 110.48 and October 110.47. November is
     // not over (55.00 so far), so it does not pull the answer down.
-    expect(answer("groceries")).toEqual({ bill: "groceries", coveredBy: "me", monthlyCents: 11048, dueDay: 31 });
+    expect(answer("groceries")).toEqual({ bill: "groceries", coveredBy: "me", monthlyCents: 11048, dueDay: null });
   });
 
   it("leaves out the part months at both ends of the window", () => {
@@ -95,6 +95,6 @@ describe("inferring the setup answers from a linked bank", () => {
     const withLoan = inferSetup([row("2026-10-05", 21000, "LOAN_PAYMENTS_CAR_PAYMENT", "Honda Financial"), row("2026-11-05", 21000, "LOAN_PAYMENTS_CAR_PAYMENT", "Honda Financial")], "2026-11-21");
     expect(withLoan.bills.find((b) => b.bill === "car")).toEqual({ bill: "car", coveredBy: "me", monthlyCents: 21000, dueDay: 5 });
     const gasOnly = inferSetup([row("2026-11-02", 3800, "TRANSPORTATION_GAS", "Shell")], "2026-11-21");
-    expect(gasOnly.bills.find((b) => b.bill === "car")).toEqual({ bill: "car", coveredBy: "me", monthlyCents: 3800, dueDay: 31 });
+    expect(gasOnly.bills.find((b) => b.bill === "car")).toEqual({ bill: "car", coveredBy: "me", monthlyCents: 3800, dueDay: null });
   });
 });

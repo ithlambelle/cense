@@ -34,8 +34,8 @@ export const billAnswerSchema = z
     // and sent as its monthly figure.
     monthlyCents: monthlyCentsSchema.nullable(),
     // The day of the month it is due (1 to 31), for a bill the student pays;
-    // null for tuition and for bills they do not pay.
-    dueDay: z.int().min(1).max(31).nullable(),
+    // null for tuition, continuous groceries/car spending and bills they do not pay.
+    dueDay: z.int().min(1).max(31).nullable().openapi({ description: "Monthly payment day; null for tuition, continuous groceries/car spending, or bills the student does not pay." }),
   })
   .refine((answer) => (answer.coveredBy === "me" || answer.coveredBy === "split") === (answer.monthlyCents !== null), {
     message: "An amount is needed for me and split, and only for those.",
@@ -43,8 +43,10 @@ export const billAnswerSchema = z
   })
   .refine(
     (answer) =>
-      ((answer.coveredBy === "me" || answer.coveredBy === "split") && answer.bill !== SEMESTER_BILL) === (answer.dueDay !== null),
-    { message: "A due day is needed for a monthly bill the student pays, and only for those.", path: ["dueDay"] },
+      answer.coveredBy !== "me" && answer.coveredBy !== "split" || answer.bill === SEMESTER_BILL
+        ? answer.dueDay === null
+        : answer.bill === "groceries" || answer.bill === "car" || answer.dueDay !== null,
+    { message: "Rent and phone need a due day; groceries and car may be spread through the month.", path: ["dueDay"] },
   );
 
 export const saveSafeToSpendAnswersSchema = z

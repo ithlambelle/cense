@@ -161,6 +161,21 @@ export async function saveAnswers(
   return { ok: true, value: data === true };
 }
 
+// First bank inference only. The database locks the same bank_links row as
+// manual saves, checks answered_at and the link generation, then writes.
+export async function initializeAnswers(
+  student: Student,
+  answers: { bills: { bill: string; coveredBy: string; monthlyCents: number | null; dueDay: number | null }[]; setAsideCents: number },
+  linkedAt: string,
+): Promise<StoreResult<boolean>> {
+  const { data, error } = await student.supabase.rpc("initialize_safe_to_spend_answers", {
+    p_bills: answers.bills.map((answer) => ({ bill: answer.bill, covered_by: answer.coveredBy, monthly_cents: answer.monthlyCents, due_day: answer.dueDay })),
+    p_set_aside_cents: answers.setAsideCents,
+    p_linked_at: linkedAt,
+  });
+  return error ? { ok: false, error } : { ok: true, value: data === true };
+}
+
 // The student's own transactions from the last p_days, in the detector's shape
 // (my_recent_transactions(), 20261121120000). bigint amounts may arrive as
 // strings, so each goes through Number().

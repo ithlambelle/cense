@@ -23,10 +23,8 @@ const DAY = 86_400_000;
 const LOOKBACK_DAYS = 92;
 // Tuition is lumpy: a semester's bill can land months before the next one.
 const TUITION_LOOKBACK_DAYS = SEMESTER_MONTHS * 31;
-// Groceries and gas are spread across the month, so they have no real due day.
-// The last day keeps them reserved in the rolling 30-day number every day of
-// the month, the conservative reading until the per-paycheck planner (D42).
-const SPREAD_DUE_DAY = 31;
+// Groceries and gas have no payment date. Null reserves their monthly
+// amount once without inventing a date for Coming up or rolling windows.
 
 const RULES: Record<Bill, { categories: readonly string[]; lookbackDays: number }> = {
   rent: { categories: ["RENT_AND_UTILITIES_RENT"], lookbackDays: LOOKBACK_DAYS },
@@ -143,11 +141,11 @@ function inferBill(bill: Bill, rows: readonly RecurringTransaction[], asOf: numb
   }
   const amount = monthlyCents(seen, asOf, RULES[bill].lookbackDays);
   const spread = bill === "groceries" || (bill === "car" && !seen.some((row) => row.category_detailed === "LOAN_PAYMENTS_CAR_PAYMENT"));
-  const dueDay = spread ? SPREAD_DUE_DAY : mostCommon(seen.map((row) => dayOfMonth(row.posted_on)));
+  const dueDay = spread ? null : mostCommon(seen.map((row) => dayOfMonth(row.posted_on)));
   const payee = bill === "phone" ? biggestPayee(seen) : null;
   const detail = spread
     ? `About ${dollars(amount)} a month`
-    : `${payee ? `${payee}, ` : ""}${dollars(amount)} on the ${ordinal(dueDay)}`;
+    : `${payee ? `${payee}, ` : ""}${dollars(amount)} on the ${ordinal(dueDay!)}`;
   return {
     answer: { bill, coveredBy: "me", monthlyCents: amount, dueDay },
     finding: { key: bill, kind: bill, title: label, detail, found: true },
