@@ -7,6 +7,7 @@ describe("checked Penny visuals", () => {
   render(<PennyLessonVisual answerId="credit-limit-utilization" />);
   expect(screen.getByText("$200 ÷ $1,000 × 100 = 20%")).toBeTruthy();
   expect(screen.getByText(/not your balance/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Explore the explanation"));
   fireEvent.click(screen.getByRole("button", { name: "Replay the steps" }));
   expect(screen.getAllByRole("listitem")).toHaveLength(3);
  });
@@ -14,4 +15,13 @@ describe("checked Penny visuals", () => {
   const { container } = render(<PennyLessonVisual answerId="unverified-model-answer" />);
   expect(container.innerHTML).toBe("");
  });
+});
+
+it.each(["student-budget", "fixed-vs-variable", "needs-vs-wants", "credit-limit-utilization", "secured-card", "avoid-interest", "emergency-fund", "automatic-saving"])("shows real artwork for %s without hiding it behind a disclosure", (answerId) => {
+ const {container} = render(<PennyLessonVisual answerId={answerId} />);
+ const image = container.querySelector("img")!;
+ expect(image).toBeTruthy(); expect(image.getAttribute("alt")?.length).toBeGreaterThan(30);
+ expect(image.closest("details")).toBeNull();
+ const link = screen.getByRole("link", {name: /Open full-size illustration/});
+ expect(link.getAttribute("href")).toBe(`/illustrations/penny-lessons/${answerId}.png`);
 });
