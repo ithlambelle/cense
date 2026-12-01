@@ -75,7 +75,7 @@ test("a student's whole first visit, through Plaid Link, breaks no rule of the p
   await takeQuiz(page, LIKELY_FIT_PICKS, checkA11y);
   await expect(page.getByRole("heading", { level: 1, name: "Here’s your match" })).toBeVisible();
 
-  const card = page.getByRole("main").getByRole("link", { name: /^View card: / }).first();
+  const card = page.getByRole("main").getByRole("link", { name: /^See details: / }).first();
   await card.click();
   await expect(page).toHaveURL(/\/cards\/[^/]+/);
   await page.reload();
@@ -90,7 +90,7 @@ test("a student's whole first visit, through Plaid Link, breaks no rule of the p
   await page.goto("/home");
   await page.getByRole("region", { name: "See what’s safe to spend" }).getByRole("link", { name: "Try it" }).click();
   await expect(page).toHaveURL(/\/safe-to-spend\/connect$/);
-  await page.getByRole("button", { name: "Connect (Preview)" }).click();
+  await page.getByRole("button", { name: "Link your bank" }).click();
   await expect(page).toHaveURL(/\/safe-to-spend\/setup/);
   // Link was loaded from Plaid's address and opened.
   expect(await page.evaluate(() => (window as unknown as { __fakePlaidOpened?: unknown[] }).__fakePlaidOpened?.length)).toBe(1);

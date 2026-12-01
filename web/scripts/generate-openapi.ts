@@ -182,6 +182,12 @@ registry.registerPath({
   responses: { 200: ok(privacySettingsSchema), 400: failure("Invalid setting"), 404: failure("Profile not found"), ...protectedResponses },
 });
 registry.registerPath({
+  method: "put", path: "/me/welcome", operationId: "markWelcomed", summary: "Mark the first sign-in welcome as seen",
+  description: "Saves when the student tapped Let's go on the welcome (profiles.welcomed_at), so sign-in never shows it again. Keeps the first time; a repeat changes nothing.",
+  security: [{ studentSession: [] }],
+  responses: { 204: { description: "Welcome marked as seen" }, 404: failure("Profile not found"), ...protectedResponses },
+});
+registry.registerPath({
   method: "get", path: "/cards", operationId: "listCards", summary: "List curated student cards",
   responses: { 200: ok(z.strictObject({ cards: z.array(cardContract) })), 503: failure("Catalog unavailable") },
 });
@@ -391,9 +397,9 @@ registry.registerPath({
 });
 registry.registerPath({
   method: "delete", path: "/bank-link", operationId: "deleteBankLink",
-  summary: "Disconnect: remove the Item at Plaid, then delete the token, balances and answers",
+  summary: "Disconnect: delete the token, balances, transactions and answers now; an Item Plaid did not remove is queued and removed at Plaid later",
   security: [{ studentSession: [] }],
-  responses: { 204: { description: "Disconnected" }, 404: failure("No bank linked"), 502: failure("Plaid unreachable; nothing changed"), ...safeToSpendResponses },
+  responses: { 204: { description: "Disconnected, even while Plaid is down" }, 404: failure("No bank linked"), 429: failure("An Item would be queued and 3 already wait for removal at Plaid; nothing changed"), 502: failure("Plaid unreachable on a database without disconnect_bank_link; nothing changed"), ...safeToSpendResponses },
 });
 registry.registerPath({
   method: "post", path: "/bank-link/refresh", operationId: "refreshBankLink",
