@@ -13,13 +13,13 @@ const LESSONS: Record<string, { title: string; steps: string[]; note: string }> 
   "automatic-saving": { title: "Plan before automating", steps: ["Choose an affordable amount", "Check the timing of your income", "Set up transfers at your bank"], note: "This illustration does not schedule or move money." },
 };
 const ART_DESCRIPTIONS: Record<string, string> = {
-  "student-budget": "Penny stands on four short hooves beside an income coin and three containers for needs, wants and savings.",
+  "student-budget": "Penny holds an income coin beside three containers for needs, wants and savings.",
   "fixed-vs-variable": "Penny compares regular housing payments with changing grocery costs.",
   "needs-vs-wants": "Penny considers housing and food essentials alongside optional headphones and games.",
   "credit-limit-utilization": "Penny demonstrates one filled compartment and four empty compartments, representing one fifth of a credit limit.",
   "secured-card": "Penny keeps a locked deposit separate from a credit card and its statement.",
   "avoid-interest": "Penny checks a card statement and calendar with coins prepared for payment.",
-  "emergency-fund": "Penny stands beside an emergency savings jar, an umbrella and a repair tool.",
+  "emergency-fund": "Penny sits beside an emergency savings jar, an umbrella and a repair tool.",
   "automatic-saving": "Penny plans savings using an income envelope, a calendar and a savings jar."
 };
 // Art is attached only to its known checked answer. It never depicts a
@@ -30,16 +30,16 @@ export function PennyLessonVisual({ answerId }: { answerId: string }) {
   const [artReplay, setArtReplay] = useState(0);
   const lesson = LESSONS[answerId];
   if (!lesson) return null;
-  const art = `/illustrations/penny-lessons/flat-v2/${answerId}.svg`;
-  const still = art.replace(".svg", "-still.svg");
-  const shownArt = motion ? `${art}?play=${artReplay}` : still;
+  const art = `/illustrations/penny-lessons/matched-v3/${answerId}.png`;
   return <section aria-label={lesson.title} className="w-full max-w-[302px] overflow-hidden rounded-[20px] border border-hairline bg-white">
     <figure>
       <a href={art} target="_blank" rel="noopener noreferrer" aria-label={`Open full-size illustration: ${lesson.title}`} className="block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet">
-        <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcSet={still} />
-          <Image src={shownArt} alt={ART_DESCRIPTIONS[answerId]} width={480} height={320} unoptimized sizes="(max-width: 420px) 80vw, 302px" className="h-auto w-full" />
-        </picture>
+        <span key={artReplay} className="relative block overflow-hidden">
+          <Image src={art} alt={ART_DESCRIPTIONS[answerId]} width={1536} height={1024} sizes="(max-width: 420px) 80vw, 302px"
+            className={`h-auto w-full ${styles.characterLayer} ${motion ? styles.characterMotion : ""}`} />
+          <Image src={art} alt="" aria-hidden="true" width={1536} height={1024} sizes="(max-width: 420px) 80vw, 302px"
+            className={`absolute inset-0 h-full w-full ${styles.propsLayer} ${motion ? styles.propsMotion : ""}`} />
+        </span>
       </a>
       <figcaption className="px-4 pt-3 text-body-s font-semibold">{lesson.title}</figcaption>
     </figure>
