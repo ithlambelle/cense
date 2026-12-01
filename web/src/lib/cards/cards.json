@@ -2883,7 +2883,7 @@
     "depositMaxCents": null,
     "okForRebuilding": true,
     "runsCreditCheck": true,
-    "openToNewApplicants": true,
+    "openToNewApplicants": false,
     "conditions": [],
     "eligibilityEvidence": {
       "annualFeeCents": {
@@ -2964,9 +2964,10 @@
       "openToNewApplicants": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://creditcards.chase.com/credit-building-credit-cards/slate/edge"
+          "https://creditcards.chase.com/credit-building-credit-cards/slate/edge",
+          "https://creditcards.chase.com/balance-transfer-credit-cards"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "issuingBank": {
         "basis": "issuer",

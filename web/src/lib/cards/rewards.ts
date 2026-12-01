@@ -19,18 +19,28 @@
 //
 // How issuer categories map to the quiz's spending categories (earnsOn). The
 // rule is to never overstate: when a category is unclear, it is left out and
-// the card's base rate applies to that spending instead.
-// - dining, restaurants, takeout, food delivery, fast food -> food-and-dining
+// the card's base rate applies to that spending instead. When an issuer
+// category is only part of a quiz category, the rate names that part in
+// partOf, and the estimate counts it on that share of the area only (Ben, Dec
+// 1: partial mappings "need to be accounted for effectively"). The parts are
+// fast food and full-service (of food-and-dining), online shopping and
+// streaming (of shopping-and-subscriptions), and gas and rides (of
+// gas-and-rides).
+// - dining, restaurants, takeout, food delivery -> food-and-dining
+// - fast food -> food-and-dining, partOf fast-food; restaurants that exclude
+//   fast food (U.S. Bank Cash+) -> food-and-dining, partOf full-service
 // - supermarkets, grocery stores, wholesale clubs -> groceries, even with a
 //   superstore exclusion, but not when limited to a named store
-// - gas stations and EV charging, alone or with rideshare and transit ->
-//   gas-and-rides. Rideshare and transit without gas (U.S. Bank Cash+ ground
-//   transportation) are not mapped: for a student who drives, gas is most of
-//   that spending, and the rides rate would be counted on it.
+// - gas stations and EV charging with rideshare or transit -> gas-and-rides.
+//   Gas stations alone -> gas-and-rides, partOf gas. Rideshare and transit
+//   alone (U.S. Bank Cash+ ground transportation) -> gas-and-rides, partOf rides.
 // - travel, airfare and hotels booked through any channel -> travel-home.
 //   Travel only through the issuer's own portal (Capital One Travel, Chase
 //   Travel, Citi Travel, the U.S. Bank Travel Center) earns on nothing here.
-// - online shopping, online retail, streaming services -> shopping-and-subscriptions
+// - online shopping, online retail -> shopping-and-subscriptions, partOf
+//   online-shopping; streaming services -> shopping-and-subscriptions, partOf
+//   streaming; online shopping that includes streaming (Bank of America) ->
+//   both parts
 // - anything else (drug stores, home improvement, entertainment, phone plans,
 //   utilities, named merchants, issuer portals) -> not mapped
 // A rate covering several issuer categories maps to the union of the mapped
@@ -44,6 +54,13 @@ export type SpendingCategoryId =
   | "gas-and-rides"
   | "travel-home"
   | "shopping-and-subscriptions";
+
+// A part of a quiz category that an issuer category can cover on its own:
+// fast food and full-service restaurants in food-and-dining, online shopping
+// and streaming in shopping-and-subscriptions, gas and rides in gas-and-rides.
+// The parts of one area never overlap. How much of its area each part is, and
+// the source, is in VALUE_ASSUMPTIONS in results/value.ts.
+export type CategoryPart = "fast-food" | "full-service" | "online-shopping" | "streaming" | "gas" | "rides";
 
 export type RewardCap = {
   // the most spending that earns this rate in each period, in cents
@@ -64,6 +81,9 @@ export type RewardRate = {
   // the quiz categories this rate is earned on; "all" is the card's base rate
   // on everything else
   earnsOn: SpendingCategoryId[] | "all";
+  // where an issuer category covers only part of a quiz category in earnsOn,
+  // which parts; a quiz category not named here is covered in full
+  partOf?: Partial<Record<SpendingCategoryId, CategoryPart[]>>;
   // the student chooses one (or, where the category says so, two) of earnsOn
   pickOne: boolean;
   // categories change each quarter and need activation: not counted in estimates
@@ -136,6 +156,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Grocery stores, dining, entertainment and popular streaming services",
         condition: "Grocery stores exclude superstores like Walmart and Target.",
         earnsOn: ["food-and-dining", "groceries", "shopping-and-subscriptions"],
+        partOf: { "shopping-and-subscriptions": ["streaming"] },
         ...FIXED,
       },
       { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", ...FIXED },
@@ -216,6 +237,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Gas stations and restaurants",
         condition: "On up to $1,000 in combined purchases each quarter.",
         earnsOn: ["gas-and-rides", "food-and-dining"],
+        partOf: { "gas-and-rides": ["gas"] },
         ...FIXED,
         cap: { cents: 100_000, per: "quarter", sharedWith: null },
       },
@@ -338,6 +360,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         condition: "6% in the first year from account opening (3% plus a 3% first-year bonus). 3% and 2% apply to the first $2,500 in combined choice category and grocery store and wholesale club purchases each quarter, then 1%. You can change the category once each calendar month.",
         // drug stores and home improvement map to no quiz category
         earnsOn: ["gas-and-rides", "shopping-and-subscriptions", "food-and-dining", "travel-home"],
+        partOf: { "gas-and-rides": ["gas"], "shopping-and-subscriptions": ["online-shopping", "streaming"] },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -542,6 +565,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Grocery stores, dining, entertainment and popular streaming services",
         condition: "Grocery stores exclude superstores like Walmart and Target.",
         earnsOn: ["food-and-dining", "groceries", "shopping-and-subscriptions"],
+        partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -629,6 +653,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Grocery stores, dining, entertainment and popular streaming services",
         condition: "Grocery stores exclude superstores like Walmart and Target.",
         earnsOn: ["food-and-dining", "groceries", "shopping-and-subscriptions"],
+        partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -738,6 +763,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Gas stations and restaurants",
         condition: "On up to $1,000 in combined purchases each quarter, automatically.",
         earnsOn: ["gas-and-rides", "food-and-dining"],
+        partOf: { "gas-and-rides": ["gas"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -921,6 +947,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         condition: "The default is Select Streaming Services (Netflix, Spotify, Hulu and others). You may change your Self-Select Category once each calendar quarter.",
         // Only Select Streaming Services maps to a quiz category.
         earnsOn: ["shopping-and-subscriptions"],
+        partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -1066,6 +1093,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "U.S. online retail purchases",
         condition: "On up to $6,000 per year in purchases (then 1%). Physical goods bought online from U.S. retailers; services such as streaming do not count.",
         earnsOn: ["shopping-and-subscriptions"],
+        partOf: { "shopping-and-subscriptions": ["online-shopping"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -1078,6 +1106,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Gas at U.S. gas stations",
         condition: "On up to $6,000 per year in purchases (then 1%).",
         earnsOn: ["gas-and-rides"],
+        partOf: { "gas-and-rides": ["gas"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -1197,6 +1226,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
         condition: "6% in the first year from account opening (3% plus a 3% first-year bonus). 3% and 2% apply to the first $2,500 in combined choice category and grocery store and wholesale club purchases each quarter, then 1%. You can change the category once each calendar month.",
         earnsOn: ["gas-and-rides", "shopping-and-subscriptions", "food-and-dining", "travel-home"],
+        partOf: { "gas-and-rides": ["gas"], "shopping-and-subscriptions": ["online-shopping", "streaming"] },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -1296,6 +1326,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
         condition: "6% in the first year from account opening (3% plus a 3% first-year bonus). 3% and 2% apply to the first $2,500 in combined choice category and grocery store and wholesale club purchases each quarter, then 1%. You can change the category once each calendar month.",
         earnsOn: ["gas-and-rides", "shopping-and-subscriptions", "food-and-dining", "travel-home"],
+        partOf: { "gas-and-rides": ["gas"], "shopping-and-subscriptions": ["online-shopping", "streaming"] },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -1378,7 +1409,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       { amount: 3, unit: "points_per_dollar", category: "Restaurants", condition: null, earnsOn: ["food-and-dining"], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
       { amount: 3, unit: "points_per_dollar", category: "Travel", condition: "Airlines, hotels, timeshares, car rentals, cruise lines, travel agencies, discount travel sites and campgrounds.", earnsOn: ["travel-home"], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
       { amount: 3, unit: "points_per_dollar", category: "Gas and transit", condition: "Gas stations, EV charging stations, passenger railways, taxis, limousines, ferries, tolls and parking.", earnsOn: ["gas-and-rides"], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
-      { amount: 3, unit: "points_per_dollar", category: "Popular streaming services", condition: null, earnsOn: ["shopping-and-subscriptions"], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      { amount: 3, unit: "points_per_dollar", category: "Popular streaming services", condition: null, earnsOn: ["shopping-and-subscriptions"], partOf: { "shopping-and-subscriptions": ["streaming"] }, pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
       { amount: 3, unit: "points_per_dollar", category: "Phone plans", condition: null, earnsOn: [], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
       { amount: 1, unit: "points_per_dollar", category: "Other purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
     ],
@@ -1437,6 +1468,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Grocery stores and gas stations/EV charging stations",
         condition: "Excludes discount stores/supercenters and wholesale clubs.",
         earnsOn: ["groceries", "gas-and-rides"],
+        partOf: { "gas-and-rides": ["gas"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -1449,6 +1481,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Streaming services",
         condition: "Plus a $15 statement credit after 11 consecutive months of eligible streaming purchases.",
         earnsOn: ["shopping-and-subscriptions"],
+        partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -1471,12 +1504,13 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "percent",
-        // Of these, only fast food and TV, internet and streaming map to quiz
-        // categories. Ground transportation is left unmapped, as on Cash+ (see
+        // Of these, fast food, TV, internet and streaming, and ground
+        // transportation map to parts of quiz categories, as on Cash+ (see
         // that entry).
         category: "Two categories you choose each quarter: fast food, home utilities, TV, internet and streaming, department stores, cell phone, electronics stores, sporting goods, furniture stores, movie theaters, ground transportation, gyms/fitness centers, or select clothing stores",
         condition: "Choose two and activate them each quarter. On your first $2,000 in combined eligible purchases each quarter in the two categories, then 1%.",
-        earnsOn: ["food-and-dining", "shopping-and-subscriptions"],
+        earnsOn: ["food-and-dining", "shopping-and-subscriptions", "gas-and-rides"],
+        partOf: { "food-and-dining": ["fast-food"], "shopping-and-subscriptions": ["streaming"], "gas-and-rides": ["rides"] },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -1501,6 +1535,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "One everyday category you choose each quarter: grocery stores and grocery delivery, restaurants, or gas stations and EV charging stations",
         condition: "Choose and activate it each quarter. Grocery excludes discount stores/supercenters and wholesale clubs; gas also excludes grocery stores/supermarkets. No limit on 2% earnings.",
         earnsOn: ["groceries", "food-and-dining", "gas-and-rides"],
+        // Restaurants here "Excludes most fast food restaurants like
+        // McDonald's, Subway or Domino's" (cashplus.usbank.com/cash-plus/
+        // samplemerchants, read Dec 1), so they earn on full-service dining only.
+        partOf: { "gas-and-rides": ["gas"], "food-and-dining": ["full-service"] },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -1527,14 +1565,16 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         unit: "percent",
         category: "Two categories you choose each quarter: fast food, home utilities, TV, internet and streaming, department stores, cell phone, electronics stores, sporting goods, furniture stores, movie theaters, ground transportation, gyms/fitness centers or select clothing stores",
         condition: "Choose two and enroll each quarter, or everything earns 1%. On your first $2,000 in combined eligible purchases each quarter, then 1%. Category options may change each quarter.",
-        // Only fast food and TV, internet and streaming map to quiz categories.
-        // Ground transportation is defined on U.S. Bank's Cash+ rewards site
+        // Fast food, TV, internet and streaming, and ground transportation
+        // each cover part of a quiz category (partOf). Ground transportation is
+        // defined on U.S. Bank's Cash+ rewards site
         // (cashplus.usbank.com/cash-plus/samplemerchants) as bus and passenger
         // rail tickets, taxi fares and car services like Uber and limousines,
         // excluding parking and tolls. Gas stations are a separate 2% option.
-        // It covers rides but not gas, so it is not mapped to gas-and-rides:
-        // that would count 5% on gas, which this card pays at most 2% on.
-        earnsOn: ["food-and-dining", "shopping-and-subscriptions"],
+        // Before Dec 1 it was left unmapped, since counting it on all of
+        // gas-and-rides would pay 5% on gas; it now earns on the rides share only.
+        earnsOn: ["food-and-dining", "shopping-and-subscriptions", "gas-and-rides"],
+        partOf: { "food-and-dining": ["fast-food"], "shopping-and-subscriptions": ["streaming"], "gas-and-rides": ["rides"] },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -1559,6 +1599,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "One everyday category you choose each quarter: grocery stores and grocery delivery, restaurants, or gas stations and EV charging stations",
         condition: "Choose and enroll in it each quarter. Grocery excludes discount stores/supercenters and wholesale clubs; gas also excludes grocery stores/supermarkets. No limit on 2% earnings.",
         earnsOn: ["groceries", "food-and-dining", "gas-and-rides"],
+        // Restaurants here "Excludes most fast food restaurants like
+        // McDonald's, Subway or Domino's" (cashplus.usbank.com/cash-plus/
+        // samplemerchants, read Dec 1), so they earn on full-service dining only.
+        partOf: { "gas-and-rides": ["gas"], "food-and-dining": ["full-service"] },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -1610,6 +1654,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Grocery stores and gas stations/EV charging stations",
         condition: "Excludes discount stores/supercenters and wholesale clubs.",
         earnsOn: ["groceries", "gas-and-rides"],
+        partOf: { "gas-and-rides": ["gas"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -1625,6 +1670,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Streaming services",
         condition: "Qualifying streaming subscription services on U.S. Bank's list.",
         earnsOn: ["shopping-and-subscriptions"],
+        partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -1655,9 +1701,11 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // calculator shows "That's equivalent to $X as a deposit to an eligible
     // U.S. Bank account", computed in usbank.com's script as 0.01 x points.
     // Footnote: "Maximum Point value applies to Points redeemed for a deposit
-    // into an eligible U.S. Bank Account." Set to null if a calculator result
-    // does not count as a stated value.
-    pointValueCents: 1,
+    // into an eligible U.S. Bank Account." Null since Dec 1: a calculator is
+    // not a stated value (the program rules give no rate either), and the
+    // cent applies only to a deposit into a U.S. Bank account the student
+    // may not have. The card shows points, not dollars.
+    pointValueCents: null,
     image: "/cards/us-bank-altitude-go.png",
     sourceUrl: "https://www.usbank.com/credit-cards/altitude-go-visa-signature-credit-card.html",
     verifiedAt: READ,
@@ -1700,6 +1748,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Gas stations/EV charging stations",
         condition: "On your first $1,000 each quarter, then 1X. Excludes discount stores/supercenters, wholesale clubs and grocery stores.",
         earnsOn: ["gas-and-rides"],
+        partOf: { "gas-and-rides": ["gas"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -1712,6 +1761,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         category: "Dining, streaming services and grocery stores",
         condition: "Grocery excludes discount stores/supercenters and wholesale clubs.",
         earnsOn: ["food-and-dining", "shopping-and-subscriptions", "groceries"],
+        partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: false,
         rotating: false,
         requires: null,
@@ -1742,8 +1792,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // converts points at 0.01 x points "in travel or as a deposit to an
     // eligible U.S. Bank account". Footnote: "Maximum Point value applies to
     // Points redeemed for deposit into an eligible U.S. Bank Account or
-    // travel." Set to null if a calculator result does not count.
-    pointValueCents: 1,
+    // travel." Null since Dec 1, as Altitude Go.
+    pointValueCents: null,
     image: "/cards/us-bank-altitude-connect.png",
     sourceUrl: "https://www.usbank.com/credit-cards/altitude-connect-visa-signature-credit-card.html",
     verifiedAt: READ,

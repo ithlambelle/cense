@@ -36,9 +36,10 @@ export const DEPOSIT_REFUNDS: Readonly<Record<string, DepositRefund>> = {
     verifiedAt: "2026-10-25",
   },
   "us-bank-secured-visa": {
-    whenBack: "U.S. Bank returns it if the account is upgraded or closed.",
+    // "...may be returned if the account is upgraded or closed."
+    whenBack: "U.S. Bank may return it if the account is upgraded or closed.",
     sourceUrl: "https://www.usbank.com/credit-cards/secured-visa-credit-card.html",
-    verifiedAt: "2026-10-25",
+    verifiedAt: "2026-12-01",
   },
   "us-bank-altitude-go-secured": {
     whenBack: "U.S. Bank returns it if it moves you to the regular card.",
