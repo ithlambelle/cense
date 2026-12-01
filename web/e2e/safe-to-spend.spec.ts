@@ -8,6 +8,7 @@ import type { Server } from "node:http";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { axeChecker, blockExternalRequests, signUp, uniqueEmail } from "./helpers";
+import { lastFullMonth } from "../src/lib/budget/lines";
 import { asStudent } from "./support/data-api";
 import {
   behavior,
@@ -19,6 +20,9 @@ import {
   startFakePlaid,
   type LinkOutcome,
 } from "./support/fake-plaid";
+
+const dueInTenDays = () =>
+  new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", day: "numeric" }).format(new Date(Date.now() + 10 * 86_400_000));
 
 let plaid: Server;
 
@@ -76,13 +80,13 @@ async function answerWhoCovers(page: Page, checkA11y?: (screen: string) => Promi
         await expect(page.getByRole("main").getByRole("alert")).toContainText("Enter an amount");
       }
       await field.fill(step.amount.value);
-      // Due on the 31st, so the bill is always still to come this month and
-      // the number does not depend on the day the test runs.
+      // Due ten days from now, so the bill lands exactly once in the next 30
+      // days and the number does not depend on the day the test runs.
       if (index === 0) {
         await page.getByRole("button", { name: "Continue" }).click();
         await expect(page.getByRole("main").getByRole("alert")).toContainText("Enter a day from 1 to 31.");
       }
-      await page.getByLabel("Due on day").fill("31");
+      await page.getByLabel("Due on day").fill(dueInTenDays());
     }
     await page.getByRole("button", { name: "Continue" }).click();
   }
@@ -109,11 +113,12 @@ async function linkedStudent(page: Page, journey: string) {
   return checkA11y;
 }
 
-// A day in the last full calendar month, where the stand-in bank's
-// transactions are, as YYYY-MM-DD.
+// The last full calendar month on the app's calendar (Eastern), where the
+// stand-in bank's transactions are, as YYYY-MM-01. The app's own helper, so the
+// test asks for the same month as This month: a UTC month disagreed with it
+// from 7 PM ET on a month's last day until midnight.
 function lastMonth(): string {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15)).toISOString().slice(0, 10);
+  return lastFullMonth();
 }
 
 // Exact: the invite's region is "See what’s safe to spend".
