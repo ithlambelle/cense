@@ -58,7 +58,8 @@ export function MarkResult({
 }) {
   const router = useRouter();
   const isMounted = useIsMounted();
-  const [choice, setChoice] = useState<Choice | null>(application.status === "applied" ? initialChoice : null);
+  const savedChoice = application.status === "approved" ? "approved" : null;
+  const [choice, setChoice] = useState<Choice | null>(application.status === "applied" ? initialChoice : savedChoice);
   // Starts from the saved limit, so marking an approved card again never erases it.
   const [limit, setLimit] = useState(centsToInput(application.creditLimitCents));
   const [limitError, setLimitError] = useState<string | null>(null);

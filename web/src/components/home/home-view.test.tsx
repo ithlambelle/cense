@@ -2,6 +2,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { UI_VERSION } from "@/lib/ui-version";
 import { listCards } from "@/lib/cards/catalog";
 import { RESULT_HEADLINES } from "@/lib/copy/results";
 import type { Application } from "@/lib/api/application";
@@ -160,6 +161,18 @@ describe("HomeView", () => {
     await screen.findByText("0 of 3 lit");
   });
 
+  it("invites a student to a sandbox bank on test banks, and to their own bank with real ones", async () => {
+    const state = homeState([app("approved", { creditLimitCents: 50000 })], NONE, 1);
+    const { unmount } = render(<HomeView state={state} initial="M" safeToSpend={null} />);
+    expect(screen.getByText("A daily number from a sandbox bank. No real bank data.")).toBeTruthy();
+    await screen.findByText("0 of 3 lit");
+    unmount();
+    render(<HomeView state={state} initial="M" safeToSpend={null} bankSandbox={false} />);
+    expect(screen.getByText("A daily number from your bank. Read only.")).toBeTruthy();
+    expect(screen.queryByText(/sandbox/i)).toBeNull();
+    await screen.findByText("0 of 3 lit");
+  });
+
   it("writes a limit with a thousands separator, and cents only when there are some", async () => {
     const { unmount } = render(<HomeView state={homeState([app("approved", { creditLimitCents: 150000 })], NONE, 1)} initial="M" />);
     expect(screen.getByText("$1,500")).toBeTruthy();
@@ -193,13 +206,18 @@ describe("HomeView", () => {
     expect(document.querySelector('a[href^="/plan"]')).toBeNull();
   });
 
+  // The avatar stays beside the Profile tab, and both open Your account (Ben, Nov 21).
   it("links the pig avatar to the account screen and marks Home in the bottom bar", () => {
     render(<HomeView state={homeState([], NONE, 0)} initial="M" />);
-    expect(link("Profile")).toBe("/settings");
-    const avatar = screen.getByRole("link", { name: "Profile" }).querySelector("img");
+    const header = within(screen.getByRole("banner"));
+    expect(header.getByRole("link", { name: "Profile" }).getAttribute("href")).toBe("/settings");
+    const avatar = header.getByRole("link", { name: "Profile" }).querySelector("img");
     expect(avatar?.getAttribute("src")).toContain("astro-pig");
     expect(avatar?.getAttribute("alt")).toBe("M");
-    expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
+    const bar = within(screen.getByRole("navigation", { name: "Main" }));
+    // The archived bar (a rollback) has no Profile tab.
+    if (UI_VERSION.nav === "five-tab") expect(bar.getByRole("link", { name: "Profile" }).getAttribute("href")).toBe("/settings");
+    expect(bar.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
   });
 
   // D1 (709:1470): the designers' hero, with when the bank was last read.
