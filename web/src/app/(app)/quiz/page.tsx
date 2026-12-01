@@ -1,3 +1,4 @@
+import { studentQuizEnabled } from "@/lib/penny/preview";
 import type { Metadata } from "next";
 
 import { QuizFlow } from "@/components/quiz/quiz-flow";
@@ -11,5 +12,5 @@ export const metadata: Metadata = { title: "Quiz | CENSE" };
 export default async function QuizPage({ searchParams }: PageProps<"/quiz">) {
   await requireStudent(ROUTES.quiz);
   const { from } = await searchParams;
-  return <QuizFlow backHref={quizBackHref(from)} />;
+  return <QuizFlow studentOptions={studentQuizEnabled()} backHref={quizBackHref(from)} />;
 }

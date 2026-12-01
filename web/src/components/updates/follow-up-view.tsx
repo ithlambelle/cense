@@ -85,7 +85,7 @@ export function FollowUpView({
             <p className="text-[13px] leading-[18px] text-indigo-black">Check the balance in your card app first.</p>
           </section>
           <section aria-labelledby="why-full" className="flex items-start gap-3 rounded-card bg-light-blue/50 p-[18px]">
-            <Image src="/mascot/astro-pig/avatar.png" alt="" width={32} height={32} className="shrink-0" />
+            <Image src="/mascot/astro-pig/rigs/avatar.svg" alt="" width={32} height={32} className="shrink-0" />
             <div className="flex flex-col gap-1.5">
               <h2 id="why-full" className="font-heading text-h6 font-medium text-navy">Why the full balance?</h2>
               <p className="text-body-s text-indigo-black">

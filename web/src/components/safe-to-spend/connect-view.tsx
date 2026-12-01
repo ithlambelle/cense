@@ -79,7 +79,7 @@ export function ConnectView({ firstLogin = false }: { firstLogin?: boolean }) {
             blue tint, as drawn, with no back arrow: Skip for now leaves. */}
         <header className="box-content flex h-12 items-center px-6 pt-8">
           <Image
-            src="/mascot/astro-pig/avatar.png"
+            src="/mascot/astro-pig/rigs/avatar.svg"
             alt=""
             width={32}
             height={32}

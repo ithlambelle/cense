@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useId, useRef } from "react";
 
+import { IncomeEntry } from "./income-entry";
 import { BottomNav } from "@/components/ui/bottom-nav";
 import { legacyCard } from "@/components/legacy/answer-card";
 import { ChoiceCard } from "@/components/ui/choice-card";
@@ -14,6 +15,7 @@ import type { Question } from "@/lib/quiz/questions";
 import { cn } from "@/lib/utils";
 
 type QuizScreenProps = {
+  studentOptions?: boolean;
   question: Question;
   // 1 for the first question.
   step: number;
@@ -75,6 +77,7 @@ export function QuizScreen({
   onClose,
   pending = false,
   error = null,
+  studentOptions = false,
 }: QuizScreenProps) {
   const titleId = useId();
   const hintId = useId();
@@ -140,6 +143,14 @@ export function QuizScreen({
             ))}
           </div>
 
+          {studentOptions && question.field === "incomeBand" ? <>
+            <IncomeEntry onChoose={onChoose} pending={pending} />
+            <details className="text-body-s"><summary className="min-h-11 cursor-pointer content-center">Student income and taxes</summary>
+              <p>Being a student does not automatically exempt you from taxes. Filing depends on the tax year, income type and whether someone can claim you as a dependent. Gig work can have different requirements.</p>
+              <a className="inline-block min-h-11 content-center text-violet underline" href="https://www.irs.gov/individuals/check-if-you-need-to-file-a-tax-return" target="_blank" rel="noopener noreferrer">Check your filing requirements with the IRS</a>
+            </details>
+          </> : null}
+          {studentOptions && question.field === "canDeposit" ? <p className="text-body-s">You are not paying Cense. This only asks whether a secured-card deposit could work for you. Any deposit would be paid directly to the card issuer if you later apply and open that card.</p> : null}
           {error ? (
             <div className="animate-fade-up">
               <ErrorMessage>{error}</ErrorMessage>

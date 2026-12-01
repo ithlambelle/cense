@@ -100,3 +100,12 @@ describe("CardListView", () => {
     expect(screen.getByText("Cards picked for students. Take the quiz to see which one fits you, and why.")).toBeTruthy();
   });
 });
+
+
+it("keeps opt-in bank catalogs collapsed with the real match highlighted", () => {
+ const cards = listCards(); const card = cards.find(card => card.catalogRole === "recommend")!;
+ const { container } = render(<CardListView cards={cards} signedIn={false} compactBanks yourMatch={{ cardId: card.id, name: card.name, tier: "likely_fit" }} />);
+ expect(container.querySelectorAll("details").length).toBeGreaterThan(0);
+ expect([...container.querySelectorAll("details")].every(el => !el.open)).toBe(true);
+ expect(screen.getByText("Your matched option here")).toBeTruthy();
+});

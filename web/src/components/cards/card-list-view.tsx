@@ -24,14 +24,18 @@ import { cn } from "@/lib/utils";
 // rules can recommend come first in each bank and keep the frame's line "Made
 // for where most students start"; the rest show their type and annual fee.
 // A finished quiz: the match card's name and tier, or no name when no card fits.
-export type YourMatch = { name: string | null; tier: FitTier };
+export type YourMatch = { cardId?: string; name: string | null; tier: FitTier };
 
 export function CardListView({
   cards,
   signedIn,
   yourMatch = null,
   fromAccount = false,
+  compactBanks = false,
+  highlights = {},
 }: {
+  compactBanks?: boolean;
+  highlights?: Record<string, string>;
   cards: Card[];
   signedIn: boolean;
   yourMatch?: YourMatch | null;
@@ -76,6 +80,7 @@ export function CardListView({
             </Link>
           )}
 
+          {compactBanks && signedIn ? <Link className="min-h-11 content-center text-violet underline" href={ROUTES.addCard}>Add a card I already have</Link> : null}
           {cards.length === 0 ? (
             <section className="rounded-card bg-off-white p-5">
               <h2 className="font-heading text-h6 font-medium text-navy">Cards are on the way</h2>
@@ -85,7 +90,7 @@ export function CardListView({
               </p>
             </section>
           ) : (
-            banks.map((group) => <BankSection key={group.bank} group={group} />)
+            banks.map((group) => <BankSection key={group.bank} group={group} compact={compactBanks} matchId={highlights[group.bank] ?? yourMatch?.cardId} />)
           )}
         </main>
         {signedIn ? (
@@ -99,8 +104,22 @@ export function CardListView({
 }
 
 // One bank: its name and how many cards, an optional note, then its rows.
-function BankSection({ group }: { group: BankGroup }) {
+function BankSection({ group, compact = false, matchId }: { group: BankGroup; compact?: boolean; matchId?: string }) {
   const id = bankSectionId(group.bank);
+  const match = group.cards.find(card => card.id === matchId);
+  if (compact) return (
+    <section aria-label={group.bank} className="rounded-card border border-hairline p-4">
+      <h2 className="font-heading text-h6">{group.bank}</h2>
+      {group.note ? <NoteLine>{group.note}</NoteLine> : null}
+      <p className="text-body-s">{group.cards.filter(card => card.annualFeeCents === 0).length} with no annual fee · {group.cards.filter(card => card.secured).length} secured options. Compare the individual terms below.</p>
+      <p className="text-body-s">{group.cards.length} cards in this catalog · {group.cards.filter(card => card.catalogRole === "recommend").length} considered by our matching rules. Fees, rewards and requirements vary by card.</p>
+      {match ? <div className="mt-3 rounded-card bg-light-blue/30 p-3"><p className="text-body-s font-semibold">Your matched option here</p><p className="text-caption">Highest in our ranking for this bank. Check its conditions; the issuer decides eligibility.</p><CardRow card={match} /></div> : null}
+      <details className="mt-2">
+        <summary className="min-h-11 cursor-pointer content-center font-medium">Browse all {group.cards.length} {group.bank} cards</summary>
+        <ul>{group.cards.map(card => <li key={card.id}><CardRow card={card} /></li>)}</ul>
+      </details>
+    </section>
+  );
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">

@@ -9,3 +9,10 @@ export function pennyAnimationsEnabled(env: Record<string, string | undefined> =
 export function pennyLessonsEnabled(env: Record<string, string | undefined> = process.env): boolean {
   return env.CENSE_PENNY_LEARNING_UI === "true" || pennyAppDemo(env);
 }
+
+export function studentMoneyEnabled(env: Record<string, string | undefined> = process.env): boolean {
+ return env.CENSE_STUDENT_MONEY_UI === "true" || pennyAppDemo(env);
+}
+export function studentQuizEnabled(env: Record<string, string | undefined> = process.env): boolean {
+ return env.CENSE_STUDENT_QUIZ_UI === "true" || pennyAppDemo(env);
+}

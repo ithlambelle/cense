@@ -1,3 +1,4 @@
+import { studentMoneyEnabled } from "@/lib/penny/preview";
 import { redirect } from "next/navigation";
 
 import { needsWelcome } from "@/lib/first-login";
@@ -14,6 +15,7 @@ export default async function StartPage() {
   const student = await requireStudent(ROUTES.start);
   if (await needsWelcome(student)) redirect(ROUTES.startWelcome);
   const { applications, quiz } = await loadStudentSnapshot(student);
+  if (studentMoneyEnabled() && applications.length === 0 && quiz.kind === "quiz_unfinished") redirect(ROUTES.quiz);
   if (applications.length === 0 && quiz.kind !== "quiz_unfinished") redirect(ROUTES.results);
   redirect(ROUTES.home);
 }

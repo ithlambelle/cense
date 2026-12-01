@@ -20,3 +20,13 @@ for (const pose of Object.keys(PENNY_ANIMATIONS)) {
   expect(svg.length).toBeLessThan(1_100_000);
  });
 }
+
+for (const pose of [...Object.keys(PENNY_ANIMATIONS), "happy", "idle", "sad", "swim"]) {
+ it(`${pose} has a high-resolution static SVG alternative`, () => {
+  const svg = readFileSync(resolve(process.cwd(), "public/mascot/astro-pig/rigs", `${pose}-still.svg`), "utf8");
+  const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+  expect(doc.querySelector("parsererror")).toBeNull();
+  expect(doc.documentElement.getAttribute("class")).not.toContain("anim-");
+  expect(doc.querySelectorAll("image").length).toBeGreaterThan(0);
+ });
+}

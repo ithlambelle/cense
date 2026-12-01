@@ -79,3 +79,12 @@ describe("safeToSpendFromRows", () => {
     expect(result).toMatchObject({ answered: false, status: "reconnect_needed", bills: [], dailyCents: 0, refreshedAt: null });
   });
 });
+
+it("accepts ongoing groceries/transport but still requires rent and phone days", () => {
+ for (const bill of ["groceries", "car"]) {
+  const bills = BILLS.map(b => b.bill === bill ? {...b, coveredBy: "me", monthlyCents: 20000, dueDay: null} : b);
+  expect(saveSafeToSpendAnswersSchema.safeParse({bills, setAsideCents: 0}).success).toBe(true);
+ }
+ const bills = BILLS.map(b => b.bill === "phone" ? {...b, dueDay: null} : b);
+ expect(saveSafeToSpendAnswersSchema.safeParse({bills, setAsideCents: 0}).success).toBe(false);
+});

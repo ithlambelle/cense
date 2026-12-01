@@ -23,8 +23,8 @@ export function PennyAnimation({ pose, size, height = size, className, priority 
   const hero = size > 128 && (pose === "hello" || pose === "proud");
   const play = replay === undefined ? "" : `?play=${replay}`;
   const svg = `/mascot/astro-pig/rigs/${pose}.svg${play}`;
-  const still = `${base}-still.png`;
-  const stillSet = hero ? `${still} 256w, ${base}-still@2x.png 512w` : undefined;
+  const still = format === "svg" ? `/mascot/astro-pig/rigs/${pose}-still.svg` : `${base}-still.png`;
+  const stillSet = hero && format === "webp" ? `${still} 256w, ${base}-still@2x.png 512w` : undefined;
   return (
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcSet={stillSet ?? still} sizes={hero ? `${size}px` : undefined} />

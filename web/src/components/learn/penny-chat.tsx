@@ -270,7 +270,7 @@ export function PennyChat({ initialAnswerId, from, back, canType, lessonVisuals 
             <div className="flex flex-1 items-center gap-[5px]">
               {/* Home's avatar of the astro pig (#42), shown at once with the header. */}
               <Image
-                src="/mascot/astro-pig/avatar.png"
+                src="/mascot/astro-pig/rigs/avatar.svg"
                 alt=""
                 width={40}
                 height={40}

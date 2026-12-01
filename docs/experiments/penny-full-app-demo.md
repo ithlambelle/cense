@@ -1,11 +1,39 @@
-# Penny SVG full-app demo
+# Combined student UX and SVG Penny preview
 
-Preview branch: culubo/penny-full-app-demo. Combines #164 SVG renderer with #163 checked-answer visuals. This is the real app at /, with existing account, quiz, card, Learn and bank routes. It does not replace authentication or use fake user data.
+Branch: `culubo/penny-full-app-demo` (draft PR165). Full app:
+https://cense-git-culubo-penny-full-app-demo-ithlambelles-projects.vercel.app/
 
-The existing Penny experiments activate automatically only when VERCEL_ENV=preview and VERCEL_GIT_COMMIT_REF=culubo/penny-full-app-demo. Production and other branches do not inherit that demo activation. Explicit original flags still work as before. The unsigned landing mascot also uses the SVG in this preview, making the actual app's change visible before Cense sign-in. Welcome, Learn greeting and pending chat art use the shared SVG component; checked lesson visuals accompany the existing answers and sources.
+## Why earlier changes were missing
 
-Existing Cense sign-in remains required for personal pages. The preview Supabase project's Google provider was previously disabled; email code/password flows remain available. Vercel Deployment Protection can require a separate Vercel sign-in. No provider or security settings are changed.
+The previous165 preview integrated164's SVG renderer and163's learning visuals, but did not include161's student money UI or162's quiz/catalog UI. Those were separate draft stacks, default off. Sending the earlier URL without that distinction was incomplete. This revision combines the quiz/catalog stack and the money UI delta while retaining the current bank backend; it does not blindly merge the unrelated findings backend from156.
 
-Validation: 73 focused component/asset/routing/lesson/preview-guard tests, targeted lint and TypeScript checks passed. The two upstream start-page assertions are updated to include the new optional animatedPenny=false prop, matching existing default behavior. No full local build, Docker or DB was started. Hosted preview and full CI tracked on the draft PR.
+All four experiments now activate together only on this exact Vercel preview branch. Original explicit flags retain their behavior; production is not promoted or configured by this work. Existing Cense and Vercel authentication remain.
 
-Undo: close the demo PR/stop using its branch preview. No production traffic, environment variables or aliases were changed. No merges, production promotion, new user data or Slack post.
+## Feedback coverage
+
+| Requested change | What this revision contains | Limit |
+|---|---|---|
+| Add an existing card with search | Accessible keyboard/mouse combobox; every matching catalog product, blank search shows all53; aliases such as Amex/BofA; scrollable list; custom-name entry on zero matches | The catalog is not every card worldwide. Visa/Mastercard are networks, so those queries show all products with an explanation rather than guessed network matches. A network alone cannot be saved as a card. |
+| Dorm/no rent; tuition funding | Dorm and no-separate-cost choices; aid/loans/grants guidance distinguishes current payments from funding | The existing payer/amount model does not save a detailed funding-source or loan schedule. |
+| Groceries without due day | No day field, corrected step/final validation and API, additive database constraint migration | The migration must be applied to the verified preview database before null-day saves work. No hosted database was changed. |
+| No car/public transit | Transport wording, no-cost option, optional fixed-payment day; blank means ongoing costs | Uses the existing transport/car slot, not a separate vehicle/transit data model. Same database migration prerequisite. |
+| Savings per day/year/paycheck | Daily, annual, monthly, weekly/every-two-weeks/twice-monthly paycheck amounts convert to a displayed monthly reserve | Saves the monthly equivalent; does not move money or schedule transfers. |
+| Income source | Editable monthly income remains in Your money; explanation distinguishes bank history/balances from future pay | Plaid is not presented as proof of future income. |
+| Quiz before optional budgeting | First-time quiz-first routing; optional money invitation after saved results; skip link | Existing tracked-card users retain Home. Bank setup still needs the existing sandbox bank feature. |
+| Income numeric input; tax tip | Optional exact annual-dollar entry plus existing bands; IRS filing-help link | Only the band is saved. No universal student tax filing threshold is asserted. |
+| Never applied | Explicit choice on the recent-denial question | Stores recentDenial=false, not a separate application-history field. |
+| Refundable deposit | Clearly goes to the issuer, not Cense; answering is not applying/paying | No payment flow added. |
+| Calculation explanations | Expandable first-year reward assumptions, Today formula, This month method | Covers these estimates, not every derived number throughout the product. Touch/keyboard work without hover. |
+| Quiz doesn't reset | Finished results open saved-match entry; first-pass progress resumes at the missing question; explicit review/change | A partial retake is not separately persisted; previous finished result remains until completion. |
+| Penny typing and sources | Existing real pending indicator plus thinking motion; real answer source links retained | No artificial typing delay. |
+| Visual explanations | Eight checked lesson topics have explanatory steps and replay; reduced motion supported | Not every checked/model-generated response has an animation. |
+| Bank grouping | Collapsed bank groups with catalog-based counts and personalized best-fit highlights, all cards reachable | No invented bank-wide benefit guarantee; no highlight when no fit. |
+| SVGs everywhere | Shared happy/idle/sad/swim, avatars, welcome, Learn/chat, all seven poses and static/reduced-motion variants now use supplied SVG rigs | Pack SVGs embed high-resolution lossless artwork layers; they are not pure vector paths. Old files remain only for explicit WebP comparison/rollback. |
+
+## Verification and deployment boundary
+
+Focused card, quiz, result, money, routing, SVG and component checks run with one worker; TypeScript and ESLint checked. OpenAPI YAML and types regenerated. Vercel performs the full build remotely. Record final check counts and deployment status on the PR.
+
+Database migrations are prepared, not applied: ongoing expenses (`20261130210000`) and imported existing-card removal (`20261126150000`). Existing-card creation/search does not depend on the removal migration. Do not claim removal or null-day budget saves were verified against hosted data. No production database writes, merges, promotions, auth changes or Slack messages.
+
+Undo the app revision by reverting its single integration commit on this preview branch. Stop using this preview to return to the previous production app. The ongoing-expense down migration aborts if new null-day rows require review rather than inventing due dates. Existing user data is never silently cleared.

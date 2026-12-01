@@ -17,7 +17,7 @@ export function SignedOutView() {
       <main className="flex w-full max-w-phone flex-col gap-4 px-6 pt-28 pb-6">
         {/* Avatar, Penny, Large (371:3348): light blue tint behind Penny. */}
         <Image
-          src="/mascot/astro-pig/avatar.png"
+          src="/mascot/astro-pig/rigs/avatar.svg"
           alt=""
           width={64}
           height={64}
