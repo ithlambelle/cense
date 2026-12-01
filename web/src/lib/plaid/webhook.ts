@@ -25,7 +25,7 @@ export type BankNotice = "updates" | "reconnect" | "relink";
 export function bankNotice(payload: { webhook_type: string; webhook_code: string; error?: { error_code: string } | null }): BankNotice | null {
   if (payload.webhook_type === "TRANSACTIONS" && payload.webhook_code === "SYNC_UPDATES_AVAILABLE") return "updates";
   if (payload.webhook_type !== "ITEM") return null;
-  if (payload.webhook_code === "USER_PERMISSION_REVOKED") return "relink";
+  if (payload.webhook_code === "USER_PERMISSION_REVOKED") return "reconnect";
   if (["PENDING_DISCONNECT", "PENDING_EXPIRATION", "NEW_ACCOUNTS_AVAILABLE"].includes(payload.webhook_code)) return "reconnect";
   if (payload.webhook_code === "ERROR" && payload.error?.error_code === "ITEM_LOGIN_REQUIRED") return "reconnect";
   if (payload.webhook_code === "USER_ACCOUNT_REVOKED") return "updates";

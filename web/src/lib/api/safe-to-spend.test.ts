@@ -70,6 +70,15 @@ describe("safeToSpendFromRows", () => {
     expect(safeToSpendSchema.safeParse(result).success).toBe(true);
   });
 
+  it("preserves database timestamp precision for clearing a bank notice", () => {
+    const timestamp = "2026-10-25T16:00:00.123456+00:00";
+    const result = safeToSpendFromRows(
+      { institution_name: "Bank", status: "active", linked_at: timestamp, refreshed_at: null, set_aside_cents: 0, answered_at: null, bank_update_at: timestamp },
+      [], [],
+    );
+    expect(result.bankUpdateAt).toBe(timestamp);
+  });
+
   it("is not answered until the questions are saved", () => {
     const result = safeToSpendFromRows(
       { institution_name: "Bank", status: "reconnect_needed", linked_at: "2026-10-25T16:00:00Z", refreshed_at: null, set_aside_cents: 0, answered_at: null },

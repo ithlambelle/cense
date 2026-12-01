@@ -165,7 +165,7 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
 
   return (
     <>
-      <BankUpdateNotice updatedAt={data.bankUpdateAt} />
+      {broken ? null : <BankUpdateNotice updatedAt={data.bankUpdateAt} />}
       <MoneyHero
         label={YOUR_MONEY_COPY.todayLabel}
         amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(sum.dailyCents)}

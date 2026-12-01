@@ -44,7 +44,7 @@ describe("Plaid webhook verification", () => {
     expect(bankNotice({webhook_type:"ITEM",webhook_code})).toBe("reconnect");
   });
   it("handles revoked access and ready transactions without accepting unrelated events", () => {
-    expect(bankNotice({webhook_type:"ITEM",webhook_code:"USER_PERMISSION_REVOKED"})).toBe("relink");
+    expect(bankNotice({webhook_type:"ITEM",webhook_code:"USER_PERMISSION_REVOKED"})).toBe("reconnect");
     expect(bankNotice({webhook_type:"TRANSACTIONS",webhook_code:"SYNC_UPDATES_AVAILABLE"})).toBe("updates");
     expect(bankNotice({webhook_type:"ITEM",webhook_code:"ERROR",error:{error_code:"ITEM_LOGIN_REQUIRED"}})).toBe("reconnect");
     expect(bankNotice({webhook_type:"ITEM",webhook_code:"UNRECOGNIZED"})).toBeNull();

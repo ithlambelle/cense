@@ -158,7 +158,7 @@ export function safeToSpendFromRows(
     linkedAt: iso(link.linked_at),
     refreshedAt: link.refreshed_at ? iso(link.refreshed_at) : null,
     answered: link.answered_at !== null,
-    ...(link.bank_update_at !== undefined ? { bankUpdateAt: link.bank_update_at ? iso(link.bank_update_at) : null } : {}),
+    ...(link.bank_update_at !== undefined ? { bankUpdateAt: link.bank_update_at } : {}),
     accounts,
     bills,
     ...computeSafeToSpend({ accounts, bills, setAsideCents, today }),
