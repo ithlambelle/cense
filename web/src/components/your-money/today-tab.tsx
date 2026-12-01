@@ -37,7 +37,8 @@ function paidBills(bills: BillAnswer[]): BillAnswer[] {
 // bill with no due day (tuition) has no line, or just "Your share".
 function billLine(answer: BillAnswer, today: number): string | null {
   const share = answer.coveredBy === "split" ? "Your share" : null;
-  if (answer.dueDay === null) return share;
+  if (answer.dueDay === null) return answer.bill === "groceries" || answer.bill === "car"
+    ? (share ? `${share} · through the month` : "Through the month") : share;
   // Groceries have no due day: Penny's reading keeps them reserved all month
   // with day 31 (lib/safe-to-spend/infer.ts), which is not a date to show.
   if (answer.bill === "groceries" && answer.dueDay === 31) return share ? `${share} · through the month` : "Through the month";

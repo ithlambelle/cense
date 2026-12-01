@@ -4,7 +4,7 @@ import { HomeView } from "@/components/home/home-view";
 import { comingUpRows } from "@/lib/home/coming-up";
 import { ALL_REMINDERS_ON, homeState, needsDetail, profileInitial } from "@/lib/home/state";
 import { plaidConfig } from "@/lib/plaid/config";
-import { loadSafeToSpend } from "@/lib/plaid/store";
+import { loadBankFindings } from "@/lib/safe-to-spend/findings";
 import { CELEBRATE_PARAM, REMINDER_PARAM, reminderKindParam, ROUTES } from "@/lib/routes";
 import { requireStudent } from "@/lib/session";
 import { loadApplicationDetail, loadComingUpCards, loadReminderSettings, loadStudentSnapshot } from "@/lib/student-data";
@@ -33,7 +33,7 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
           state.primary.status === "approved" ? loadReminderSettings(student) : ALL_REMINDERS_ON,
         ])
       : null,
-    plaidConfig() ? loadSafeToSpend(student) : null,
+    plaidConfig() ? loadBankFindings(student) : null,
     loadComingUpCards(student),
   ]);
   const [detail, settings] = detailAndSettings ?? [null, ALL_REMINDERS_ON];
@@ -42,7 +42,7 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
   // With a bank linked, Coming up looks as many days ahead as the number says
   // it covers (safe to spend's own `days`), so the two cannot drift apart;
   // with none, its default (COMING_UP_DAYS).
-  const linked = safeToSpend?.ok && safeToSpend.value ? safeToSpend.value : null;
+  const linked = safeToSpend?.ok && safeToSpend.value ? safeToSpend.value.safeToSpend : null;
   const comingUp = comingUpCards ? comingUpRows({ ...comingUpCards, bills: linked?.bills ?? [], days: linked?.days }) : [];
   return (
     <HomeView
@@ -62,7 +62,7 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
       reminderSettings={{ paymentDue: settings.paymentDue, statementClosing: settings.statementClosing, emailsOn: settings.emailsOn }}
       celebrateId={typeof celebrateId === "string" ? celebrateId : null}
       fromReminder={fromReminder}
-      safeToSpend={safeToSpend?.ok ? safeToSpend.value : undefined}
+      safeToSpend={safeToSpend?.ok ? safeToSpend.value?.safeToSpend ?? null : undefined}
       comingUp={comingUp}
     />
   );

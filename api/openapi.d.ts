@@ -1048,6 +1048,7 @@ export interface components {
                 /** @enum {string} */
                 coveredBy: "me" | "family" | "split" | "none";
                 monthlyCents: number | null;
+                /** @description Monthly payment day; null for tuition, continuous groceries/car spending, or bills the student does not pay. */
                 dueDay: number | null;
             }[];
             setAsideCents: number;
@@ -3820,6 +3821,7 @@ export interface operations {
                         /** @enum {string} */
                         coveredBy: "me" | "family" | "split" | "none";
                         monthlyCents: number | null;
+                        /** @description Monthly payment day; null for tuition, continuous groceries/car spending, or bills the student does not pay. */
                         dueDay: number | null;
                     }[];
                     setAsideCents: number;

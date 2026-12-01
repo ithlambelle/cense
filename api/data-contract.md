@@ -183,3 +183,7 @@ The queue is not only for deleted accounts: Disconnect also queues an Item Plaid
 Local transaction/privilege checks: `psql <local-db-url> -v ON_ERROR_STOP=1 -f supabase/checks/plaid_account_cleanup.sql`. CI runs these on its disposable Supabase stack. The hosted migration is applied by hand, as above.
 
 Rollback: first run `supabase/rollbacks/20261118200000_disconnect_never_blocked.down.sql` (Disconnect then falls back to removing at Plaid first and stops queueing), and revert the app to synchronous unlink, before using `supabase/rollbacks/20261109160000_plaid_account_cleanup.down.sql`. The transaction locks account deletion, refuses a nonempty cleanup queue, and leaves the schema intact on refusal. `supabase/checks/plaid_account_cleanup_rollback.py` exercises refusal with a queued token, successful empty rollback, and reapplication on a disposable local database.
+
+### Initial bank findings
+
+Home, GET `/safe-to-spend` and POST `/bank-link/findings` share `loadBankFindings` over the signed-in student's stored transactions. The `initialize_safe_to_spend_answers(jsonb,bigint,timestamptz)` RPC uses the caller's session and RLS, locks their bank link, checks its original `linked_at` and unanswered state, then calls the manual save function. Manual saves hold the same row lock. A losing initializer re-reads current answers; it does not overwrite them. No service role is used. Continuous groceries and gas-only car spending use `due_day = null` and reserve one monthly amount, rather than a fake 31st payment date. Manual dated car payments remain dated.

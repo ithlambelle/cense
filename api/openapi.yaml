@@ -864,6 +864,8 @@ components:
                   - "null"
                 minimum: 1
                 maximum: 31
+                description: Monthly payment day; null for tuition, continuous groceries/car
+                  spending, or bills the student does not pay.
             required:
               - bill
               - coveredBy
@@ -3438,6 +3440,8 @@ paths:
                           - "null"
                         minimum: 1
                         maximum: 31
+                        description: Monthly payment day; null for tuition, continuous groceries/car
+                          spending, or bills the student does not pay.
                     required:
                       - bill
                       - coveredBy
