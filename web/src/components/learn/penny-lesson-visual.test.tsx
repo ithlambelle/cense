@@ -25,3 +25,16 @@ it.each(["student-budget", "fixed-vs-variable", "needs-vs-wants", "credit-limit-
  const link = screen.getByRole("link", {name: /Open full-size illustration/});
  expect(link.getAttribute("href")).toBe(`/illustrations/penny-lessons/flat-v2/${answerId}.svg`);
 });
+
+it("can stop and replay illustration motion while retaining a static reduced-motion source", () => {
+ const {container} = render(<PennyLessonVisual answerId="student-budget" />);
+ const img = container.querySelector("img")!;
+ expect(img.getAttribute("src")).toContain("student-budget.svg?play=0");
+ expect(container.querySelector("source")?.getAttribute("media")).toBe("(prefers-reduced-motion: reduce)");
+ expect(container.querySelector("source")?.getAttribute("srcset")).toContain("student-budget-still.svg");
+ fireEvent.click(screen.getByRole("checkbox", {name: "Keep illustration still"}));
+ expect(img.getAttribute("src")).toContain("student-budget-still.svg");
+ fireEvent.click(screen.getByRole("button", {name: "Replay illustration"}));
+ expect(img.getAttribute("src")).toContain("student-budget.svg?play=1");
+ expect((screen.getByRole("checkbox", {name:"Keep illustration still"}) as HTMLInputElement).checked).toBe(false);
+});
