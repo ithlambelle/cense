@@ -87,7 +87,7 @@ describe("computeResult", () => {
     expect(options(computeResult(ALL_SIX, [catalogCard("discover-it-student-cash-back")]))).toHaveLength(1);
   });
 
-  it("orders by year-one value only cards the rules cannot otherwise tell apart, when the student answered spending", () => {
+  it("compares eligible student cards by year-one value, when the student answered spending", () => {
     const withoutSpending = options(computeResult(ALL_SIX, cards, GROCERY_CHROME));
     expect(withoutSpending[0].card.id).toBe("discover-it-student-cash-back");
     expect(withoutSpending[0].estimate).toBeNull();
@@ -100,7 +100,7 @@ describe("computeResult", () => {
     expect(shown.map((option) => option.fit.tier)).toEqual(["likely_fit", "likely_fit", "likely_fit"]);
   });
 
-  it("never lets value move a card past an earlier rule (rules v1.3: value is the last tie-breaker)", () => {
+  it("keeps student focus ahead of value", () => {
     // Chase Freedom Rise is not students-only, so it stays behind both Discover
     // student cards for a student, however much it would earn.
     const richChase = lookup({ "chase-freedom-rise": fixtureRewards([fixtureRate(10, "all")]) });

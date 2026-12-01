@@ -8,7 +8,7 @@ import { RULES_VERSION, type FitResult } from "../rules/fit-tier";
 import { rankedFit, type RewardsLookup } from "./compute";
 
 // Saves the result the student is shown, so it can be explained later: the
-// answers, the full evaluateFit result (with the ranking the screen shows),
+// answers, the full evaluateFit result (with the full ranking before the screen selects alternatives),
 // and the versions of the rules and the card data it ran on. The server works the result out and calls the
 // save_recommendation database function with the student's own session, so a
 // row can only ever belong to the signed-in student. The client never sends a
