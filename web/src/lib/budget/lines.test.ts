@@ -207,6 +207,11 @@ describe("bills from the safe-to-spend answers", () => {
     expect(withBillAmount(entry, 6000)).toMatchObject({ amountCents: 6000 });
   });
 
+  it.each(["TRANSFER_OUT_SAVINGS", "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS"])("keeps rent when money moves to %s", (detail) => {
+    const lines = buildBudgetLines({ ...bank(row("TRANSFER_OUT", detail, 80000)), bills: only("rent", 70000) });
+    expect(line(lines, "rent_and_bills")).toMatchObject({ amountCents: 70000 });
+  });
+
   it("puts each bill on the line its bank category maps to", () => {
     expect(["rent", "phone", "tuition", "groceries", "car"].map((bill) => billLine(bill as BillAnswer["bill"]))).toEqual([
       "rent_and_bills",

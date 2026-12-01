@@ -133,7 +133,7 @@ function billsFromAnswers(bills: BillAnswer[], totals: DetailedTotal[]): Partial
   );
   const unseen = new Map<Bill, number>();
   for (const answer of paying) unseen.set(answer.bill, BILL_CATEGORIES[answer.bill].also.reduce((cents, detailed) => take(detailed, cents), answer.monthlyCents!));
-  const transfers = [...left.keys()].filter((detailed) => detailed.startsWith("TRANSFER_OUT_"));
+  const transfers = [...left.keys()].filter((detailed) => detailed.startsWith("TRANSFER_OUT_") && censeCategory("TRANSFER_OUT", detailed) !== null);
   // Largest first; `sent` is what was still unmatched when the bill's turn came.
   const sent = new Map<Bill, number>();
   for (const answer of [...paying].sort((a, b) => unseen.get(b.bill)! - unseen.get(a.bill)!)) {
