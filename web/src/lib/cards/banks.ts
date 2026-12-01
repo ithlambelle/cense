@@ -18,7 +18,7 @@ const PART_OF: Record<string, string> = { Discover: "Capital One" };
 
 const NOTES: Record<string, string> = {
   // Dec 1: Discover's apply and preapproval pages are Capital One's now.
-  Discover: "Now part of Capital One, which handles new applications.",
+  Discover: "Now part of Capital One. Applications go through Capital One.",
 };
 
 const starterCount = (group: BankGroup) => group.cards.filter((card) => card.catalogRole === "recommend").length;
