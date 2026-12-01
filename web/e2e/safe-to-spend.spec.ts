@@ -8,6 +8,7 @@ import type { Server } from "node:http";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { axeChecker, blockExternalRequests, signUp, uniqueEmail } from "./helpers";
+import { lastFullMonth } from "../src/lib/budget/lines";
 import { asStudent } from "./support/data-api";
 import {
   behavior,
@@ -112,11 +113,12 @@ async function linkedStudent(page: Page, journey: string) {
   return checkA11y;
 }
 
-// A day in the last full calendar month, where the stand-in bank's
-// transactions are, as YYYY-MM-DD.
+// The last full calendar month on the app's calendar (Eastern), where the
+// stand-in bank's transactions are, as YYYY-MM-01. The app's own helper, so the
+// test asks for the same month as This month: a UTC month disagreed with it
+// from 7 PM ET on a month's last day until midnight.
 function lastMonth(): string {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15)).toISOString().slice(0, 10);
+  return lastFullMonth();
 }
 
 // Exact: the invite's region is "See what’s safe to spend".
