@@ -23,5 +23,5 @@ it.each(["student-budget", "fixed-vs-variable", "needs-vs-wants", "credit-limit-
  expect(image).toBeTruthy(); expect(image.getAttribute("alt")?.length).toBeGreaterThan(30);
  expect(image.closest("details")).toBeNull();
  const link = screen.getByRole("link", {name: /Open full-size illustration/});
- expect(link.getAttribute("href")).toBe(`/illustrations/penny-lessons/${answerId}.png`);
+ expect(link.getAttribute("href")).toBe(`/illustrations/penny-lessons/flat-v2/${answerId}.svg`);
 });
