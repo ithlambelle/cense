@@ -1,3 +1,4 @@
+import { pennyAnimationsEnabled } from "@/lib/penny/preview";
 import type { Metadata } from "next";
 
 import { LearnHub } from "@/components/learn/learn-hub";
@@ -9,5 +10,5 @@ export const metadata: Metadata = { title: "Learn | CENSE" };
 
 export default async function LearnPage() {
   await requireStudent(ROUTES.learn);
-  return <LearnHub animatedPenny={process.env.CENSE_PENNY_ANIMATIONS === "true"} canType={pennyConfigured()} />;
+  return <LearnHub animatedPenny={pennyAnimationsEnabled()} canType={pennyConfigured()} />;
 }
