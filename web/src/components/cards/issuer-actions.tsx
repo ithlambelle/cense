@@ -15,9 +15,10 @@ import { ErrorMessage } from "@/components/ui/error-message";
 import { NoteLine } from "@/components/ui/note";
 import { Sheet } from "@/components/ui/sheet";
 import type { ApiData } from "@/lib/api-client/client";
-import { applyAtLabel, closedLine, PREAPPROVAL_LABEL, PREAPPROVAL_LINE } from "@/lib/copy/issuer";
+import { applyAtLabel, PREAPPROVAL_LABEL, PREAPPROVAL_LINE } from "@/lib/copy/issuer";
 import { cardDisplayName } from "@/lib/copy/results";
 import { cardPath, signInPath } from "@/lib/routes";
+import { closedLine } from "@/lib/copy/issuer";
 import { cn } from "@/lib/utils";
 
 // Only the fields this client component reads, so the rest of the catalog

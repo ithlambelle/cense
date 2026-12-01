@@ -7,12 +7,6 @@ export const HAND_OFF_LINE =
   "Cense doesn’t submit applications or see your credit report. Preapproval is not a guarantee of approval.";
 export const DID_YOU_APPLY = "Did you finish applying?";
 
-// A card the issuer no longer opens (openToNewApplicants false): kept in the
-// catalog so a student who has it can still find it, with no hand-off.
-export function closedLine(issuer: string): string {
-  return `${issuer} no longer takes applications for this card.`;
-}
-
 export function applyLabel(issuer: string): string {
   return `Apply on ${issuer}’s site`;
 }
@@ -32,4 +26,10 @@ export function safeIssuerUrl(value: string): string | null {
     return null;
   }
   return url.protocol === "https:" ? url.toString() : null;
+}
+
+// A card the issuer no longer opens (openToNewApplicants false): kept in the
+// catalog so a student who has it can still find it, with no hand-off.
+export function closedLine(issuer: string): string {
+  return `${issuer} no longer takes applications for this card.`;
 }
