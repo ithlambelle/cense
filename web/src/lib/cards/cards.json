@@ -2883,7 +2883,7 @@
     "depositMaxCents": null,
     "okForRebuilding": true,
     "runsCreditCheck": true,
-    "openToNewApplicants": true,
+    "openToNewApplicants": false,
     "conditions": [],
     "eligibilityEvidence": {
       "annualFeeCents": {
@@ -2964,9 +2964,10 @@
       "openToNewApplicants": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://creditcards.chase.com/credit-building-credit-cards/slate/edge"
+          "https://creditcards.chase.com/credit-building-credit-cards/slate/edge",
+          "https://creditcards.chase.com/balance-transfer-credit-cards"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "issuingBank": {
         "basis": "issuer",
@@ -3778,14 +3779,12 @@
       "historyNeeded": {
         "basis": "estimate",
         "sourceUrls": [
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-customized-cash-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-unlimited-cash-rewards-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-travel-rewards-for-students",
-          "https://www.nerdwallet.com/credit-cards/reviews/bankamericard-for-students",
-          "https://www.bankrate.com/credit-cards/issuers/bank-of-america/",
-          "https://wallethub.com/answers/cc/bank-of-america-student-credit-card-requirements-2140670207/"
+          "https://www.nerdwallet.com/credit-cards/learn/guide-to-bank-of-america-student-credit-cards",
+          "https://www.bankrate.com/credit-cards/building-credit/best-student-cards/",
+          "https://www.cnbc.com/select/best-college-student-credit-cards/",
+          "https://wallethub.com/answers/cc/credit-score-needed-for-bank-of-america-credit-card-1000338-2140671920/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "minHistoryMonths": {
         "basis": "silent",
@@ -3911,14 +3910,12 @@
       "historyNeeded": {
         "basis": "estimate",
         "sourceUrls": [
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-customized-cash-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-unlimited-cash-rewards-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-travel-rewards-for-students",
-          "https://www.nerdwallet.com/credit-cards/reviews/bankamericard-for-students",
-          "https://www.bankrate.com/credit-cards/issuers/bank-of-america/",
-          "https://wallethub.com/answers/cc/bank-of-america-student-credit-card-requirements-2140670207/"
+          "https://www.nerdwallet.com/credit-cards/learn/guide-to-bank-of-america-student-credit-cards",
+          "https://www.bankrate.com/credit-cards/building-credit/best-student-cards/",
+          "https://www.cnbc.com/select/best-college-student-credit-cards/",
+          "https://wallethub.com/answers/cc/credit-score-needed-for-bank-of-america-credit-card-1000338-2140671920/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "minHistoryMonths": {
         "basis": "silent",
@@ -4044,14 +4041,12 @@
       "historyNeeded": {
         "basis": "estimate",
         "sourceUrls": [
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-customized-cash-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-unlimited-cash-rewards-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-travel-rewards-for-students",
-          "https://www.nerdwallet.com/credit-cards/reviews/bankamericard-for-students",
-          "https://www.bankrate.com/credit-cards/issuers/bank-of-america/",
-          "https://wallethub.com/answers/cc/bank-of-america-student-credit-card-requirements-2140670207/"
+          "https://www.nerdwallet.com/credit-cards/learn/guide-to-bank-of-america-student-credit-cards",
+          "https://www.bankrate.com/credit-cards/building-credit/best-student-cards/",
+          "https://www.cnbc.com/select/best-college-student-credit-cards/",
+          "https://wallethub.com/answers/cc/credit-score-needed-for-bank-of-america-credit-card-1000338-2140671920/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "minHistoryMonths": {
         "basis": "silent",
@@ -4177,14 +4172,12 @@
       "historyNeeded": {
         "basis": "estimate",
         "sourceUrls": [
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-customized-cash-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-unlimited-cash-rewards-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-travel-rewards-for-students",
-          "https://www.nerdwallet.com/credit-cards/reviews/bankamericard-for-students",
-          "https://www.bankrate.com/credit-cards/issuers/bank-of-america/",
-          "https://wallethub.com/answers/cc/bank-of-america-student-credit-card-requirements-2140670207/"
+          "https://www.nerdwallet.com/credit-cards/learn/guide-to-bank-of-america-student-credit-cards",
+          "https://www.bankrate.com/credit-cards/building-credit/best-student-cards/",
+          "https://www.cnbc.com/select/best-college-student-credit-cards/",
+          "https://wallethub.com/answers/cc/credit-score-needed-for-bank-of-america-credit-card-1000338-2140671920/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "minHistoryMonths": {
         "basis": "silent",

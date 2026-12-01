@@ -36,9 +36,14 @@ describe("card catalog", () => {
   });
 
   it("lists only cards with no annual fee that are open to new applicants", () => {
+    // Kept so a student who already has one can still find it; no hand-off.
+    // Chase Slate Edge: its apply link redirects to Chase's home page and Chase
+    // no longer lists it (checked Dec 1, 2026).
+    const closed = ["chase-slate-edge"];
     for (const card of listCards()) {
       expect(card.annualFeeCents).toBe(0);
-      expect(card.openToNewApplicants).toBe(true);
+      expect(card.openToNewApplicants).toBe(!closed.includes(card.id));
+      if (!card.openToNewApplicants) expect(card.catalogRole).toBe("explore");
     }
   });
 

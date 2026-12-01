@@ -146,6 +146,7 @@ export function CardDetailView({
               name: card.name,
               preapprovalUrl: card.preapprovalUrl,
               referralDisclosure: card.referralDisclosure,
+              openToNewApplicants: card.openToNewApplicants,
             }}
             signedIn={signedIn}
             tracked={yours !== null}
