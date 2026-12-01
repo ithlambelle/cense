@@ -5,6 +5,9 @@ import { authenticatedStudent } from "@/lib/api/auth";
 import { listCards } from "@/lib/cards/catalog";
 import { cardDisplayName } from "@/lib/copy/results";
 import { openedFromAccount } from "@/lib/routes";
+import { validAnswers } from "@/lib/api/quiz-answers";
+import { bankHighlights } from "@/lib/cards/bank-highlights";
+import { loadApplications } from "@/lib/student-data";
 import { loadQuizResult } from "@/lib/student-data";
 
 export const metadata: Metadata = { title: "Cards | CENSE" };
@@ -15,12 +18,20 @@ export default async function CardsPage({ searchParams }: PageProps<"/cards">) {
   const fromAccount = openedFromAccount((await searchParams).from);
   const student = await authenticatedStudent();
   let yourMatch: YourMatch | null = null;
+  let highlights: Record<string, string> = {};
   if (student) {
     try {
       const result = await loadQuizResult(student);
+      if (process.env.CENSE_STUDENT_QUIZ_UI === "true") {
+        const [draft, applications] = await Promise.all([
+          student.supabase.from("quiz_drafts").select("answers").eq("student_id", student.studentId).maybeSingle(),
+          loadApplications(student),
+        ]);
+        if (!draft.error) highlights = bankHighlights(validAnswers(draft.data?.answers ?? {}).kept, listCards(), applications);
+      }
       if (result.kind === "match") {
         const [top] = result.options;
-        yourMatch = { name: cardDisplayName(top.card), tier: top.fit.tier };
+        yourMatch = { cardId: top.card.id, name: cardDisplayName(top.card), tier: top.fit.tier };
       }
       // A student who has every card that fits gets no "Not yet" row.
       if (result.kind === "no_card" && !result.ownsEveryFit) yourMatch = { name: null, tier: "not_yet" };
@@ -30,6 +41,6 @@ export default async function CardsPage({ searchParams }: PageProps<"/cards">) {
     }
   }
   return (
-    <CardListView cards={listCards()} signedIn={student !== null} yourMatch={yourMatch} fromAccount={student !== null && fromAccount} />
+    <CardListView highlights={highlights} compactBanks={process.env.CENSE_STUDENT_QUIZ_UI === "true"} cards={listCards()} signedIn={student !== null} yourMatch={yourMatch} fromAccount={student !== null && fromAccount} />
   );
 }

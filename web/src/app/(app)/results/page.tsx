@@ -41,7 +41,7 @@ export default async function ResultsPage() {
   // Like the card page, the top match offers no preapproval check or apply
   // hand-off for a card the student already tracks (applied or denied).
   const topTracked = view.kind === "match" && cardApplication(applications, view.options[0].card.id) !== null;
-  return <ResultsView view={view} answered={answeredCount(answers.kept)} topTracked={topTracked} />;
+  return <ResultsView explainEstimates={process.env.CENSE_STUDENT_QUIZ_UI === "true"} view={view} answered={answeredCount(answers.kept)} topTracked={topTracked} />;
 }
 
 // A failed read only leaves every card in and the buttons showing, as for a
