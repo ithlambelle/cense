@@ -12,7 +12,7 @@ import type { PlaidConfig } from "./config";
 import type { TokenKey } from "./token-box";
 import { loadSpending, MAX_SYNC_PAGES, syncStudentTransactions, toStoredTransaction } from "./transactions";
 
-const CONFIG: PlaidConfig = { clientId: "c", secret: "s", baseUrl: "https://sandbox.plaid.com", tokenKey: Buffer.alloc(32) as TokenKey };
+const CONFIG: PlaidConfig = { clientId: "c", secret: "s", baseUrl: "https://sandbox.plaid.com", environment: "sandbox" as const, tokenKey: Buffer.alloc(32) as TokenKey };
 
 const ITEM = { itemId: "item-1", accessToken: "access-1" };
 
