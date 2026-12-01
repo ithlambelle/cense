@@ -9,9 +9,10 @@ Keep every existing eligibility gate, caution, reason, evidence requirement and 
 1. A stated upgrade path when the goal is building credit.
 2. No annual fee.
 3. Unsecured status.
-4. Estimated year-one value, only with a spending answer.
-5. Lower history requirement as a fallback.
-6. Stable card ID.
+4. After a recent denial, lower history requirement.
+5. Estimated year-one value, only with a spending answer.
+6. Lower history requirement as a fallback.
+7. Stable card ID.
 
 This moves only the history fallback, previously before goal, fees, security and value. It does not change card eligibility or imply a quantified approval probability. Saved recommendations retain their old version; new results use `fit-rules v1.5` through the existing save contract. No migration is needed.
 

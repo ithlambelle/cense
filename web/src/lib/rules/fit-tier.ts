@@ -5,7 +5,7 @@ import { moneyAmount } from "../money";
 
 // Fit Tier Rules. Gates, cautions and reasons retain the team's v1.4 rules.
 // v1.5 changes the pick order: compare goal, fees, security and spending
-// value before the lowest-history fallback. A lower history requirement is
+// value before the lowest-history fallback, except after a recent denial. A lower history requirement is
 // not evidence of higher approval odds. See docs/student-card-matching.md.
 // Always bump RULES_VERSION when changing these rules.
 //
@@ -439,12 +439,13 @@ function compareForPick(answers: CompleteAnswers, values: YearOneValues) {
     const unsecured = preferTrue(!a.card.secured, !b.card.secured);
     if (unsecured !== 0) return unsecured;
     // v1.3: higher estimated year-one value, only when the student answered spending.
+    const history = CARD_LEVEL[a.card.historyNeeded] - CARD_LEVEL[b.card.historyNeeded];
+    if (answers.recentDenial && history !== 0) return history;
     if (values) {
       const value = (values[b.card.id] ?? 0) - (values[a.card.id] ?? 0);
       if (value !== 0) return value;
     }
-    // History is a fallback after comparing cards the student fits.
-    const history = CARD_LEVEL[a.card.historyNeeded] - CARD_LEVEL[b.card.historyNeeded];
+    // Otherwise history breaks a tie on value.
     if (history !== 0) return history;
     return compareIds(a.card.id, b.card.id);
   };

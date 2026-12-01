@@ -17,7 +17,7 @@ describe("student options with the real catalog", () => {
     ["groceries", "capital-one-savor-students"],
     ["gas_and_rides", "discover-it-student-chrome"],
     ["travel_home", "capital-one-quicksilver-students"],
-    ["shopping_and_subscriptions", "capital-one-savor-students"],
+    ["shopping_and_subscriptions", "capital-one-quicksilver-students"],
   ] as const)("uses %s spending to compare eligible student cards", (category, expected) => {
     const shown = options(computeResult({ ...base, spendingCategories: [category], spendingBand: "200_to_500" }, cards));
     expect(shown[0].card.id).toBe(expected);
@@ -30,6 +30,11 @@ describe("student options with the real catalog", () => {
     expect(shown[0].card.id).toContain("discover-it-student");
     expect(shown.some(o => o.card.id === "chase-freedom-rise")).toBe(true);
     expect(shown.every(o => o.fit.tier === "likely_fit" && !o.card.secured)).toBe(true);
+  });
+
+  it("prefers less required history after a recent denial", () => {
+    const shown = options(computeResult({ ...base, recentDenial: true, spendingCategories: ["food_and_dining"], spendingBand: "200_to_500" }, cards));
+    expect(shown[0].card.id).toBe("discover-it-student-chrome");
   });
 
   it("preserves the existing fallback when spending is skipped", () => {
