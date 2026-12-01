@@ -8,6 +8,8 @@ import { listCards } from "@/lib/cards/catalog";
 import { cardApplication } from "@/lib/home/state";
 import { answeredCount } from "@/lib/quiz/progress";
 import { cardsToOffer, computeOfferedResult } from "@/lib/results/compute";
+import { ongoingExplanation } from "@/lib/results/explanations";
+import { spendingProfile } from "@/lib/results/value";
 import { saveRecommendation } from "@/lib/results/save";
 import { ROUTES } from "@/lib/routes";
 import { requireStudent } from "@/lib/session";
@@ -41,7 +43,10 @@ export default async function ResultsPage() {
   // Like the card page, the top match offers no preapproval check or apply
   // hand-off for a card the student already tracks (applied or denied).
   const topTracked = view.kind === "match" && cardApplication(applications, view.options[0].card.id) !== null;
-  return <ResultsView view={view} answered={answeredCount(answers.kept)} topTracked={topTracked} />;
+  const explanations = process.env.CENSE_CARD_EXPLANATIONS === "true" && view.kind === "match"
+    ? Object.fromEntries(view.options.map(option => [option.card.id, ongoingExplanation(option.rewards, spendingProfile(answers.kept))]))
+    : undefined;
+  return <ResultsView explanations={explanations} view={view} answered={answeredCount(answers.kept)} topTracked={topTracked} />;
 }
 
 // A failed read only leaves every card in and the buttons showing, as for a

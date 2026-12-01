@@ -31,6 +31,7 @@ import { hasDeposit } from "@/lib/cards/deposit";
 import { PENNY_FROM_RESULTS } from "@/lib/penny/navigation";
 import { moneyAmount } from "@/lib/money";
 import { quizProgress } from "@/lib/quiz/progress";
+import type { CardExplanation } from "@/lib/results/explanations";
 import type { ResultOption, ResultView } from "@/lib/results/compute";
 import { cardPath, quizPath, ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -44,10 +45,12 @@ export function ResultsView({
   view,
   answered = 0,
   topTracked = false,
+  explanations,
 }: {
   view: ResultView;
   answered?: number;
   topTracked?: boolean;
+  explanations?: Record<string, CardExplanation>;
 }) {
   if (view.kind === "quiz_unfinished") {
     // The same count and words as Home's quiz card (quizProgress).
@@ -127,7 +130,7 @@ export function ResultsView({
         <h2 id="top-match" className="font-heading text-h6 font-medium text-indigo-black">
           Top match
         </h2>
-        <OptionCard option={top} top tracked={topTracked} />
+        <OptionCard option={top} top tracked={topTracked} explanation={explanations?.[top.card.id]} />
       </section>
 
       {others.length > 0 ? (
@@ -136,7 +139,7 @@ export function ResultsView({
             Other options
           </h2>
           {others.map((option) => (
-            <OptionCard key={option.card.id} option={option} />
+            <OptionCard key={option.card.id} option={option} explanation={explanations?.[option.card.id]} />
           ))}
         </section>
       ) : null}
@@ -156,9 +159,11 @@ export function ResultsView({
 // card) puts "Check if you're preapproved" and "Apply at {issuer}" on the top
 // match (TopMatchActions); the other options end with "See details". The top
 // match draws no "See details", so its name is the stretched link instead.
-function OptionCard({ option, top = false, tracked = false }: { option: ResultOption; top?: boolean; tracked?: boolean }) {
+function OptionCard({ option, top = false, tracked = false, explanation }: { option: ResultOption; top?: boolean; tracked?: boolean; explanation?: CardExplanation }) {
   const { card, fit, rewards } = option;
-  const lines = whyLines(option);
+  const lines = whyLines(option).map(line => explanation && line.id === "approval"
+    ? { ...line, text: fit.tier === "likely_fit" ? "Matches the criteria you shared" : "Some criteria need a closer check" }
+    : line);
   const name = cardDisplayName(card);
   const href = cardPath(card.id, "results");
   // The top match's name opens its page unless "See details" is shown (a tracked card).
@@ -216,6 +221,15 @@ function OptionCard({ option, top = false, tracked = false }: { option: ResultOp
         {top ? fit.notes.map((note) => <NoteLine key={note.id}>{note.text}</NoteLine>) : null}
       </div>
 
+      {explanation ? (
+        <div className={cn(SENSITIVE, "text-body-s text-indigo-black/70")}>
+          <p>{explanation.ongoingRewardsCents === null
+            ? "Ongoing rewards: not enough information to estimate."
+            : `About ${moneyAmount(explanation.ongoingRewardsCents)} in ongoing rewards per year, before fees and interest.`}</p>
+          <p>Uses the same spending assumptions as the first-year estimate, without welcome bonuses, cashback matches or introductory rates. Actual rewards depend on your purchases.</p>
+          <p>Cense matches published criteria; it does not estimate approval odds. The issuer decides eligibility.</p>
+        </div>
+      ) : null}
       <dl className="flex flex-wrap items-start gap-3">
         <FactChip label="Annual fee" value={moneyAmount(card.annualFeeCents)} />
         {hasDeposit(card) ? <FactChip label="Deposit" value={`From ${moneyAmount(card.depositMinCents)}`} /> : null}
