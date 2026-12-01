@@ -63,6 +63,7 @@ describe("safeToSpendFromRows", () => {
         { position: 0, name: "Plaid Checking", mask: "0000", kind: "cash", balance_cents: 124000 },
       ],
       BILLS.map((b) => ({ bill: b.bill, covered_by: b.coveredBy, monthly_cents: b.monthlyCents === null ? null : String(b.monthlyCents), due_day: b.dueDay })),
+      "2026-10-25",
     );
     expect(result.accounts.map((a) => a.name)).toEqual(["Plaid Checking", "Plaid Credit Card"]);
     expect(result).toMatchObject({ answered: true, cashCents: 124_000, cardCents: 31_000, billsCents: 69_000, setAsideCents: 5_000, dailyCents: 633 });
