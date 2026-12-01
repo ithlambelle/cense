@@ -149,10 +149,16 @@ export function MoneyTabs({ active }: { active: YourMoneyTab }) {
   );
 }
 
-// A group heading: Inter Semi Bold 16, Deep navy (709:1540).
+// Every amount on the page ends on one right edge: an amount outside a box
+// stops where the numbers inside the boxes do, the box's 1.5px edge plus its
+// 12px padding in from the side.
+const NUMBER_EDGE = "pr-[13.5px]";
+
+// A group heading: Inter Semi Bold 16, Deep navy (709:1540). 16px above it
+// (24 from the line before), so each group starts clearly apart from the last.
 export function GroupHeading({ id, children }: { id?: string; children: ReactNode }) {
   return (
-    <h2 id={id} className="text-body-m font-semibold text-navy">
+    <h2 id={id} className="pt-4 text-body-m font-semibold text-navy">
       {children}
     </h2>
   );
@@ -162,9 +168,9 @@ export function GroupHeading({ id, children }: { id?: string; children: ReactNod
 // Off-white line under it.
 export function ReadRow({ label, value }: { label: string; value: string }) {
   return (
-    <li className="flex items-center gap-3 border-b border-off-white py-2 text-body-m text-indigo-black [&:has(+[data-total])]:border-b-0">
+    <li className="flex min-h-14 items-center gap-3 border-b border-off-white py-2 text-body-m text-indigo-black [&:has(+[data-total])]:border-b-0">
       <span className="min-w-0 flex-1">{label}</span>
-      <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{value}</span>
+      <span className={cn(SENSITIVE, "shrink-0 tabular-nums", NUMBER_EDGE)}>{value}</span>
     </li>
   );
 }
@@ -172,9 +178,9 @@ export function ReadRow({ label, value }: { label: string; value: string }) {
 // The total row (709:1566): a hairline above, Semi Bold.
 export function TotalRow({ label, value }: { label: string; value: string }) {
   return (
-    <li data-total className="flex items-center gap-3 border-t border-hairline py-2 text-body-m font-semibold text-indigo-black">
+    <li data-total className="flex min-h-14 items-center gap-3 border-t border-hairline py-2 text-body-m font-semibold text-indigo-black">
       <span className={cn(SENSITIVE, "min-w-0 flex-1")}>{label}</span>
-      <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{value}</span>
+      <span className={cn(SENSITIVE, "shrink-0 tabular-nums", NUMBER_EDGE)}>{value}</span>
     </li>
   );
 }
@@ -189,6 +195,9 @@ export function amountInput(cents: number | null): string {
 // under it, and the amount in a white box with a 35% Amethyst edge that is the
 // field itself. Saved when the field loses focus or on Enter. `action` sits
 // just before the amount: This month's undo on a line the student typed.
+// Every row is at least 56px with the box centred, 8px clear of the lines
+// above and below, and every box is at least 88px wide (a four-digit amount)
+// with its number set right, so the boxes line up in one column.
 export function EditRow({
   id,
   label,
@@ -219,8 +228,8 @@ export function EditRow({
   // The whole row is masked in session replay: which bills a student pays
   // and their due days are theirs, like their amounts.
   return (
-    <li className={cn(SENSITIVE, "flex flex-col border-b border-off-white [&:has(+[data-total])]:border-b-0")}>
-      <div className="flex items-center gap-3">
+    <li className={cn(SENSITIVE, "flex min-h-14 flex-col justify-center border-b border-off-white [&:has(+[data-total])]:border-b-0")}>
+      <div className="flex items-center gap-3 py-2">
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="text-body-m text-indigo-black">{label}</span>
           {sub ? <span className="text-[13px] leading-[18px] text-indigo-black/70">{sub}</span> : null}
@@ -229,7 +238,7 @@ export function EditRow({
         <label
           className={cn(
             SENSITIVE,
-            "my-px flex shrink-0 cursor-text items-center rounded-[12px] border-[1.5px] bg-white px-3 py-1.5 text-body-m font-semibold text-navy focus-within:border-violet focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring",
+            "grid min-w-22 shrink-0 cursor-text grid-cols-[auto_auto] items-center justify-end rounded-[12px] border-[1.5px] bg-white px-3 py-1.5 text-body-m font-semibold text-navy focus-within:border-violet focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring",
             invalid ? "border-coral" : "border-violet/35",
             pending && "opacity-70",
           )}
@@ -250,10 +259,15 @@ export function EditRow({
             onKeyDown={(event) => {
               if (event.key === "Enter") event.currentTarget.blur();
             }}
-            // As wide as what is typed, so the box hugs the number as in the frame.
-            style={{ width: `${Math.max(1, value.length) + 0.2}ch` }}
-            className="min-w-[1ch] bg-transparent p-0 tabular-nums outline-none"
+            // As wide as what is typed: the invisible copy after it shares its
+            // grid cell and sets the width, so "$" sits against the number and
+            // the number ends at the box's padding.
+            size={1}
+            className="col-start-2 row-start-1 w-full min-w-[1ch] bg-transparent p-0 text-right tabular-nums outline-none"
           />
+          <span aria-hidden="true" className="invisible col-start-2 row-start-1 whitespace-pre tabular-nums">
+            {value}
+          </span>
         </label>
       </div>
       {error ? (

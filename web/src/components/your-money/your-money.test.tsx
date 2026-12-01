@@ -117,8 +117,8 @@ describe("Your money, Today (709:1520)", () => {
     // The set-aside is the savings goal, with no line under it.
     const goal = screen.getByLabelText("Savings goal") as HTMLInputElement;
     expect(goal.value).toBe("100");
-    // The row's words, the field's value aside.
-    expect(goal.closest("li")!.textContent).toBe("Savings goal$");
+    // The row's words and amount (the box's sizing copy), no line under it.
+    expect(goal.closest("li")!.textContent).toBe("Savings goal$100");
     expect(screen.queryByText(/Each month|Set aside/i)).toBeNull();
     expect(screen.getByText("Left for 30 days · $35.66 a day").parentElement!.textContent).toContain("$1,070");
     expect(track).toHaveBeenCalledWith("your_money_viewed", { tab: "today" });
@@ -196,7 +196,7 @@ describe("Your money, Today (709:1520)", () => {
     ] as SafeToSpendData["bills"];
     render(<YourMoneyView tab="today" data={{ ...DATA, bills }} budget={null} today={5} />);
     // The row's words, the field's value aside.
-    const line = (label: string) => screen.getByLabelText(label).closest("li")!.textContent;
+    const line = (label: string) => screen.getByLabelText(label).closest("li")!.textContent!.replace(/[\d,.]+$/, "");
     expect(line("Phone each month")).toBe("PhoneYour share · due the 12th$");
     expect(line("Tuition each month")).toBe("Tuition$");
     expect(line("Groceries each month")).toBe("GroceriesYour share$");

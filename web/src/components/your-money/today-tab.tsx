@@ -176,7 +176,7 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
       <section aria-labelledby="from-bank" className="flex flex-col gap-2">
         <GroupHeading id="from-bank">{YOUR_MONEY_COPY.fromBank}</GroupHeading>
         {broken ? <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.lastNumbers}</p> : null}
-        <ul aria-labelledby="from-bank" className="flex flex-col gap-2">
+        <ul aria-labelledby="from-bank" className="flex flex-col">
           <ReadRow label={YOUR_MONEY_COPY.cash} value={moneyAmount(sum.cashCents)} />
           <ReadRow label={YOUR_MONEY_COPY.cards} value={minusMoney(sum.cardCents)} />
         </ul>
@@ -184,7 +184,7 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
 
       <section aria-labelledby="from-you" className="flex flex-col gap-2">
         <GroupHeading id="from-you">{YOUR_MONEY_COPY.fromYou}</GroupHeading>
-        <ul aria-labelledby="from-you" className="flex flex-col gap-2">
+        <ul aria-labelledby="from-you" className="flex flex-col">
           {paidBills(bills).map((answer) =>
             field(answer.bill, BILL_COPY[answer.bill].label, billLine(answer, today), `${BILL_COPY[answer.bill].label} each month`),
           )}
