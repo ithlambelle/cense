@@ -35,16 +35,17 @@ export const SAFE_TO_SPEND_COPY = {
   inviteBody: "A daily number from a sandbox bank. No real bank data.",
   inviteBodyLive: "A daily number from your bank. Read only.",
   // "Link your bank" (Flow 5 C1, 821:9643; the same screen as Flow 1 E1,
-  // 821:8502). Up to 2 years: D46, Nov 18.
+  // 821:8502). Reads up to 2 years at link and keeps it while linked (Ben,
+  // Nov 22; #134 and #135). Merge this right after #135.
   connectTitle: "Link your bank",
   connectBody: "So Cense can find your next step and what’s safe to spend.",
   consent: [
     {
       title: "Read only",
-      body: "We read balances and keep up to 2 years of transactions to find your bills and income. We can’t move money.",
+      body: "We read balances and up to 2 years of transactions to find your bills and income. We can’t move money.",
     },
     { title: "Private", body: "We never see your bank login." },
-    { title: "Yours to delete", body: "Disconnect anytime and we delete it all." },
+    { title: "Yours to delete", body: "We keep it only while you’re linked. Disconnect anytime and we delete it all." },
   ],
   connectAction: "Link your bank",
   connectSkip: "Skip for now",

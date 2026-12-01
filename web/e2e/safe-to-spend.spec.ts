@@ -262,9 +262,9 @@ test("Link your bank: the three rows survive a reload, and Skip for now goes Hom
     await expect(page.getByText("So Cense can find your next step and what’s safe to spend.")).toBeVisible();
     await expect(rows).toHaveCount(3);
     const drawn = [
-      ["Read only", "We read balances and keep up to 2 years of transactions to find your bills and income. We can’t move money."],
+      ["Read only", "We read balances and up to 2 years of transactions to find your bills and income. We can’t move money."],
       ["Private", "We never see your bank login."],
-      ["Yours to delete", "Disconnect anytime and we delete it all."],
+      ["Yours to delete", "We keep it only while you’re linked. Disconnect anytime and we delete it all."],
     ];
     for (const [index, [title, body]] of drawn.entries()) {
       await expect(rows.nth(index)).toContainText(title);
