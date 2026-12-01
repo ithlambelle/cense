@@ -1,3 +1,4 @@
+import { studentMoneyEnabled } from "@/lib/penny/preview";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
@@ -23,6 +24,7 @@ export default async function SafeToSpendSetupPage({ searchParams }: PageProps<"
   const step = Number.isInteger(raw) && raw >= 1 && raw <= SET_ASIDE_STEP ? raw : 1;
   return (
     <SetupFlow
+      studentOptions={studentMoneyEnabled()}
       step={step}
       savedBills={loaded.value.bills}
       savedSetAsideCents={loaded.value.setAsideCents}

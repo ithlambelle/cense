@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 
 import { buttonVariants } from "@/components/ui/button";
+import { PennyAnimation } from "@/components/mascot/penny-animation";
 import { Mascot } from "@/components/mascot/mascot";
 import { ROUTES } from "@/lib/routes";
 
@@ -41,7 +42,7 @@ const STARS: Star[] = [
 ];
 
 // The first screen a new visitor sees (Figma 397:1505).
-export function WelcomeScreen() {
+export function WelcomeScreen({ animatedPenny = false }: { animatedPenny?: boolean }) {
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       <main className="relative flex w-full max-w-phone flex-col overflow-hidden px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
@@ -76,7 +77,7 @@ export function WelcomeScreen() {
 
         {/* The frame places the mascot 247px down an 844px screen (29.3%). */}
         <div className="relative flex flex-1 flex-col items-center gap-5 pt-[29.3dvh]">
-          <Mascot pose="happy" size={157} priority />
+          {animatedPenny ? <PennyAnimation pose="hello" size={157} priority /> : <Mascot pose="happy" size={157} priority />}
           <h1 className="px-[61px] text-center font-heading text-h3 font-medium text-navy">
             Let’s make
             <br />

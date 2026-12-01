@@ -147,12 +147,12 @@ describe("/start/welcome (W1, W2)", () => {
   it("shows the welcome to a new student, with Let's go leading to Link your bank", async () => {
     const { screen } = await visit("/start/welcome");
     expect(screen?.type).toBe(WelcomeFlow);
-    expect(screen?.props).toEqual({ next: "/start/link-bank" });
+    expect(screen?.props).toEqual({ next: "/start/link-bank", animatedPenny: false, quizFirst: false });
   });
 
   it("leads Let's go straight to Your next step where safe to spend is off", async () => {
     plaidOn = false;
-    expect((await visit("/start/welcome")).screen?.props).toEqual({ next: "/start/next-step" });
+    expect((await visit("/start/welcome")).screen?.props).toEqual({ next: "/start/next-step", animatedPenny: false, quizFirst: false });
   });
 
   it("is first sign-in only: once welcomed, Back or a typed address goes to the usual screen", async () => {

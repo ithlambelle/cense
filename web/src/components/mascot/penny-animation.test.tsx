@@ -9,7 +9,7 @@ describe("PennyAnimation", () => {
     const { container } = render(<PennyAnimation pose="hello" size={230} height={301} priority />);
     const source = container.querySelector("source");
     expect(source?.media).toBe("(prefers-reduced-motion: reduce)");
-    expect(source?.srcset).toBe("/mascot/astro-pig/animations/hello-still.png 256w, /mascot/astro-pig/animations/hello-still@2x.png 512w");
+    expect(source?.srcset).toBe("/mascot/astro-pig/rigs/hello-still.svg");
     expect(container.querySelector("img")?.getAttribute("srcset")).toBeNull();
     expect(container.querySelector("img")?.getAttribute("src")).toBe("/mascot/astro-pig/rigs/hello.svg");
     expect(container.querySelector("img")?.getAttribute("sizes")).toBe("230px");
@@ -26,7 +26,7 @@ describe("PennyAnimation", () => {
   });
   it("loads a still instead of decoding animation when not playing", () => {
     const { container } = render(<PennyAnimation pose="sleepy" size={60} animate={false} />);
-    expect(container.querySelector("img")?.getAttribute("src")).toBe("/mascot/astro-pig/animations/sleepy-still.png");
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("/mascot/astro-pig/rigs/sleepy-still.svg");
   });
 });
 

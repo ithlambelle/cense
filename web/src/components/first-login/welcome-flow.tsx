@@ -37,11 +37,11 @@ export const WELCOME_COPY = {
   goAction: "Let’s go",
 } as const;
 
-const HELLO_ART = { src: "/mascot/astro-pig/hello.png", srcSet: "/mascot/astro-pig/hello.png 1x, /mascot/astro-pig/hello@2x.png 2x" };
-const GO_ART = { src: "/mascot/astro-pig/thumbs-up.png", srcSet: "/mascot/astro-pig/thumbs-up.png 1x, /mascot/astro-pig/thumbs-up@2x.png 2x" };
+const HELLO_ART = { src: "/mascot/astro-pig/rigs/hello-still.svg", srcSet: "/mascot/astro-pig/rigs/hello-still.svg" };
+const GO_ART = { src: "/mascot/astro-pig/rigs/proud-still.svg", srcSet: "/mascot/astro-pig/rigs/proud-still.svg" };
 
 // `next` is where "Let's go" leads, decided on the server.
-export function WelcomeFlow({ next, animatedPenny = false }: { next: string; animatedPenny?: boolean }) {
+export function WelcomeFlow({ next, animatedPenny = false, quizFirst = false }: { next: string; animatedPenny?: boolean; quizFirst?: boolean }) {
   const [stage, setStage] = useState<WelcomeStage>("hello");
 
   // W2's art loads while W1 plays, so Penny's thumbs up is ready on time.
@@ -57,7 +57,7 @@ export function WelcomeFlow({ next, animatedPenny = false }: { next: string; ani
     <div className="flex min-h-dvh justify-center bg-navy">
       <div className="relative flex w-full max-w-phone flex-col overflow-hidden">
         <StarField stage={stage} />
-        {stage === "hello" ? <Hello animatedPenny={animatedPenny} onSkip={() => setStage("go")} /> : <LetsGo animatedPenny={animatedPenny} next={next} />}
+        {stage === "hello" ? <Hello animatedPenny={animatedPenny} onSkip={() => setStage("go")} /> : <LetsGo animatedPenny={animatedPenny} quizFirst={quizFirst} next={next} />}
       </div>
     </div>
   );
@@ -103,7 +103,7 @@ function Hello({ onSkip, animatedPenny }: { onSkip: () => void; animatedPenny: b
   );
 }
 
-function LetsGo({ next, animatedPenny }: { next: string; animatedPenny: boolean }) {
+function LetsGo({ next, animatedPenny, quizFirst }: { next: string; animatedPenny: boolean; quizFirst: boolean }) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -155,7 +155,7 @@ function LetsGo({ next, animatedPenny }: { next: string; animatedPenny: boolean 
         <h1 ref={heading} tabIndex={-1} className="font-heading text-h1 font-medium text-balance text-white outline-none">
           {WELCOME_COPY.goTitle}
         </h1>
-        <p className="text-body-m text-pretty text-white/70">{WELCOME_COPY.goLine}</p>
+        <p className="text-body-m text-pretty text-white/70">{quizFirst ? "First, find your card match. Your money plan is optional and comes after the quiz." : WELCOME_COPY.goLine}</p>
       </div>
       <div className="flex-1" />
       <div

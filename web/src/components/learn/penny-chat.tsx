@@ -1,5 +1,8 @@
 "use client";
 
+import { PennyLessonVisual } from "./penny-lesson-visual";
+import { PennyAnimation } from "@/components/mascot/penny-animation";
+
 import ChevronRight from "@gravity-ui/icons/ChevronRight";
 import Image from "next/image";
 import Link from "next/link";
@@ -159,6 +162,7 @@ function sendEvent(source: Source, outcome: Outcome, answerId?: string) {
 }
 
 type Props = {
+  lessonVisuals?: boolean;
   // A checked answer to open with (?answer=), already looked up by the page.
   initialAnswerId: string | null;
   // Where the chat was opened: "learn" or a topic's slug (?from=).
@@ -173,7 +177,7 @@ type Props = {
 // question shows its checked answer at once, with no model call. A typed one
 // goes to POST /penny. Nothing is kept: leaving the screen ends the
 // conversation (S34, no memory).
-export function PennyChat({ initialAnswerId, from, back, canType }: Props) {
+export function PennyChat({ initialAnswerId, from, back, canType, lessonVisuals = false }: Props) {
   // A question typed on Learn arrives with its bubble and the typing dots
   // already showing; it is sent once the screen is up.
   const [messages, setMessages] = useState<Message[]>(() => {
@@ -266,7 +270,7 @@ export function PennyChat({ initialAnswerId, from, back, canType }: Props) {
             <div className="flex flex-1 items-center gap-[5px]">
               {/* Home's avatar of the astro pig (#42), shown at once with the header. */}
               <Image
-                src="/mascot/astro-pig/avatar.png"
+                src="/mascot/astro-pig/rigs/avatar.svg"
                 alt=""
                 width={40}
                 height={40}
@@ -296,6 +300,7 @@ export function PennyChat({ initialAnswerId, from, back, canType }: Props) {
                 onPick={showChecked}
                 onRetry={(question) => ask(question, message.id)}
                 busy={pending}
+                lessonVisuals={lessonVisuals}
               />
             ))}
           </div>
@@ -307,6 +312,7 @@ export function PennyChat({ initialAnswerId, from, back, canType }: Props) {
               role="status"
               className="mt-4 flex scroll-mb-28 flex-col items-start gap-1.5"
             >
+              {lessonVisuals ? <PennyAnimation pose="thinking" size={48} /> : null}
               <span className="flex h-10 items-center gap-1.5 rounded-[20px] bg-light-blue/50 px-4" aria-hidden="true">
                 {[0, 1, 2].map((dot) => (
                   <span
@@ -333,6 +339,7 @@ export function PennyChat({ initialAnswerId, from, back, canType }: Props) {
 }
 
 type MessageViewProps = {
+  lessonVisuals?: boolean;
   message: Message;
   // Only the newest message offers Try again or Sign in again.
   latest: boolean;
@@ -343,7 +350,7 @@ type MessageViewProps = {
   busy: boolean;
 };
 
-function MessageView({ message, from, latest, lastRef, onPick, onRetry, busy }: MessageViewProps) {
+function MessageView({ message, from, latest, lastRef, onPick, onRetry, busy, lessonVisuals = false }: MessageViewProps) {
   if (message.from === "student") {
     return (
       <article ref={lastRef} aria-label="You" className="flex scroll-mb-28 justify-end">
@@ -374,6 +381,7 @@ function MessageView({ message, from, latest, lastRef, onPick, onRetry, busy }: 
         ) : null}
       </div>
 
+      {lessonVisuals && message.kind === "answer" ? <PennyLessonVisual answerId={message.answer.id} /> : null}
       {message.kind === "answer" && message.answer.topic !== from ? <TopicCard topic={message.answer.topic} /> : null}
 
       {/* The app's primary then secondary pair (as on Second look). */}

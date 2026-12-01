@@ -1,3 +1,4 @@
+import { studentMoneyEnabled } from "@/lib/penny/preview";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
@@ -27,5 +28,5 @@ export default async function YourMoneyPage({ searchParams }: PageProps<"/safe-t
   const read = await loadBudget(student, loaded.value.setAsideCents);
   if (!read.ok && tab === "month") throw new Error("Could not read the student's budget.");
   const budget = read.ok ? read.value : null;
-  return <YourMoneyView tab={tab} data={loaded.value} budget={budget} today={todayDay()} />;
+  return <YourMoneyView explain={studentMoneyEnabled()} tab={tab} data={loaded.value} budget={budget} today={todayDay()} />;
 }

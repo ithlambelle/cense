@@ -1,3 +1,4 @@
+import { pennyLessonsEnabled } from "@/lib/penny/preview";
 import type { Metadata } from "next";
 
 import { PennyChat } from "@/components/learn/penny-chat";
@@ -17,6 +18,7 @@ export default async function PennyPage({ searchParams }: PageProps<"/learn/penn
   const initialAnswerId = typeof answer === "string" && findAnswer(answer) ? answer : null;
   return (
     <PennyChat
+      lessonVisuals={pennyLessonsEnabled()}
       // A new ?answer= starts a new conversation rather than keeping the old one.
       key={initialAnswerId ?? "new"}
       initialAnswerId={initialAnswerId}

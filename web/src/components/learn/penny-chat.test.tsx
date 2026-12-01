@@ -48,6 +48,13 @@ afterEach(() => {
 });
 
 describe("PennyChat", () => {
+  it("keeps the checked source beside an opt-in teaching visual", () => {
+    const answer = findAnswer("credit-limit-utilization")!;
+    render(<PennyChat canType initialAnswerId={answer.id} from="learn" back={BACK} lessonVisuals />);
+    expect(screen.getByText("Utilization, in one example")).toBeTruthy();
+    expect(screen.getByRole("link", { name: `Source: ${answer.source.name}` }).getAttribute("href")).toBe(answer.source.url);
+  });
+
   it("opens with a tapped question's checked answer, its source, and a link into its topic", () => {
     render(<PennyChat canType initialAnswerId={preapproval.id} from="learn" back={BACK} />);
     expect(screen.getByRole("article", { name: "You" }).textContent).toBe("Preapproval vs. applying");

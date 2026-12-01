@@ -41,10 +41,11 @@ export const billAnswerSchema = z
   })
   .refine(
     (answer) =>
-      ((answer.coveredBy === "me" || answer.coveredBy === "split") && answer.bill !== SEMESTER_BILL) === (answer.dueDay !== null),
-    { message: "A due day is needed for a monthly bill the student pays, and only for those.", path: ["dueDay"] },
+      answer.coveredBy !== "me" && answer.coveredBy !== "split" || answer.bill === SEMESTER_BILL
+        ? answer.dueDay === null
+        : answer.bill === "groceries" || answer.bill === "car" || answer.dueDay !== null,
+    { message: "Rent and phone need a due day; groceries and transport may be spread through the month.", path: ["dueDay"] },
   );
-
 export const saveSafeToSpendAnswersSchema = z
   .strictObject({
     // One answer for each of the five bills.

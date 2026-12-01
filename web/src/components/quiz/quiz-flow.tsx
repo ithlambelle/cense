@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
+import Link from "next/link";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { QuizScreen } from "@/components/quiz/quiz-screen";
 import { SpendingScreen } from "@/components/quiz/spending-screen";
 import { FailedScreen, LoadingScreen } from "@/components/shell/status-screens";
@@ -60,17 +62,26 @@ function wait(ms: number): Promise<void> {
 // in memory only: never in the address bar, a cookie or browser storage.
 // `backHref` is where the back arrow on the first question goes: where the
 // quiz was opened from (Cards, Results), else Home.
-export function QuizFlow({ backHref = ROUTES.home }: { backHref?: string }) {
+export function QuizFlow({ backHref = ROUTES.home, studentOptions = false }: { backHref?: string; studentOptions?: boolean }) {
+  const [review, setReview] = useState(false);
   const { loaded, retry } = useLoaded(fetchDraft, signInPath(ROUTES.quiz));
   if (loaded.status === "loading") return <LoadingScreen label="Loading your quiz" />;
   if (loaded.status === "failed") {
     return <FailedScreen title="We couldn’t load your quiz" message={loaded.message} onRetry={retry} />;
   }
-  return <QuizSteps saved={loaded.data} backHref={backHref} />;
+  if (studentOptions && loaded.data.retake && !review) return (
+    <main className="mx-auto flex min-h-dvh max-w-phone flex-col gap-4 p-6">
+      <h1 className="font-heading text-h3">Your answers are saved</h1>
+      <p>You can return to your matches without choosing a card or starting the quiz again.</p>
+      <Link href={ROUTES.results} className={buttonVariants()}>See my saved matches</Link>
+      <Button variant="secondary" onClick={() => setReview(true)}>Review or change my answers</Button>
+    </main>
+  );
+  return <QuizSteps studentOptions={studentOptions} saved={loaded.data} backHref={backHref} />;
 }
 
 // One question at a time, starting from the saved draft.
-function QuizSteps({ saved, backHref }: { saved: Draft; backHref: string }) {
+function QuizSteps({ saved, backHref, studentOptions }: { saved: Draft; backHref: string; studentOptions: boolean }) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const [draft, setDraft] = useState<Draft>(saved);
@@ -84,7 +95,10 @@ function QuizSteps({ saved, backHref }: { saved: Draft; backHref: string }) {
   const completed = useRef(false);
 
   const { answers, index, choiceIds, retake } = draft;
-  const question = QUESTIONS[index];
+  const original = QUESTIONS[index];
+  const question = studentOptions && original?.field === "recentDenial"
+    ? { ...original, choices: [...original.choices, { id: "never-applied", label: "I’ve never applied for credit", stores: { recentDenial: false } }] }
+    : original;
   const isLast = index === QUESTIONS.length - 1;
 
   async function choose(choiceId: string) {
@@ -192,6 +206,7 @@ function QuizSteps({ saved, backHref }: { saved: Draft; backHref: string }) {
 
   return (
     <QuizScreen
+      studentOptions={studentOptions}
       question={question}
       step={index + 1}
       total={QUIZ_STEP_COUNT}

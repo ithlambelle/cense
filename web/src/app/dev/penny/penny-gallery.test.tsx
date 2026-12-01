@@ -7,7 +7,7 @@ import { PennyGallery } from "./penny-gallery";
 describe("Penny review gallery", () => {
   it("loads no animations until requested and keeps only one playing", () => {
     const { container } = render(<PennyGallery />);
-    const animations = () => container.querySelectorAll('img[src*="/rigs/"]');
+    const animations = () => container.querySelectorAll('img[src*="/rigs/"]:not([src*="-still.svg"])');
     expect(animations()).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Play a little wave" }));
     expect(animations()).toHaveLength(1);

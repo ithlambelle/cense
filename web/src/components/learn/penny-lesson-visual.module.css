@@ -1,0 +1,17 @@
+/* The master composition keeps Penny left of34% and the props right of it.
+   Both layers share one cached image; clipping separates their gentle motions. */
+.characterLayer { clip-path: inset(0 66% 0 0); }
+.propsLayer { clip-path: inset(0 0 0 34%); }
+.characterMotion { transform-origin: 18% 68%; animation: penny-settle 3.6s ease-in-out 1; }
+.propsMotion { animation: props-arrive 600ms ease-out 1; }
+@keyframes penny-settle {
+  0%,100% {transform:translateY(0) rotate(0deg)}
+  35% {transform:translateY(-3px) rotate(-1deg)}
+  65% {transform:translateY(-1px) rotate(.6deg)}
+}
+@keyframes props-arrive { from {opacity:0;transform:translateY(5px)} to {opacity:1;transform:translateY(0)} }
+.step { animation: lesson-step 400ms ease-out both; }
+@keyframes lesson-step { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .characterMotion,.propsMotion,.step { animation: none; }
+}

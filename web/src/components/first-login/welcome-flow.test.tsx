@@ -46,8 +46,8 @@ describe("W1, We're so glad you're here", () => {
     const { container } = render(<WelcomeFlow next="/start/link-bank" />);
     expect(heading()).toBe("We’re so glad you’re here!");
     expect(screen.getByText("Hi, I’m Penny.")).toBeTruthy();
-    expect(container.querySelector('img[src="/mascot/astro-pig/hello.png"]')?.getAttribute("srcset")).toBe(
-      "/mascot/astro-pig/hello.png 1x, /mascot/astro-pig/hello@2x.png 2x",
+    expect(container.querySelector('img[src="/mascot/astro-pig/rigs/hello-still.svg"]')?.getAttribute("srcset")).toBe(
+      "/mascot/astro-pig/rigs/hello-still.svg",
     );
     expect(container.querySelectorAll("[data-star]")).toHaveLength(8);
     expect(screen.queryByRole("button", { name: WELCOME_COPY.goAction })).toBeNull();
@@ -92,8 +92,8 @@ describe("W2, Let's make money make Cense", () => {
     const { container } = render(<WelcomeFlow next="/start/link-bank" />);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByText("First, link your bank so I can find your next step.")).toBeTruthy();
-    expect(container.querySelector('img[src="/mascot/astro-pig/thumbs-up.png"]')?.getAttribute("srcset")).toBe(
-      "/mascot/astro-pig/thumbs-up.png 1x, /mascot/astro-pig/thumbs-up@2x.png 2x",
+    expect(container.querySelector('img[src="/mascot/astro-pig/rigs/proud-still.svg"]')?.getAttribute("srcset")).toBe(
+      "/mascot/astro-pig/rigs/proud-still.svg",
     );
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
     const go = screen.getByRole("button", { name: "Let’s go" });

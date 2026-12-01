@@ -13,7 +13,7 @@ import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { amountInput, EditRow, GroupHeading, MoneyHero, MoneyTabs, ReadRow, TotalRow, type SavedAnswers, type SharedAnswers } from "@/components/your-money/parts";
-import { track } from "@/lib/analytics";
+import { SENSITIVE, track } from "@/lib/analytics";
 import { parseAmount, refreshBank, saveSafeToSpendAnswers, type SafeToSpendData } from "@/lib/api-client/safe-to-spend";
 import { ordinalDay, YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
@@ -51,7 +51,7 @@ function initialValues(answers: SavedAnswers): Record<FieldKey, string> {
 
 // `shared` holds the bills and savings goal for both tabs (YourMoneyView), so
 // a save finished after the student switched tabs is never lost.
-export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today: number; shared: SharedAnswers }) {
+export function TodayTab({ data, today, shared, explain = false }: { data: SafeToSpendData; today: number; shared: SharedAnswers; explain?: boolean }) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const now = useNow();
@@ -173,6 +173,7 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
       />
       <MoneyTabs active="today" />
 
+      {explain ? <details className="rounded-card bg-off-white p-4 text-body-s"><summary className="min-h-11 cursor-pointer content-center">How we calculate safe to spend</summary><p className={SENSITIVE}>{moneyAmount(sum.cashCents)} cash − {moneyAmount(sum.cardCents)} card balances − {moneyAmount(sum.billsCents)} reserved bills − {moneyAmount(sum.setAsideCents)} planned saving, divided by 30 days. Negative results display as zero; cents per day round down.</p><p>This starts with your bank balance, not a predicted paycheck. Amounts update with the editable estimate above. Unscheduled groceries and transit are kept as ongoing monthly costs.</p></details> : null}
       <section aria-labelledby="from-bank" className="flex flex-col gap-2">
         <GroupHeading id="from-bank">{YOUR_MONEY_COPY.fromBank}</GroupHeading>
         {broken ? <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.lastNumbers}</p> : null}
@@ -186,7 +187,7 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
         <GroupHeading id="from-you">{YOUR_MONEY_COPY.fromYou}</GroupHeading>
         <ul aria-labelledby="from-you" className="flex flex-col gap-2">
           {paidBills(bills).map((answer) =>
-            field(answer.bill, BILL_COPY[answer.bill].label, billLine(answer, today), `${BILL_COPY[answer.bill].label} each month`),
+            field(answer.bill, explain && answer.bill === "car" ? "Transport" : BILL_COPY[answer.bill].label, billLine(answer, today), `${explain && answer.bill === "car" ? "Transport" : BILL_COPY[answer.bill].label} each month`),
           )}
           {field(SET_ASIDE, YOUR_MONEY_COPY.setAside, null, YOUR_MONEY_COPY.setAside)}
           {/* No line break inside "$4.33 a day" at 320. */}

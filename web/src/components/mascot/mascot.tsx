@@ -13,17 +13,17 @@ type MascotProps = {
   priority?: boolean;
 };
 
-// The artist's animated WebP exports are served directly. A still from the
-// same drawing replaces each animation when the visitor prefers reduced motion.
+// Self-contained SVG rigs replace the old low-resolution exports everywhere.
+// Reduced motion uses the same high-resolution artwork without motion classes.
 export function Mascot({ pose, size, className, priority = false }: MascotProps) {
-  const asset = `/mascot/astro-pig/${pose}`;
+  const asset = `/mascot/astro-pig/rigs/${pose}`;
 
   return (
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcSet={`${asset}-still.png`} />
-      {/* The WebP is already animated and should not pass through image optimization. */}
+      <source media="(prefers-reduced-motion: reduce)" srcSet={`${asset}-still.svg`} />
+      {/* SVG animation is served directly without image optimization. */}
       <img
-        src={`${asset}.webp`}
+        src={`${asset}.svg`}
         alt=""
         width={size}
         height={size}
@@ -37,7 +37,7 @@ export function Mascot({ pose, size, className, priority = false }: MascotProps)
 }
 
 // Reading screens use a still frame so the mascot adds personality without
-// decoding a looping WebP beside the page's main content.
+// playing motion beside the page's main content.
 export function MascotStill({
   pose,
   size,
@@ -46,7 +46,8 @@ export function MascotStill({
 }: Omit<MascotProps, "priority"> & { float?: boolean }) {
   return (
     <Image
-      src={`/mascot/astro-pig/${pose}-still.png`}
+      src={`/mascot/astro-pig/rigs/${pose}-still.svg`}
+      unoptimized
       alt=""
       width={size}
       height={size}

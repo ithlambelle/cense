@@ -64,6 +64,15 @@ async function tap(name: string) {
 }
 
 describe("QuizFlow", () => {
+  it("offers the saved result instead of restarting a completed opt-in quiz", async () => {
+    server([saved({ under21: true, incomeBand: "under_5k", student: true, standing: "none", recentDenial: false, canDeposit: true })]);
+    render(<QuizFlow studentOptions />);
+    expect(await screen.findByRole("heading", { name: "Your answers are saved" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "See my saved matches" }).getAttribute("href")).toBe("/results");
+    fireEvent.click(screen.getByRole("button", { name: "Review or change my answers" }));
+    expect(screen.getByRole("heading", { name: "How old are you?" })).toBeTruthy();
+  });
+
   it("starts at question 1 when nothing is saved and says that a tap moves on", async () => {
     server([NO_DRAFT]);
     render(<QuizFlow />);

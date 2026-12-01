@@ -12,6 +12,10 @@ POSES = {
  'sparkle': ('star-chaser-front', 'anim-star-spin anim-star-glow anim-twinkle anim-float anim-blink'),
  'wiggle': ('top-down', 'anim-tumble anim-swim anim-squish anim-shine'),
  'sleepy': ('floating', 'eyes-closed ears-down no-motion anim-nod anim-float'),
+ 'happy': ('standing', 'eyes-squint anim-bounce anim-tail anim-kick anim-ears'),
+ 'idle': ('standing', 'anim-float anim-blink anim-tail anim-shine'),
+ 'sad': ('standing', 'eyes-sad ears-down anim-float anim-blink'),
+ 'swim': ('floating', 'anim-kick anim-tail anim-float anim-blink'),
  'zoomies': ('standing-front', 'anim-spin anim-kick anim-tail'),
 }
 
@@ -59,4 +63,7 @@ if __name__ == '__main__':
  for pose, (rig, classes) in POSES.items():
   svg = compile_svg((source / (rig + '.svg')).read_text(), classes)
   (output / (pose + '.svg')).write_text(svg)
+  still_classes = ' '.join(c for c in classes.split() if not c.startswith('anim-'))
+  (output / (pose + '-still.svg')).write_text(compile_svg((source / (rig + '.svg')).read_text(), still_classes))
   print(pose, len(svg))
+ (output / 'avatar.svg').write_text(compile_svg((source / 'floating.svg').read_text(), ''))
