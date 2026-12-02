@@ -139,7 +139,7 @@ test("student browses cards, checks preapproval, applies and sees APPLIED on Hom
   await expect(page).toHaveURL(/\/home$/);
   const tracked = page.getByRole("region", { name: DISCOVER.name });
   await expect(tracked).toBeVisible();
-  await expect(tracked.getByText("APPLIED", { exact: true })).toBeVisible();
+  await expect(tracked.getByText("Waiting to hear back", { exact: true })).toBeVisible();
   await checkA11y("home: applied");
 });
 
@@ -260,7 +260,7 @@ test("student marks an applied card as denied and reaches the five-step plan", a
   expect(created.status(), await created.text()).toBe(201);
 
   await page.goto("/home");
-  await expect(page.getByRole("region", { name: DISCOVER.name }).getByText("APPLIED", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: DISCOVER.name }).getByText("Waiting to hear back", { exact: true })).toBeVisible();
   await checkA11y("home: applied");
   await page.getByRole("link", { name: "Update my status" }).click();
 
