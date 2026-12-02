@@ -30,7 +30,8 @@ export type Issuer = {
 // suggests, from the design (I2 477:1631).
 const STATEMENT_BALANCE: IssuerStep = {
   title: "Pick the statement balance",
-  detail: "This helps avoid interest. Just make sure you keep enough in your checking.",
+  detail:
+    "This helps avoid interest. Just make sure you keep enough in your checking.",
 };
 
 export const ISSUERS = {
@@ -38,22 +39,34 @@ export const ISSUERS = {
     name: "Capital One",
     site: { label: "capitalone.com", url: "https://www.capitalone.com" },
     appStoreUrl: "https://apps.apple.com/us/app/capital-one-mobile/id407558537",
-    playStoreUrl: "https://play.google.com/store/apps/details?id=com.konylabs.capitalone",
+    playStoreUrl:
+      "https://play.google.com/store/apps/details?id=com.konylabs.capitalone",
     steps: [
       { title: "Open Capital One", detail: "In the app or on the site." },
-      { title: "Find autopay", detail: "Pick your card, then set up AutoPay with your bank account." },
+      {
+        title: "Find autopay",
+        detail: "Pick your card, then set up AutoPay with your bank account.",
+      },
       STATEMENT_BALANCE,
     ],
-    source: { url: "https://www.capitalone.com/help-center/credit-cards/how-to-set-up-autopay/", verifiedAt: "2026-11-08" },
+    source: {
+      url: "https://www.capitalone.com/help-center/credit-cards/how-to-set-up-autopay/",
+      verifiedAt: "2026-11-08",
+    },
   },
   Discover: {
     name: "Discover",
     site: { label: "discover.com", url: "https://www.discover.com" },
     appStoreUrl: "https://apps.apple.com/us/app/discover-mobile/id338010821",
-    playStoreUrl: "https://play.google.com/store/apps/details?id=com.discoverfinancial.mobile",
+    playStoreUrl:
+      "https://play.google.com/store/apps/details?id=com.discoverfinancial.mobile",
     steps: [
       { title: "Open Discover", detail: "In the app or on the site." },
-      { title: "Find autopay", detail: "Check payment settings, or try “make a payment” from the payment menu." },
+      {
+        title: "Find autopay",
+        detail:
+          "Check payment settings, or try “make a payment” from the payment menu.",
+      },
       STATEMENT_BALANCE,
     ],
     // discover.com's autopay steps page answered 404 on 2026-11-08: these are
@@ -63,40 +76,71 @@ export const ISSUERS = {
   "Bank of America": {
     name: "Bank of America",
     site: { label: "bankofamerica.com", url: "https://www.bankofamerica.com" },
-    appStoreUrl: "https://apps.apple.com/us/app/bank-of-america-mobile-banking/id284847138",
-    playStoreUrl: "https://play.google.com/store/apps/details?id=com.infonow.bofa",
+    appStoreUrl:
+      "https://apps.apple.com/us/app/bank-of-america-mobile-banking/id284847138",
+    playStoreUrl:
+      "https://play.google.com/store/apps/details?id=com.infonow.bofa",
     steps: [
       { title: "Open Bank of America", detail: "In the app or on the site." },
-      { title: "Find autopay", detail: "Pay & Transfer, then Pay Bills. Pick your card and make it recurring." },
+      {
+        title: "Find autopay",
+        detail:
+          "Pay & Transfer, then Pay Bills. Pick your card and make it recurring.",
+      },
       STATEMENT_BALANCE,
     ],
-    source: { url: "https://www.bankofamerica.com/credit-cards/payments-statements-faq.go", verifiedAt: "2026-11-08" },
+    source: {
+      url: "https://www.bankofamerica.com/credit-cards/payments-statements-faq.go",
+      verifiedAt: "2026-11-08",
+    },
   },
   Chase: {
     name: "Chase",
     site: { label: "chase.com", url: "https://www.chase.com" },
     appStoreUrl: "https://apps.apple.com/us/app/chase-mobile/id298867247",
-    playStoreUrl: "https://play.google.com/store/apps/details?id=com.chase.sig.android",
+    playStoreUrl:
+      "https://play.google.com/store/apps/details?id=com.chase.sig.android",
     steps: [
       { title: "Open Chase", detail: "In the app or on the site." },
-      { title: "Find autopay", detail: "Open your card, tap Pay card, then Set up next to Automatic payments." },
+      {
+        title: "Find autopay",
+        detail:
+          "Open your card, tap Pay card, then Set up next to Automatic payments.",
+      },
       STATEMENT_BALANCE,
     ],
-    source: { url: "https://www.chase.com/digital/customer-service/helpful-tips/credit-cards/mobile/set-up-autopay", verifiedAt: "2026-11-08" },
+    source: {
+      url: "https://www.chase.com/digital/customer-service/helpful-tips/credit-cards/mobile/set-up-autopay",
+      verifiedAt: "2026-11-08",
+    },
   },
-  // The Chime card is paid from the student's Chime account, not a bank
-  // account elsewhere: Safer Credit Building pays the balance from it.
+  // Chime Card autopay is Safer Credit Building, which "automatically pays
+  // your full statement balance each month on your due date" (Chime's Chime
+  // Card help page, Dec 1). The old Credit Builder page this replaced was for
+  // a legacy card.
   Chime: {
     name: "Chime",
     site: { label: "chime.com", url: "https://www.chime.com" },
-    appStoreUrl: "https://apps.apple.com/us/app/chime-mobile-banking/id836215269",
-    playStoreUrl: "https://play.google.com/store/apps/details?id=com.onedebit.chime",
+    appStoreUrl:
+      "https://apps.apple.com/us/app/chime-mobile-banking/id836215269",
+    playStoreUrl:
+      "https://play.google.com/store/apps/details?id=com.onedebit.chime",
     steps: [
       { title: "Open Chime", detail: "In the app." },
-      { title: "Find autopay", detail: "Profile, then Account details, then Safer Credit Building." },
-      { title: "Turn it on", detail: "Chime pays your card from your Chime account. Keep enough in it." },
+      {
+        title: "Find autopay",
+        detail:
+          "Profile, then Account details, then Chime Card payment, then Safer Credit Building.",
+      },
+      {
+        title: "Turn it on",
+        detail: "It pays your full statement balance on your due date.",
+      },
     ],
-    source: { url: "https://help.chime.com/how-do-i-pay-off-my-credit-builder-card-statement-723d43b2", verifiedAt: "2026-11-08" },
+    source: {
+      url: "https://help.chime.com/explore-products-ad7f967f/chime-card-06d75c3f/pay-your-chime-card-statement-de0341d5",
+      verifiedAt: "2026-12-01",
+    },
   },
 } as const satisfies Record<string, Issuer>;
 
@@ -104,7 +148,9 @@ type IssuerBrand = keyof typeof ISSUERS;
 
 // The issuer data for a catalog card's brand, or null for a brand Cense has no
 // steps for (or a card added from outside the catalog).
-export function issuerForBrand(brand: string | null | undefined): Issuer | null {
+export function issuerForBrand(
+  brand: string | null | undefined,
+): Issuer | null {
   if (!brand || !Object.hasOwn(ISSUERS, brand)) return null;
   return ISSUERS[brand as IssuerBrand];
 }

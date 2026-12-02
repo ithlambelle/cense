@@ -6569,9 +6569,9 @@
       {
         "kind": "deposit_by_bank_transfer",
         "affects": "deposit",
-        "text": "You pay the deposit by check or by electronic transfer from an account in your own name, and the money is held in a U.S. Bank savings account you can't withdraw from while the card is open.",
+        "text": "You pay the deposit by check or electronically; an electronic payment must come from an account you're a named holder on. U.S. Bank holds it in a secured savings account, and you can't withdraw from it without U.S. Bank's consent.",
         "sourceUrl": "https://onboarding.usbank.com/gateway/partner/credit-card/begin?locationCode=8069&offerId=MD5RPQV6DH&sourceCode=88237&page=terms",
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "graduation_review",
@@ -6701,9 +6701,9 @@
       {
         "kind": "deposit_by_bank_transfer",
         "affects": "deposit",
-        "text": "You pay the deposit by check or by electronic transfer from an account in your own name, and the money is held in a U.S. Bank savings account you can't withdraw from while the card is open.",
+        "text": "You pay the deposit by check or electronically; an electronic payment must come from an account you're a named holder on. U.S. Bank holds it in a secured savings account, and you can't withdraw from it without U.S. Bank's consent.",
         "sourceUrl": "https://onboarding.usbank.com/gateway/partner/credit-card/begin?locationCode=18569&offerId=B2MPW77HH7&sourceCode=88242&page=terms",
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "graduation_review",
@@ -6834,9 +6834,9 @@
       {
         "kind": "deposit_by_bank_transfer",
         "affects": "deposit",
-        "text": "You pay the deposit by check or by electronic transfer from an account in your own name, and the money is held in a U.S. Bank savings account you can't withdraw from while the card is open.",
+        "text": "You pay the deposit by check or electronically; an electronic payment must come from an account you're a named holder on. U.S. Bank holds it in a secured savings account, and you can't withdraw from it without U.S. Bank's consent.",
         "sourceUrl": "https://onboarding.usbank.com/gateway/partner/credit-card/begin?locationCode=8069&offerId=27PPH4GHG8&sourceCode=88239&page=terms",
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "graduation_review",
