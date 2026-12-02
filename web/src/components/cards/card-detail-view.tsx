@@ -29,7 +29,13 @@ import {
   spendLimitSummary,
   whyItFits,
 } from "@/lib/copy/card-details";
-import { cardDisplayName, ESTIMATE_DISCLAIMER, rateAmount, valueLine, type WhyLine } from "@/lib/copy/results";
+import {
+  cardDisplayName,
+  ESTIMATE_DISCLAIMER,
+  rateAmount,
+  valueLine,
+  type WhyLine,
+} from "@/lib/copy/results";
 import type { ReminderStatus } from "@/lib/home/state";
 import {
   applicationPath,
@@ -103,7 +109,11 @@ export function CardDetailView({
           </h1>
           {yours
             ? [
-                <StatusRow key="status" application={yours} image={rewards?.image ?? null} />,
+                <StatusRow
+                  key="status"
+                  application={yours}
+                  image={rewards?.image ?? null}
+                />,
                 <YourCardSections
                   key="your-card"
                   card={card}
@@ -114,13 +124,30 @@ export function CardDetailView({
                   estimate={estimate}
                   from={cardOrigin(from)}
                 />,
-                <Link key="update" href={applicationPath(yours.id, "card")} className={cn(TEXT_ACTION, "-mx-3 self-start")}>
+                <Link
+                  key="update"
+                  href={applicationPath(yours.id, "card")}
+                  className={cn(TEXT_ACTION, "-mx-3 self-start")}
+                >
                   Update status
                 </Link>,
               ]
             : [
-                signedIn ? <FitRow key="fit" fit={fit} estimate={estimate} /> : null,
-                <MatchSections key="match" card={card} rewards={rewards} estimate={estimate} fit={signedIn ? fit : null} />,
+                signedIn ? (
+                  <FitRow
+                    key="fit"
+                    fit={fit}
+                    estimate={estimate}
+                    pointName={rewards?.pointName}
+                  />
+                ) : null,
+                <MatchSections
+                  key="match"
+                  card={card}
+                  rewards={rewards}
+                  estimate={estimate}
+                  fit={signedIn ? fit : null}
+                />,
               ]}
           {/* The frames' spacer: the buttons sit at the bottom of a short page. */}
           <div key="spacer" aria-hidden="true" className="flex-1" />
@@ -166,8 +193,14 @@ type Section = { value: string; node: ReactElement };
 
 // The sections that apply, the first of them open on arrival.
 function Sections({ sections }: { sections: (Section | null)[] }) {
-  const shown = sections.filter((section): section is Section => section !== null);
-  return <Accordion defaultOpen={shown[0]?.value ?? null}>{shown.map((section) => section.node)}</Accordion>;
+  const shown = sections.filter(
+    (section): section is Section => section !== null,
+  );
+  return (
+    <Accordion defaultOpen={shown[0]?.value ?? null}>
+      {shown.map((section) => section.node)}
+    </Accordion>
+  );
 }
 
 // A section's lines, one fact a line ("Statement closes · Day 18").
@@ -189,15 +222,29 @@ function Body({ children }: { children: ReactNode }) {
 
 // K2's fit row (821:8805): the Fit meter, then the year-one estimate in Inter
 // Medium 14 at 70%. The meter only for a likely fit or a stretch, as on Your match.
-function FitRow({ fit, estimate }: { fit: CardFit | null; estimate: YearOneEstimate | null }) {
+function FitRow({
+  fit,
+  estimate,
+  pointName,
+}: {
+  fit: CardFit | null;
+  estimate: YearOneEstimate | null;
+  pointName?: string;
+}) {
   const tier = fit && fit.tier !== "not_yet" ? fit.tier : null;
-  const value = estimateShort(estimate);
+  const value = estimateShort(estimate, pointName);
   if (!tier && !value) return null;
   return (
     // Restates the student's answers: masked from session replay.
-    <div className={cn(SENSITIVE, "flex flex-wrap items-center gap-x-3 gap-y-1")}>
+    <div
+      className={cn(SENSITIVE, "flex flex-wrap items-center gap-x-3 gap-y-1")}
+    >
       {tier ? <FitSignal tier={tier} /> : null}
-      {value ? <p className="text-body-s leading-[normal] font-medium text-indigo-black/70">{value}</p> : null}
+      {value ? (
+        <p className="text-body-s leading-[normal] font-medium text-indigo-black/70">
+          {value}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -220,7 +267,13 @@ function MatchSections({
     ? {
         value: "why",
         node: (
-          <AccordionSection key="why" value="why" title={SECTION_TITLES.why} summary={why.summary} sensitive={SENSITIVE}>
+          <AccordionSection
+            key="why"
+            value="why"
+            title={SECTION_TITLES.why}
+            summary={why.summary}
+            sensitive={SENSITIVE}
+          >
             <ul>
               {why.lines.map((line) => (
                 <WhyItem key={line.id} line={line} />
@@ -230,14 +283,27 @@ function MatchSections({
         ),
       }
     : null;
-  return <Sections sections={[whySection, issuerSection(card), rewardsSection(rewards, estimate), feesSection(card)]} />;
+  return (
+    <Sections
+      sections={[
+        whySection,
+        issuerSection(card),
+        rewardsSection(rewards, estimate),
+        feesSection(card),
+      ]}
+    />
+  );
 }
 
 function WhyItem({ line }: { line: WhyLine }) {
   return (
     <li>
       <LineText text={line.text} amount={line.amount} />
-      {line.detail ? <span className="block text-[13px] leading-5 text-indigo-black/70">{line.detail}</span> : null}
+      {line.detail ? (
+        <span className="block text-[13px] leading-5 text-indigo-black/70">
+          {line.detail}
+        </span>
+      ) : null}
     </li>
   );
 }
@@ -258,13 +324,20 @@ function LineText({ text, amount }: { text: string; amount: string | null }) {
 // What the issuer looks for: every approval rule the issuer publishes, then
 // the rules' card notes (N1, N2), which Your match shows as well.
 function issuerSection(card: Card): Section | null {
-  const rules = card.conditions.filter((condition) => condition.affects === "approval");
+  const rules = card.conditions.filter(
+    (condition) => condition.affects === "approval",
+  );
   const notes = cardNotes(card);
   if (rules.length === 0 && notes.length === 0) return null;
   return {
     value: "issuer",
     node: (
-      <AccordionSection key="issuer" value="issuer" title={SECTION_TITLES.issuer} summary={issuerRulesSummary(card.brand)}>
+      <AccordionSection
+        key="issuer"
+        value="issuer"
+        title={SECTION_TITLES.issuer}
+        summary={issuerRulesSummary(card.brand)}
+      >
         <ul className="flex flex-col gap-2">
           {rules.map((rule) => (
             <li key={rule.kind}>{rule.text}</li>
@@ -280,13 +353,21 @@ function issuerSection(card: Card): Section | null {
 
 // Rewards: the student's year-one estimate when they answered spending, each
 // rate in the issuer's words, and the sign-up bonus.
-function rewardsSection(rewards: CardRewards | null, estimate: YearOneEstimate | null): Section | null {
+function rewardsSection(
+  rewards: CardRewards | null,
+  estimate: YearOneEstimate | null,
+): Section | null {
   if (!rewards) return null;
-  const yearOne = valueLine(estimate);
+  const yearOne = valueLine(estimate, rewards.pointName);
   return {
     value: "rewards",
     node: (
-      <AccordionSection key="rewards" value="rewards" title={SECTION_TITLES.rewards} summary={rewardsSummary(rewards)}>
+      <AccordionSection
+        key="rewards"
+        value="rewards"
+        title={SECTION_TITLES.rewards}
+        summary={rewardsSummary(rewards)}
+      >
         <div className="flex flex-col gap-3">
           {yearOne ? (
             // Restates the student's spending: masked from session replay.
@@ -295,17 +376,28 @@ function rewardsSection(rewards: CardRewards | null, estimate: YearOneEstimate |
                 <LineText text={yearOne.text} amount={yearOne.amount} />
               </p>
               <p className="text-indigo-black/70">{yearOne.detail}</p>
-              <p className="text-caption text-indigo-black/65">{ESTIMATE_DISCLAIMER}</p>
+              <p className="text-caption text-indigo-black/65">
+                {ESTIMATE_DISCLAIMER}
+              </p>
             </div>
           ) : null}
           {rewards.rates.length > 0 ? (
             <ul className="flex flex-col gap-2">
               {rewards.rates.map((rate) => (
-                <li key={`${rate.amount}-${rate.category}`} className="flex items-start gap-3">
-                  <span className="w-12 shrink-0 font-number text-number-m font-medium text-indigo-black">{rateAmount(rate)}</span>
+                <li
+                  key={`${rate.amount}-${rate.category}`}
+                  className="flex items-start gap-3"
+                >
+                  <span className="w-12 shrink-0 font-number text-number-m font-medium text-indigo-black">
+                    {rateAmount(rate)}
+                  </span>
                   <span className="flex flex-col">
                     <span>{rate.category}</span>
-                    {rate.condition ? <span className="text-[13px] leading-5 text-indigo-black/70">{rate.condition}</span> : null}
+                    {rate.condition ? (
+                      <span className="text-[13px] leading-5 text-indigo-black/70">
+                        {rate.condition}
+                      </span>
+                    ) : null}
                   </span>
                 </li>
               ))}
@@ -331,9 +423,18 @@ function feesSection(card: Card): Section {
   return {
     value: "fees",
     node: (
-      <AccordionSection key="fees" value="fees" title={SECTION_TITLES.fees} summary={feesSummary(card)}>
+      <AccordionSection
+        key="fees"
+        value="fees"
+        title={SECTION_TITLES.fees}
+        summary={feesSummary(card)}
+      >
         <Lines lines={feeLines(card)} />
-        {deposit ? <p className="mt-2 text-[13px] leading-5 text-indigo-black/70">{deposit}</p> : null}
+        {deposit ? (
+          <p className="mt-2 text-[13px] leading-5 text-indigo-black/70">
+            {deposit}
+          </p>
+        ) : null}
       </AccordionSection>
     ),
   };
@@ -343,11 +444,27 @@ function feesSection(card: Card): Section {
 // and the decision. Approved: the Card art's green check badge and the
 // Decision label (371:3491). Not approved: the faded card and the label's red
 // cross (371:3495). Applied: no decision yet, so the plain status pill.
-function StatusRow({ application, image }: { application: Application; image: string | null }) {
+function StatusRow({
+  application,
+  image,
+}: {
+  application: Application;
+  image: string | null;
+}) {
   return (
-    <section aria-label="Your status" className={cn(SENSITIVE, "flex min-h-[58px] items-center gap-3")}>
+    <section
+      aria-label="Your status"
+      className={cn(SENSITIVE, "flex min-h-[58px] items-center gap-3")}
+    >
       <span className="relative shrink-0">
-        <CardArt src={image} sizes="56px" className={cn("w-14", application.status === "rejected" && "opacity-40")} />
+        <CardArt
+          src={image}
+          sizes="56px"
+          className={cn(
+            "w-14",
+            application.status === "rejected" && "opacity-40",
+          )}
+        />
         {application.status === "approved" ? (
           <span
             aria-hidden="true"
@@ -361,11 +478,19 @@ function StatusRow({ application, image }: { application: Application; image: st
         <StatusPill>APPLIED</StatusPill>
       ) : (
         <p className="flex items-center gap-[5px] text-body-s font-semibold text-navy">
-          <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
+          <span
+            aria-hidden="true"
+            className="flex size-4 shrink-0 items-center justify-center"
+          >
             {application.status === "approved" ? (
               <Image src="/icons/fit-check.svg" alt="" width={14} height={11} />
             ) : (
-              <Image src="/icons/decision-cross.svg" alt="" width={16} height={16} />
+              <Image
+                src="/icons/decision-cross.svg"
+                alt=""
+                width={16}
+                height={16}
+              />
             )}
           </span>
           {application.status === "approved" ? "Approved" : "Not approved"}
@@ -396,8 +521,16 @@ function YourCardSections({
 }) {
   const sections =
     application.status === "approved" && detail
-      ? [...approvedSections(detail, reminders ?? "not_set", from), rewardsSection(rewards, estimate), feesSection(card)]
-      : [issuerSection(card), rewardsSection(rewards, estimate), feesSection(card)];
+      ? [
+          ...approvedSections(detail, reminders ?? "not_set", from),
+          rewardsSection(rewards, estimate),
+          feesSection(card),
+        ]
+      : [
+          issuerSection(card),
+          rewardsSection(rewards, estimate),
+          feesSection(card),
+        ];
   return <Sections sections={sections} />;
 }
 
@@ -406,15 +539,26 @@ function YourCardSections({
 // (statement and due day, and the emails), the issuer's autopay steps (or
 // "Autopay is on") and the spend limit screens. Each opens with this page as
 // its origin, so its Back and Save return here, as the page was opened.
-function approvedSections(detail: ApplicationDetail, reminders: ReminderStatus, from: CardOrigin | undefined): Section[] {
+function approvedSections(
+  detail: ApplicationDetail,
+  reminders: ReminderStatus,
+  from: CardOrigin | undefined,
+): Section[] {
   const remindersHref = paymentRemindersPath(detail.id, "card", from);
-  const datesSet = detail.statementClosingDay !== null && detail.paymentDueDay !== null;
+  const datesSet =
+    detail.statementClosingDay !== null && detail.paymentDueDay !== null;
   const autopayOn = detail.autopayStatus === "on";
   return [
     {
       value: "dates",
       node: (
-        <AccordionSection key="dates" value="dates" title={SECTION_TITLES.dates} summary={datesSummary(detail)} sensitive={SENSITIVE}>
+        <AccordionSection
+          key="dates"
+          value="dates"
+          title={SECTION_TITLES.dates}
+          summary={datesSummary(detail)}
+          sensitive={SENSITIVE}
+        >
           <Body>
             <Lines lines={dateLines(detail)} />
             <Actions>
@@ -439,11 +583,20 @@ function approvedSections(detail: ApplicationDetail, reminders: ReminderStatus, 
           <Body>
             <Lines lines={autopayLines(detail, reminders)} />
             <Actions>
-              <Link href={autopayOn ? autopayOnPath(detail.id, "card", from) : autopayStepsPath(detail.id, "card", from)} className={TEXT_ACTION}>
+              <Link
+                href={
+                  autopayOn
+                    ? autopayOnPath(detail.id, "card", from)
+                    : autopayStepsPath(detail.id, "card", from)
+                }
+                className={TEXT_ACTION}
+              >
                 {autopayOn ? "See autopay" : "Turn on autopay"}
               </Link>
               <Link href={remindersHref} className={TEXT_ACTION}>
-                {reminders === "not_set" ? "Choose your reminders" : "Change reminders"}
+                {reminders === "not_set"
+                  ? "Choose your reminders"
+                  : "Change reminders"}
               </Link>
             </Actions>
           </Body>
@@ -463,8 +616,18 @@ function approvedSections(detail: ApplicationDetail, reminders: ReminderStatus, 
           <Body>
             <Lines lines={spendLimitLines(detail)} />
             <Actions>
-              <Link href={spendLimitPath(detail.id, detail.creditLimitCents, "card", from)} className={TEXT_ACTION}>
-                {detail.spendLimitCents === null ? "Set a spend limit" : "Change your limit"}
+              <Link
+                href={spendLimitPath(
+                  detail.id,
+                  detail.creditLimitCents,
+                  "card",
+                  from,
+                )}
+                className={TEXT_ACTION}
+              >
+                {detail.spendLimitCents === null
+                  ? "Set a spend limit"
+                  : "Change your limit"}
               </Link>
             </Actions>
           </Body>

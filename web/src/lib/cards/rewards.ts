@@ -60,7 +60,13 @@ export type SpendingCategoryId =
 // and streaming in shopping-and-subscriptions, gas and rides in gas-and-rides.
 // The parts of one area never overlap. How much of its area each part is, and
 // the source, is in VALUE_ASSUMPTIONS in results/value.ts.
-export type CategoryPart = "fast-food" | "full-service" | "online-shopping" | "streaming" | "gas" | "rides";
+export type CategoryPart =
+  | "fast-food"
+  | "full-service"
+  | "online-shopping"
+  | "streaming"
+  | "gas"
+  | "rides";
 
 export type RewardCap = {
   // the most spending that earns this rate in each period, in cents
@@ -108,6 +114,10 @@ export type SignUpBonus = {
   // what to spend, and in how many days, when the issuer says
   spendCents: number | null;
   withinDays: number | null;
+  // the window in the issuer's own words when it states months ("3 months"),
+  // shown instead of withinDays, which stays a conservative day count for the
+  // estimate (Amex's "6 months" is 181 to 184 days, stored as 180)
+  window?: string;
   // how the result states a bonus that is not a spend target, in the
   // issuer's own terms, kept short; null for a spend target or a match
   resultLine?: { text: string; detail: string };
@@ -119,6 +129,9 @@ export type CardRewards = {
   kind: "cash_back" | "points" | "none";
   rates: RewardRate[];
   bonus: SignUpBonus | null;
+  // what the issuer calls its points, when it calls them miles (VentureOne,
+  // Discover it Miles); left out means "points"
+  pointName?: "miles";
   // cents per point when the issuer states a cash or statement credit value
   // for points; null for cash back, or when the issuer states none
   pointValueCents: number | null;
@@ -130,7 +143,13 @@ export type CardRewards = {
 };
 
 // Most rates are earned on fixed categories with no cap or condition.
-const FIXED = { pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null } as const;
+const FIXED = {
+  pickOne: false,
+  rotating: false,
+  requires: null,
+  yearOneAmount: null,
+  cap: null,
+} as const;
 
 // All 53 cards were read on READ: the 40 explore cards for the first time, and
 // the 13 recommended cards (first read on 2026-11-04) again in an independent
@@ -140,42 +159,103 @@ const READ = "2026-11-07";
 // Capital One's rewards terms, worded the same on every card that earns them
 // (Capital One cards, and Discover cards since Capital One bought Discover).
 const C1_ENTERTAINMENT = "Capital One Entertainment purchases";
-const C1_ENTERTAINMENT_CONDITION = "Tickets purchased on the Capital One Entertainment ticketing platform only.";
-const C1_TRAVEL = "Hotels, vacation rentals and rental cars booked through Capital One Travel";
-const C1_TRAVEL_WITH_ACTIVITIES = "Hotels, vacation rentals, rental cars and activities booked through Capital One Travel";
+const C1_ENTERTAINMENT_CONDITION =
+  "Tickets purchased on the Capital One Entertainment ticketing platform only.";
+const C1_TRAVEL =
+  "Hotels, vacation rentals and rental cars booked through Capital One Travel";
+const C1_TRAVEL_WITH_ACTIVITIES =
+  "Hotels, vacation rentals, rental cars and activities booked through Capital One Travel";
 
 export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
   "capital-one-savor-students": {
     kind: "cash_back",
     rates: [
-      { amount: 8, unit: "percent", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
-      { amount: 5, unit: "percent", category: C1_TRAVEL, condition: null, earnsOn: [], ...FIXED },
+      {
+        amount: 8,
+        unit: "percent",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_TRAVEL,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
       {
         amount: 3,
         unit: "percent",
-        category: "Grocery stores, dining, entertainment and popular streaming services",
-        condition: "Grocery stores exclude superstores like Walmart and Target.",
+        category:
+          "Grocery stores, dining, entertainment and popular streaming services",
+        condition:
+          "Not at gas stations, convenience stores, warehouse clubs, discount stores or superstores like Walmart and Target, which earn 1%.",
         earnsOn: ["food-and-dining", "groceries", "shopping-and-subscriptions"],
         partOf: { "shopping-and-subscriptions": ["streaming"] },
         ...FIXED,
       },
-      { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", ...FIXED },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        ...FIXED,
+      },
     ],
-    bonus: { summary: "$50 cash bonus once you spend $100 on purchases within 3 months from account opening.", valueCents: 5_000, spendCents: 10_000, withinDays: 90 },
+    bonus: {
+      summary:
+        "$50 cash bonus once you spend $100 on purchases within 3 months from account opening.",
+      valueCents: 5_000,
+      spendCents: 10_000,
+      withinDays: 90,
+      window: "3 months",
+    },
     pointValueCents: null,
     image: "/cards/capital-one-savor-students.png",
     sourceUrl: "https://www.capitalone.com/credit-cards/savor-student/",
-    verifiedAt: READ,
+    verifiedAt: "2026-12-01",
   },
   "capital-one-quicksilver-students": {
     kind: "cash_back",
     // The two 5% rates are in the page's Rewards terms, not its body.
     rates: [
-      { amount: 5, unit: "percent", category: C1_TRAVEL, condition: null, earnsOn: [], ...FIXED },
-      { amount: 5, unit: "percent", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
-      { amount: 1.5, unit: "percent", category: "Every purchase", condition: null, earnsOn: "all", ...FIXED },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_TRAVEL,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 1.5,
+        unit: "percent",
+        category: "Every purchase",
+        condition: null,
+        earnsOn: "all",
+        ...FIXED,
+      },
     ],
-    bonus: { summary: "$50 cash bonus once you spend $100 on purchases within 3 months from account opening.", valueCents: 5_000, spendCents: 10_000, withinDays: 90 },
+    bonus: {
+      summary:
+        "$50 cash bonus once you spend $100 on purchases within 3 months from account opening.",
+      valueCents: 5_000,
+      spendCents: 10_000,
+      withinDays: 90,
+      window: "3 months",
+    },
     pointValueCents: null,
     image: "/cards/capital-one-quicksilver-students.png",
     sourceUrl: "https://www.capitalone.com/credit-cards/quicksilver-student/",
@@ -205,8 +285,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "percent",
-        category: "Everyday purchases at places that change each quarter, like grocery stores, restaurants and gas stations",
-        condition: "On up to $1,500 in purchases each quarter when you activate, then 1%.",
+        category:
+          "Everyday purchases at places that change each quarter, like grocery stores, restaurants and gas stations",
+        condition:
+          "On up to $1,500 in purchases each quarter when you activate, then 1%.",
         earnsOn: [],
         ...FIXED,
         rotating: true,
@@ -214,23 +296,65 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         // cashback calendar page states "up to $1,500 ... each quarter".
         cap: { cents: 150_000, per: "quarter", sharedWith: null },
       },
-      { amount: 5, unit: "percent", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
-      { amount: 5, unit: "percent", category: C1_TRAVEL_WITH_ACTIVITIES, condition: null, earnsOn: [], ...FIXED },
-      { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", ...FIXED },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_TRAVEL_WITH_ACTIVITIES,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        ...FIXED,
+      },
     ],
-    bonus: { summary: "Cashback Match: Discover matches all the cash back you earn in your first year, dollar for dollar, with no limit.", valueCents: null, spendCents: null, withinDays: 365 },
+    bonus: {
+      summary:
+        "Cashback Match: Discover matches all the cash back you earn in your first year, dollar for dollar, with no limit.",
+      valueCents: null,
+      spendCents: null,
+      withinDays: 365,
+    },
     pointValueCents: null,
     // Discover's own art (cardart-student-it-iridescent-shadow.png), without
     // the decorative disc behind the card in the earlier image.
     image: "/cards/discover-it-student-cash-back.png",
-    sourceUrl: "https://www.discover.com/credit-cards/student-credit-card/it-card/",
+    sourceUrl:
+      "https://www.discover.com/credit-cards/student-credit-card/it-card/",
     verifiedAt: READ,
   },
   "discover-it-student-chrome": {
     kind: "cash_back",
     rates: [
-      { amount: 5, unit: "percent", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
-      { amount: 5, unit: "percent", category: C1_TRAVEL_WITH_ACTIVITIES, condition: null, earnsOn: [], ...FIXED },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_TRAVEL_WITH_ACTIVITIES,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
       {
         amount: 2,
         unit: "percent",
@@ -241,12 +365,26 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         ...FIXED,
         cap: { cents: 100_000, per: "quarter", sharedWith: null },
       },
-      { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", ...FIXED },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        ...FIXED,
+      },
     ],
-    bonus: { summary: "Cashback Match: Discover matches all the cash back you earn in your first year, dollar for dollar, with no limit.", valueCents: null, spendCents: null, withinDays: 365 },
+    bonus: {
+      summary:
+        "Cashback Match: Discover matches all the cash back you earn in your first year, dollar for dollar, with no limit.",
+      valueCents: null,
+      spendCents: null,
+      withinDays: 365,
+    },
     pointValueCents: null,
     image: "/cards/discover-it-student-chrome.png",
-    sourceUrl: "https://www.discover.com/credit-cards/student-credit-card/chrome-card/",
+    sourceUrl:
+      "https://www.discover.com/credit-cards/student-credit-card/chrome-card/",
     verifiedAt: READ,
   },
   "discover-it-secured-cash-back": {
@@ -256,19 +394,47 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 5,
         unit: "percent",
         category: "Everyday purchases at places that change each quarter",
-        condition: "On up to $1,500 in purchases each quarter when you activate, then 1%.",
+        condition:
+          "On up to $1,500 in purchases each quarter when you activate, then 1%.",
         earnsOn: [],
         ...FIXED,
         rotating: true,
         // As the student card: the $1,500 is on Discover's cashback calendar page.
         cap: { cents: 150_000, per: "quarter", sharedWith: null },
       },
-      { amount: 5, unit: "percent", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
       // This card's terms leave activities out of the Capital One Travel rate.
-      { amount: 5, unit: "percent", category: C1_TRAVEL, condition: null, earnsOn: [], ...FIXED },
-      { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", ...FIXED },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_TRAVEL,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        ...FIXED,
+      },
     ],
-    bonus: { summary: "Cashback Match: Discover matches all the cash back you earn in your first year, dollar for dollar, with no limit.", valueCents: null, spendCents: null, withinDays: 365 },
+    bonus: {
+      summary:
+        "Cashback Match: Discover matches all the cash back you earn in your first year, dollar for dollar, with no limit.",
+      valueCents: null,
+      spendCents: null,
+      withinDays: 365,
+    },
     pointValueCents: null,
     image: "/cards/discover-it-secured-cash-back.png",
     sourceUrl: "https://www.discover.com/credit-cards/secured-credit-card/",
@@ -288,11 +454,19 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 5,
         unit: "percent",
         category: "A category you choose",
-        condition: "5% as a Chime Prime member ($3,000+ in qualifying direct deposits in the past 34 days), 2% as a Chime Plus member. On up to $1,500 of eligible purchases.",
-        earnsOn: ["food-and-dining", "groceries", "gas-and-rides", "travel-home", "shopping-and-subscriptions"],
+        condition:
+          "5% as a Chime Prime member ($3,000+ in qualifying direct deposits in the past 34 days), 2% as a Chime Plus member. On up to $1,500 of eligible purchases.",
+        earnsOn: [
+          "food-and-dining",
+          "groceries",
+          "gas-and-rides",
+          "travel-home",
+          "shopping-and-subscriptions",
+        ],
         pickOne: true,
         rotating: false,
-        requires: "Chime Prime: $3,000+ in qualifying direct deposits to your Chime Checking Account in the past 34 days",
+        requires:
+          "Chime Prime: $3,000+ in qualifying direct deposits to your Chime Checking Account in the past 34 days",
         yearOneAmount: null,
         // Addendum: "$1,500.00 in Eligible Purchases per calendar month". Prime
         // and Plus are alternative tiers, so the two rates do not share a cap.
@@ -302,11 +476,19 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 2,
         unit: "percent",
         category: "A category you choose",
-        condition: "2% as a Chime Plus member. On up to $1,500 of eligible purchases each calendar month.",
-        earnsOn: ["food-and-dining", "groceries", "gas-and-rides", "travel-home", "shopping-and-subscriptions"],
+        condition:
+          "2% as a Chime Plus member. On up to $1,500 of eligible purchases each calendar month.",
+        earnsOn: [
+          "food-and-dining",
+          "groceries",
+          "gas-and-rides",
+          "travel-home",
+          "shopping-and-subscriptions",
+        ],
         pickOne: true,
         rotating: false,
-        requires: "Chime Plus: a single $200+ qualifying direct deposit, or $400+ in cumulative qualifying direct deposits to your Chime Checking Account in the preceding 34 days",
+        requires:
+          "Chime Plus: a single $200+ qualifying direct deposit, or $400+ in cumulative qualifying direct deposits to your Chime Checking Account in the preceding 34 days",
         yearOneAmount: null,
         cap: { cents: 150_000, per: "month", sharedWith: null },
       },
@@ -329,25 +511,38 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 2,
         unit: "percent",
         category: "Lyft products and services bought in the Lyft app",
-        condition: "2% total through 09/30/2027 on rideshare, bike and scooter rides, and Lyft subscriptions and memberships.",
+        condition:
+          "2% total through 09/30/2027 on rideshare, bike and scooter rides, and Lyft subscriptions and memberships.",
         // A named merchant, so not mapped.
         earnsOn: [],
         ...FIXED,
         expiresOn: "2027-09-30",
       },
-      { amount: 1.5, unit: "percent", category: "Every purchase", condition: null, earnsOn: "all", ...FIXED },
+      {
+        amount: 1.5,
+        unit: "percent",
+        category: "Every purchase",
+        condition: null,
+        earnsOn: "all",
+        ...FIXED,
+      },
     ],
     bonus: {
-      summary: "$25 statement credit when you sign up for automatic payments within the first 3 months and stay enrolled for at least 90 days.",
+      summary:
+        "$25 statement credit when you sign up for automatic payments within the first 3 months and stay enrolled for at least 90 days.",
       valueCents: 2_500,
       spendCents: null,
       withinDays: 90,
       // Chase's own short form of the offer
-      resultLine: { text: "$25 for enrolling in automatic payments", detail: "Sign up in your first 3 months and stay enrolled 90 days." },
+      resultLine: {
+        text: "$25 for enrolling in automatic payments",
+        detail: "Sign up in your first 3 months and stay enrolled 90 days.",
+      },
     },
     pointValueCents: null,
     image: "/cards/chase-freedom-rise.png",
-    sourceUrl: "https://creditcards.chase.com/cash-back-credit-cards/freedom/rise",
+    sourceUrl:
+      "https://creditcards.chase.com/cash-back-credit-cards/freedom/rise",
     verifiedAt: READ,
   },
   "bofa-customized-cash-students": {
@@ -356,22 +551,37 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 3,
         unit: "percent",
-        category: "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
-        condition: "6% in the first year from account opening (3% plus a 3% first-year bonus). 3% and 2% apply to the first $2,500 in combined choice category and grocery store and wholesale club purchases each quarter, then 1%. You can change the category once each calendar month.",
+        category:
+          "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
+        condition:
+          "6% in the first year from account opening (3% plus a 3% first-year bonus). 3% and 2% apply to the first $2,500 in combined choice category and grocery store and wholesale club purchases each quarter, then 1%. You can change the category once each calendar month.",
         // drug stores and home improvement map to no quiz category
-        earnsOn: ["gas-and-rides", "shopping-and-subscriptions", "food-and-dining", "travel-home"],
-        partOf: { "gas-and-rides": ["gas"], "shopping-and-subscriptions": ["online-shopping", "streaming"] },
+        earnsOn: [
+          "gas-and-rides",
+          "shopping-and-subscriptions",
+          "food-and-dining",
+          "travel-home",
+        ],
+        partOf: {
+          "gas-and-rides": ["gas"],
+          "shopping-and-subscriptions": ["online-shopping", "streaming"],
+        },
         pickOne: true,
         rotating: false,
         requires: null,
         yearOneAmount: 6,
-        cap: { cents: 250_000, per: "quarter", sharedWith: "Grocery stores and wholesale clubs" },
+        cap: {
+          cents: 250_000,
+          per: "quarter",
+          sharedWith: "Grocery stores and wholesale clubs",
+        },
       },
       {
         amount: 2,
         unit: "percent",
         category: "Grocery stores and wholesale clubs",
-        condition: "Within the same $2,500 quarterly maximum as the choice category, then 1%. Excludes superstores.",
+        condition:
+          "Within the same $2,500 quarterly maximum as the choice category, then 1%. Excludes superstores.",
         earnsOn: ["groceries"],
         ...FIXED,
         cap: {
@@ -381,26 +591,56 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
             "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
         },
       },
-      { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", ...FIXED },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        ...FIXED,
+      },
     ],
-    bonus: { summary: "$200 online cash rewards bonus after $1,000 in purchases in the first 90 days.", valueCents: 20_000, spendCents: 100_000, withinDays: 90 },
+    bonus: {
+      summary:
+        "$200 online cash rewards bonus after $1,000 in purchases in the first 90 days.",
+      valueCents: 20_000,
+      spendCents: 100_000,
+      withinDays: 90,
+    },
     pointValueCents: null,
     // The art the student page shows today, without the "NEW OFFER" banner
     // printed on its og:image.
     image: "/cards/bofa-customized-cash-students.png",
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/student-cash-back-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/student-cash-back-credit-card/",
     verifiedAt: READ,
   },
   "bofa-unlimited-cash-students": {
     kind: "cash_back",
-    rates: [{ amount: 1.5, unit: "percent", category: "All purchases", condition: null, earnsOn: "all", ...FIXED }],
-    bonus: { summary: "$250 online cash rewards bonus after $1,000 in purchases in the first 90 days (limited time).", valueCents: 25_000, spendCents: 100_000, withinDays: 90 },
+    rates: [
+      {
+        amount: 1.5,
+        unit: "percent",
+        category: "All purchases",
+        condition: null,
+        earnsOn: "all",
+        ...FIXED,
+      },
+    ],
+    bonus: {
+      summary:
+        "$250 online cash rewards bonus after $1,000 in purchases in the first 90 days (limited time).",
+      valueCents: 25_000,
+      spendCents: 100_000,
+      withinDays: 90,
+    },
     pointValueCents: null,
     // The art on this card's page has a "LIMITED-TIME OFFER" banner printed on
     // it, which would outlive the offer. The only clean rendition of the design
     // on bankofamerica.com is the Secured card's (bofa_cshcm_v_sky_250.png).
     image: null,
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/unlimited-cash-back-student-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/unlimited-cash-back-student-credit-card/",
     verifiedAt: READ,
   },
   "bofa-travel-rewards-students": {
@@ -410,14 +650,23 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 3,
         unit: "points_per_dollar",
         category: "Purchases made through the Travel Center",
-        condition: "Bank of America's Travel Center only (1.5 bonus points plus the 1.5 base points). Stated in the card's Terms and Conditions.",
+        condition:
+          "Bank of America's Travel Center only (1.5 bonus points plus the 1.5 base points). Stated in the card's Terms and Conditions.",
         earnsOn: [], // issuer portal only
         ...FIXED,
       },
-      { amount: 1.5, unit: "points_per_dollar", category: "Everyday purchases", condition: null, earnsOn: "all", ...FIXED },
+      {
+        amount: 1.5,
+        unit: "points_per_dollar",
+        category: "Everyday purchases",
+        condition: null,
+        earnsOn: "all",
+        ...FIXED,
+      },
     ],
     bonus: {
-      summary: "25,000 online bonus points after $1,000 in purchases in the first 90 days, redeemable for a $250 statement credit toward travel and dining.",
+      summary:
+        "25,000 online bonus points after $1,000 in purchases in the first 90 days, redeemable for a $250 statement credit toward travel and dining.",
       valueCents: 25_000,
       spendCents: 100_000,
       withinDays: 90,
@@ -427,7 +676,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     pointValueCents: 1,
     // The Visa Signature rendition the page shows (8blm_trvsigcm_v_250x158.png).
     image: "/cards/bofa-travel-rewards-students.png",
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/student-rewards-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/student-rewards-credit-card/",
     verifiedAt: READ,
   },
   "bofa-bankamericard-students": {
@@ -436,7 +686,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     bonus: null,
     pointValueCents: null,
     image: "/cards/bofa-bankamericard-students.png",
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/low-interest-student-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/low-interest-student-credit-card/",
     verifiedAt: READ,
   },
 
@@ -445,11 +696,13 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
   // terms it links to, read in the rendered page.
   "capital-one-ventureone": {
     kind: "points",
+    pointName: "miles",
     rates: [
       {
         amount: 5,
         unit: "points_per_dollar",
-        category: "Hotels, vacation rentals and rental cars booked through Capital One Travel",
+        category:
+          "Hotels, vacation rentals and rental cars booked through Capital One Travel",
         condition: null,
         earnsOn: [], // Capital One Travel portal only
         pickOne: false,
@@ -458,7 +711,14 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         yearOneAmount: null,
         cap: null,
       },
-      { amount: 5, unit: "points_per_dollar", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
+      {
+        amount: 5,
+        unit: "points_per_dollar",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
       {
         amount: 1.25,
         unit: "points_per_dollar",
@@ -473,10 +733,12 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       },
     ],
     bonus: {
-      summary: "20,000 bonus miles once you spend $500 on purchases within the first 3 months from account opening.",
+      summary:
+        "20,000 bonus miles once you spend $500 on purchases within the first 3 months from account opening.",
       valueCents: null, // the page gives no dollar value for the miles
       spendCents: 50_000,
       withinDays: 90,
+      window: "3 months",
     },
     // Not stated as a cash or statement credit value. The Rewards terms price
     // miles only for travel booked through Capital One Travel (the cost times
@@ -484,7 +746,7 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     pointValueCents: null,
     image: "/cards/capital-one-ventureone.png",
     sourceUrl: "https://www.capitalone.com/credit-cards/ventureone/",
-    verifiedAt: READ,
+    verifiedAt: "2026-12-01",
   },
   "capital-one-quicksilver": {
     kind: "cash_back",
@@ -492,7 +754,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "percent",
-        category: "Hotels, vacation rentals and rental cars booked through Capital One Travel",
+        category:
+          "Hotels, vacation rentals and rental cars booked through Capital One Travel",
         condition: null,
         earnsOn: [], // Capital One Travel portal only
         pickOne: false,
@@ -505,7 +768,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 5,
         unit: "percent",
         category: "Capital One Entertainment purchases",
-        condition: "Tickets purchased on the Capital One Entertainment ticketing platform only.",
+        condition:
+          "Tickets purchased on the Capital One Entertainment ticketing platform only.",
         earnsOn: [],
         pickOne: false,
         rotating: false,
@@ -526,7 +790,14 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         cap: null,
       },
     ],
-    bonus: { summary: "$200 cash bonus once you spend $500 on purchases within 3 months from account opening.", valueCents: 20_000, spendCents: 50_000, withinDays: 90 },
+    bonus: {
+      summary:
+        "$200 cash bonus once you spend $500 on purchases within 3 months from account opening.",
+      valueCents: 20_000,
+      spendCents: 50_000,
+      withinDays: 90,
+      window: "3 months",
+    },
     pointValueCents: null,
     image: "/cards/capital-one-quicksilver.png",
     sourceUrl: "https://www.capitalone.com/credit-cards/quicksilver/",
@@ -539,7 +810,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 8,
         unit: "percent",
         category: "Capital One Entertainment purchases",
-        condition: "Tickets purchased on the Capital One Entertainment ticketing platform only.",
+        condition:
+          "Tickets purchased on the Capital One Entertainment ticketing platform only.",
         earnsOn: [],
         pickOne: false,
         rotating: false,
@@ -550,7 +822,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "percent",
-        category: "Hotels, vacation rentals and rental cars booked through Capital One Travel",
+        category:
+          "Hotels, vacation rentals and rental cars booked through Capital One Travel",
         condition: null,
         earnsOn: [], // Capital One Travel portal only
         pickOne: false,
@@ -562,8 +835,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 3,
         unit: "percent",
-        category: "Grocery stores, dining, entertainment and popular streaming services",
-        condition: "Grocery stores exclude superstores like Walmart and Target.",
+        category:
+          "Grocery stores, dining, entertainment and popular streaming services",
+        condition:
+          "Not at gas stations, convenience stores, warehouse clubs, discount stores or superstores like Walmart and Target, which earn 1%.",
         earnsOn: ["food-and-dining", "groceries", "shopping-and-subscriptions"],
         partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: false,
@@ -585,18 +860,39 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         cap: null,
       },
     ],
-    bonus: { summary: "$200 cash bonus once you spend $500 on purchases within the first 3 months from account opening.", valueCents: 20_000, spendCents: 50_000, withinDays: 90 },
+    bonus: {
+      summary:
+        "$200 cash bonus once you spend $500 on purchases within the first 3 months from account opening.",
+      valueCents: 20_000,
+      spendCents: 50_000,
+      withinDays: 90,
+      window: "3 months",
+    },
     pointValueCents: null,
     image: "/cards/capital-one-savor.png",
     sourceUrl: "https://www.capitalone.com/credit-cards/savor/",
-    verifiedAt: READ,
+    verifiedAt: "2026-12-01",
   },
   "capital-one-quicksilver-secured": {
     kind: "cash_back",
     // The two 5% rates are in the page's Rewards terms, not its body.
     rates: [
-      { amount: 5, unit: "percent", category: C1_TRAVEL_WITH_ACTIVITIES, condition: null, earnsOn: [], ...FIXED },
-      { amount: 5, unit: "percent", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_TRAVEL,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
       {
         amount: 1.5,
         unit: "percent",
@@ -614,14 +910,28 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     pointValueCents: null,
     image: "/cards/capital-one-quicksilver-secured.png",
     sourceUrl: "https://www.capitalone.com/credit-cards/quicksilver-secured/",
-    verifiedAt: READ,
+    verifiedAt: "2026-12-01",
   },
   "capital-one-quicksilver-good-credit": {
     kind: "cash_back",
     // The two 5% rates are in the page's Rewards terms, not its body.
     rates: [
-      { amount: 5, unit: "percent", category: C1_TRAVEL_WITH_ACTIVITIES, condition: null, earnsOn: [], ...FIXED },
-      { amount: 5, unit: "percent", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_TRAVEL,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
       {
         amount: 1.5,
         unit: "percent",
@@ -639,19 +949,36 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     bonus: null,
     pointValueCents: null,
     image: "/cards/capital-one-quicksilver-good-credit.png",
-    sourceUrl: "https://www.capitalone.com/credit-cards/quicksilver-good-credit/",
-    verifiedAt: READ,
+    sourceUrl:
+      "https://www.capitalone.com/credit-cards/quicksilver-good-credit/",
+    verifiedAt: "2026-12-01",
   },
   "capital-one-savor-good-credit": {
     kind: "cash_back",
     rates: [
-      { amount: 8, unit: "percent", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
-      { amount: 5, unit: "percent", category: C1_TRAVEL, condition: null, earnsOn: [], ...FIXED },
+      {
+        amount: 8,
+        unit: "percent",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_TRAVEL,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
       {
         amount: 3,
         unit: "percent",
-        category: "Grocery stores, dining, entertainment and popular streaming services",
-        condition: "Grocery stores exclude superstores like Walmart and Target.",
+        category:
+          "Grocery stores, dining, entertainment and popular streaming services",
+        condition:
+          "Not at gas stations, convenience stores, warehouse clubs, discount stores or superstores like Walmart and Target, which earn 1%.",
         earnsOn: ["food-and-dining", "groceries", "shopping-and-subscriptions"],
         partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: false,
@@ -678,15 +1005,17 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     pointValueCents: null,
     image: "/cards/capital-one-savor-good-credit.png",
     sourceUrl: "https://www.capitalone.com/credit-cards/savor-good-credit/",
-    verifiedAt: READ,
+    verifiedAt: "2026-12-01",
   },
   "capital-one-ventureone-good-credit": {
     kind: "points",
+    pointName: "miles",
     rates: [
       {
         amount: 5,
         unit: "points_per_dollar",
-        category: "Hotels, vacation rentals and rental cars booked through Capital One Travel",
+        category:
+          "Hotels, vacation rentals and rental cars booked through Capital One Travel",
         condition: null,
         earnsOn: [], // Capital One Travel portal only
         pickOne: false,
@@ -695,7 +1024,14 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         yearOneAmount: null,
         cap: null,
       },
-      { amount: 5, unit: "points_per_dollar", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
+      {
+        amount: 5,
+        unit: "points_per_dollar",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
       {
         amount: 1.25,
         unit: "points_per_dollar",
@@ -714,8 +1050,9 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // As VentureOne: no cash or statement credit value per mile is stated.
     pointValueCents: null,
     image: "/cards/capital-one-ventureone-good-credit.png",
-    sourceUrl: "https://www.capitalone.com/credit-cards/ventureone-good-credit/",
-    verifiedAt: READ,
+    sourceUrl:
+      "https://www.capitalone.com/credit-cards/ventureone-good-credit/",
+    verifiedAt: "2026-12-01",
   },
 
   "discover-it-cash-back": {
@@ -724,8 +1061,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "percent",
-        category: "Everyday purchases at different places you shop each quarter",
-        condition: "On up to $1,500 in purchases each quarter when you activate, then 1%.",
+        category:
+          "Everyday purchases at different places you shop each quarter",
+        condition:
+          "On up to $1,500 in purchases each quarter when you activate, then 1%.",
         earnsOn: [],
         pickOne: false,
         rotating: true,
@@ -735,17 +1074,44 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         // cashback calendar page states "up to $1,500 ... each quarter".
         cap: { cents: 150_000, per: "quarter", sharedWith: null },
       },
-      { amount: 5, unit: "percent", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
-      { amount: 5, unit: "percent", category: C1_TRAVEL_WITH_ACTIVITIES, condition: null, earnsOn: [], ...FIXED },
-      { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_TRAVEL_WITH_ACTIVITIES,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
     // The page shows BOTH a $200 bonus (footnote 9: "available by applying through this page") and the
     // unlimited Cashback Match for the first 365 days. The structured fields hold the $200 bonus; the match is in the summary.
     bonus: {
-      summary: "$200 bonus statement credit when you spend $500 in the first 3 months, plus Cashback Match: Discover matches all the cash back you earn in your first year, with no limit.",
+      summary:
+        "$200 bonus statement credit when you spend $500 in the first 3 months, plus Cashback Match: Discover matches all the cash back you earn in your first year, with no limit.",
       valueCents: 20_000,
       spendCents: 50_000,
       withinDays: 90,
+      window: "3 months",
     },
     pointValueCents: null,
     image: "/cards/discover-it-cash-back.png",
@@ -755,13 +1121,28 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
   "discover-it-chrome": {
     kind: "cash_back",
     rates: [
-      { amount: 5, unit: "percent", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
-      { amount: 5, unit: "percent", category: C1_TRAVEL_WITH_ACTIVITIES, condition: null, earnsOn: [], ...FIXED },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 5,
+        unit: "percent",
+        category: C1_TRAVEL_WITH_ACTIVITIES,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
       {
         amount: 2,
         unit: "percent",
         category: "Gas stations and restaurants",
-        condition: "On up to $1,000 in combined purchases each quarter, automatically.",
+        condition:
+          "On up to $1,000 in combined purchases each quarter, automatically.",
         earnsOn: ["gas-and-rides", "food-and-dining"],
         partOf: { "gas-and-rides": ["gas"] },
         pickOne: false,
@@ -770,9 +1151,26 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         yearOneAmount: null,
         cap: { cents: 100_000, per: "quarter", sharedWith: null },
       },
-      { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
-    bonus: { summary: "Cashback Match: Discover matches all the cash back you earn in your first year, dollar for dollar, with no limit.", valueCents: null, spendCents: null, withinDays: 365 },
+    bonus: {
+      summary:
+        "Cashback Match: Discover matches all the cash back you earn in your first year, dollar for dollar, with no limit.",
+      valueCents: null,
+      spendCents: null,
+      withinDays: 365,
+    },
     pointValueCents: null,
     image: "/cards/discover-it-chrome.png",
     sourceUrl: "https://www.discover.com/credit-cards/cash-back/chrome/",
@@ -780,26 +1178,70 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
   },
   "discover-it-miles": {
     kind: "points",
+    pointName: "miles",
     rates: [
-      { amount: 5, unit: "points_per_dollar", category: C1_TRAVEL, condition: null, earnsOn: [], ...FIXED },
-      { amount: 5, unit: "points_per_dollar", category: C1_ENTERTAINMENT, condition: C1_ENTERTAINMENT_CONDITION, earnsOn: [], ...FIXED },
-      { amount: 1.5, unit: "points_per_dollar", category: "Travel purchases and all your everyday purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 5,
+        unit: "points_per_dollar",
+        category: C1_TRAVEL_WITH_ACTIVITIES,
+        condition: null,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 5,
+        unit: "points_per_dollar",
+        category: C1_ENTERTAINMENT,
+        condition: C1_ENTERTAINMENT_CONDITION,
+        earnsOn: [],
+        ...FIXED,
+      },
+      {
+        amount: 1.5,
+        unit: "points_per_dollar",
+        category: "Travel purchases and all your everyday purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
-    bonus: { summary: "Discover matches all the miles you earn in your first year, mile for mile, with no limit.", valueCents: null, spendCents: null, withinDays: 365 },
+    bonus: {
+      summary:
+        "Discover matches all the miles you earn in your first year, mile for mile, with no limit.",
+      valueCents: null,
+      spendCents: null,
+      withinDays: 365,
+    },
     // "100 miles = $1 to redeem for cash or travel credit."
     pointValueCents: 1,
     image: "/cards/discover-it-miles.png",
     sourceUrl: "https://www.discover.com/credit-cards/travel/",
-    verifiedAt: READ,
+    verifiedAt: "2026-12-01",
   },
   "chase-freedom-unlimited": {
     kind: "cash_back",
     rates: [
-      { amount: 5, unit: "percent", category: "Travel purchased through Chase Travel", condition: null, earnsOn: [], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 5,
+        unit: "percent",
+        category: "Travel purchased through Chase Travel",
+        condition: null,
+        earnsOn: [],
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
       {
         amount: 3,
         unit: "percent",
-        category: "Dining at restaurants, including takeout and eligible delivery services, and drugstores",
+        category:
+          "Dining at restaurants, including takeout and eligible delivery services, and drugstores",
         condition: null,
         earnsOn: ["food-and-dining"],
         pickOne: false,
@@ -812,19 +1254,39 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 2,
         unit: "percent",
         category: "Lyft products and services bought in the Lyft app",
-        condition: "2% total through 09/30/2027 on rideshare, bike and scooter rides, and Lyft subscriptions and memberships.",
+        condition:
+          "2% total through 09/30/2027 on rideshare, bike and scooter rides, and Lyft subscriptions and memberships.",
         // A named merchant, so not mapped.
         earnsOn: [],
         ...FIXED,
         expiresOn: "2027-09-30",
       },
-      { amount: 1.5, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 1.5,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
-    bonus: { summary: "$200 bonus after you spend $500 on purchases in the first 3 months from account opening.", valueCents: 20_000, spendCents: 50_000, withinDays: 90 },
+    bonus: {
+      summary:
+        "$200 bonus after you spend $500 on purchases in the first 3 months from account opening.",
+      valueCents: 20_000,
+      spendCents: 50_000,
+      withinDays: 90,
+      window: "3 months",
+    },
     // Cash back card: the page says "each $1 in Cash Back rewards earned is equal to 100 points", but kind is cash_back so null.
     pointValueCents: null,
     image: "/cards/chase-freedom-unlimited.png",
-    sourceUrl: "https://creditcards.chase.com/cash-back-credit-cards/freedom/unlimited",
+    sourceUrl:
+      "https://creditcards.chase.com/cash-back-credit-cards/freedom/unlimited",
     verifiedAt: READ,
   },
   "chase-freedom-flex": {
@@ -834,7 +1296,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 5,
         unit: "percent",
         category: "Rotating categories each quarter you activate",
-        condition: "On up to $1,500 in combined purchases in the quarterly bonus categories each quarter you activate, then 1%.",
+        condition:
+          "On up to $1,500 in combined purchases in the quarterly bonus categories each quarter you activate, then 1%.",
         earnsOn: [],
         pickOne: false,
         rotating: true,
@@ -842,11 +1305,23 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         yearOneAmount: null,
         cap: { cents: 150_000, per: "quarter", sharedWith: null },
       },
-      { amount: 5, unit: "percent", category: "Travel purchased through Chase Travel", condition: null, earnsOn: [], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 5,
+        unit: "percent",
+        category: "Travel purchased through Chase Travel",
+        condition: null,
+        earnsOn: [],
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
       {
         amount: 3,
         unit: "percent",
-        category: "Dining at restaurants, including takeout and eligible delivery services, and drugstores",
+        category:
+          "Dining at restaurants, including takeout and eligible delivery services, and drugstores",
         condition: null,
         earnsOn: ["food-and-dining"],
         pickOne: false,
@@ -859,18 +1334,38 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 2,
         unit: "percent",
         category: "Lyft products and services bought in the Lyft app",
-        condition: "2% total through 09/30/2027 on rideshare, bike and scooter rides, and Lyft subscriptions and memberships.",
+        condition:
+          "2% total through 09/30/2027 on rideshare, bike and scooter rides, and Lyft subscriptions and memberships.",
         // A named merchant, so not mapped.
         earnsOn: [],
         ...FIXED,
         expiresOn: "2027-09-30",
       },
-      { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
-    bonus: { summary: "$200 bonus after you spend $500 on purchases in the first 3 months from account opening.", valueCents: 20_000, spendCents: 50_000, withinDays: 90 },
+    bonus: {
+      summary:
+        "$200 bonus after you spend $500 on purchases in the first 3 months from account opening.",
+      valueCents: 20_000,
+      spendCents: 50_000,
+      withinDays: 90,
+      window: "3 months",
+    },
     pointValueCents: null,
     image: "/cards/chase-freedom-flex.png",
-    sourceUrl: "https://creditcards.chase.com/cash-back-credit-cards/freedom/flex",
+    sourceUrl:
+      "https://creditcards.chase.com/cash-back-credit-cards/freedom/flex",
     verifiedAt: READ,
   },
   "chase-slate-edge": {
@@ -883,7 +1378,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // this is the same design without it, from chase.com's card-art folder
     // (unified-assets/card-art/chase-slate/slate-edge/card_slate_edge_V.png).
     image: "/cards/chase-slate-edge.png",
-    sourceUrl: "https://creditcards.chase.com/credit-building-credit-cards/slate/edge",
+    sourceUrl:
+      "https://creditcards.chase.com/credit-building-credit-cards/slate/edge",
     verifiedAt: READ,
   },
   "chase-slate": {
@@ -896,7 +1392,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // this is the same design without it, from chase.com's card-art folder
     // (unified-assets/card-art/chase-slate/slate/card_slate_V.png).
     image: "/cards/chase-slate.png",
-    sourceUrl: "https://creditcards.chase.com/balance-transfer-credit-cards/slate",
+    sourceUrl:
+      "https://creditcards.chase.com/balance-transfer-credit-cards/slate",
     verifiedAt: READ,
   },
 
@@ -906,7 +1403,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "points_per_dollar",
-        category: "Hotels, car rentals and attractions booked through Citi Travel via cititravel.com",
+        category:
+          "Hotels, car rentals and attractions booked through Citi Travel via cititravel.com",
         condition: null,
         // Citi Travel portal only.
         earnsOn: [],
@@ -920,7 +1418,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 3,
         unit: "points_per_dollar",
         category: "Supermarkets",
-        condition: "Excludes general merchandise and discount superstores, warehouse clubs and convenience stores. No spending cap stated.",
+        condition:
+          "Excludes general merchandise and discount superstores, warehouse clubs and convenience stores. No spending cap stated.",
         earnsOn: ["groceries"],
         pickOne: false,
         rotating: false,
@@ -932,7 +1431,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 3,
         unit: "points_per_dollar",
         category: "Gas & EV Charging Stations and Select Transit",
-        condition: "Select transit includes car rentals, ferries, commuter and passenger railways, subways, taxis, limousines and car services, bridge and road tolls, parking, bus lines and RV rentals. No spending cap stated.",
+        condition:
+          "Select transit includes car rentals, ferries, commuter and passenger railways, subways, taxis, limousines and car services, bridge and road tolls, parking, bus lines and RV rentals. No spending cap stated.",
         earnsOn: ["gas-and-rides"],
         pickOne: false,
         rotating: false,
@@ -943,8 +1443,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 3,
         unit: "points_per_dollar",
-        category: "An eligible Self-Select Category of your choice: Fitness Clubs, Select Streaming Services, Live Entertainment, Cosmetic Stores/Barber Shops/Hair Salons, or Pet Supply Stores",
-        condition: "The default is Select Streaming Services (Netflix, Spotify, Hulu and others). You may change your Self-Select Category once each calendar quarter.",
+        category:
+          "An eligible Self-Select Category of your choice: Fitness Clubs, Select Streaming Services, Live Entertainment, Cosmetic Stores/Barber Shops/Hair Salons, or Pet Supply Stores",
+        condition:
+          "The default is Select Streaming Services (Netflix, Spotify, Hulu and others). You may change your Self-Select Category once each calendar quarter.",
         // Only Select Streaming Services maps to a quiz category.
         earnsOn: ["shopping-and-subscriptions"],
         partOf: { "shopping-and-subscriptions": ["streaming"] },
@@ -958,7 +1460,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 2,
         unit: "points_per_dollar",
         category: "Restaurants",
-        condition: "Includes cafes, bars, fast-food restaurants, restaurant delivery services and take out restaurants.",
+        condition:
+          "Includes cafes, bars, fast-food restaurants, restaurant delivery services and take out restaurants.",
         earnsOn: ["food-and-dining"],
         pickOne: false,
         rotating: false,
@@ -980,11 +1483,13 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       },
     ],
     bonus: {
-      summary: "Earn 20,000 bonus points after spending $1,000 in the first 3 months.",
+      summary:
+        "Earn 20,000 bonus points after spending $1,000 in the first 3 months.",
       // Citi states no dollar value for the bonus points.
       valueCents: null,
       spendCents: 100_000,
       withinDays: 90,
+      window: "3 months",
     },
     // Citi's page and Additional Information state no cash or statement-credit
     // value per ThankYou Point for this card (redemption values vary).
@@ -999,8 +1504,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "percent",
-        category: "Hotels, car rentals and attractions booked through the Citi Travel portal",
-        condition: "An additional 3% cash back on top of the 1% when you buy and the 1% as you pay.",
+        category:
+          "Hotels, car rentals and attractions booked through the Citi Travel portal",
+        condition:
+          "An additional 3% cash back on top of the 1% when you buy and the 1% as you pay.",
         // Citi Travel portal only.
         earnsOn: [],
         pickOne: false,
@@ -1013,7 +1520,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 2,
         unit: "percent",
         category: "Every purchase",
-        condition: "1% cash back when you buy, plus an additional 1% as you pay for those purchases. No caps on the cash back you earn.",
+        condition:
+          "1% cash back when you buy, plus an additional 1% as you pay for those purchases. No caps on the cash back you earn.",
         earnsOn: "all",
         pickOne: false,
         rotating: false,
@@ -1028,10 +1536,12 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // Points). The rendered hero template is "Earn $_ cash back bonus after
     // spending $_ on purchases in the first _ months of account opening".
     bonus: {
-      summary: "$200 cash back bonus after spending $1,500 on purchases in the first 6 months of account opening.",
+      summary:
+        "$200 cash back bonus after spending $1,500 on purchases in the first 6 months of account opening.",
       valueCents: 20_000,
       spendCents: 150_000,
       withinDays: 180,
+      window: "6 months",
     },
     // Cash back card. Citi earns it as ThankYou Points and states "redeem
     // 10,000 ThankYou Points for a $100 direct deposit, statement credit, or
@@ -1058,7 +1568,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     bonus: null,
     pointValueCents: null,
     image: "/cards/citi-diamond-preferred.png",
-    sourceUrl: "https://www.citi.com/credit-cards/citi-diamond-preferred-credit-card",
+    sourceUrl:
+      "https://www.citi.com/credit-cards/citi-diamond-preferred-credit-card",
     verifiedAt: READ,
   },
   "citi-secured": {
@@ -1091,7 +1602,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 3,
         unit: "percent",
         category: "U.S. online retail purchases",
-        condition: "On up to $6,000 per year in purchases (then 1%). Physical goods bought online from U.S. retailers; services such as streaming do not count.",
+        condition:
+          "On up to $6,000 per year in purchases (then 1%). Physical goods bought online from U.S. retailers; services such as streaming do not count.",
         earnsOn: ["shopping-and-subscriptions"],
         partOf: { "shopping-and-subscriptions": ["online-shopping"] },
         pickOne: false,
@@ -1130,15 +1642,18 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // credit are statement credits, not rates or a sign-up bonus, so they are
     // not modelled.
     bonus: {
-      summary: "Earn $200 cash back after you spend $2,000 in purchases on your new Card in the first 6 months of Card Membership.",
+      summary:
+        "Earn $200 cash back after you spend $2,000 in purchases on your new Card in the first 6 months of Card Membership.",
       valueCents: 20_000,
       spendCents: 200_000,
       withinDays: 180,
+      window: "6 months",
     },
     // Cash back card (received as Reward Dollars redeemable for a statement credit).
     pointValueCents: null,
     image: "/cards/amex-blue-cash-everyday.png",
-    sourceUrl: "https://www.americanexpress.com/us/credit-cards/card/blue-cash-everyday/",
+    sourceUrl:
+      "https://www.americanexpress.com/us/credit-cards/card/blue-cash-everyday/",
     verifiedAt: READ,
   },
   "apple-card": {
@@ -1148,7 +1663,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 3,
         unit: "percent",
         category: "Everything you buy at Apple",
-        condition: "Includes Apple products, App Store purchases and services like Apple Music and Apple TV.",
+        condition:
+          "Includes Apple products, App Store purchases and services like Apple Music and Apple TV.",
         // Named-merchant rate, not a quiz category.
         earnsOn: [],
         pickOne: false,
@@ -1160,7 +1676,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 3,
         unit: "percent",
-        category: "Select merchants with Apple Pay: Ace Hardware, Booking.com, ChargePoint, Duane Reade, Exxon Mobil, Hertz, Nike, Uber, Uber Eats and Walgreens",
+        category:
+          "Select merchants with Apple Pay: Ace Hardware, Booking.com, ChargePoint, Duane Reade, Exxon Mobil, Hertz, Nike, Uber, Uber Eats and Walgreens",
         condition: "Limitations apply; each merchant has its own terms.",
         // Named-merchant rates (Uber, Uber Eats, Exxon Mobil and so on) are left
         // out of the quiz categories so the 2% Apple Pay rate applies there.
@@ -1175,12 +1692,19 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 2,
         unit: "percent",
         category: "Every purchase using Apple Card with Apple Pay",
-        condition: "No limits or deadlines. Apple says Apple Pay is accepted at 85 percent of merchants in the United States.",
+        condition:
+          "No limits or deadlines. Apple says Apple Pay is accepted at 85 percent of merchants in the United States.",
         // Judged broadly usable: Apple Card needs an iPhone to apply, so every
         // holder has Apple Pay, and Apple states 85% U.S. merchant acceptance
         // with no category limit. Mapped to every quiz category but kept off
         // "all" (the base rate) and flagged through `requires`.
-        earnsOn: ["food-and-dining", "groceries", "gas-and-rides", "travel-home", "shopping-and-subscriptions"],
+        earnsOn: [
+          "food-and-dining",
+          "groceries",
+          "gas-and-rides",
+          "travel-home",
+          "shopping-and-subscriptions",
+        ],
         pickOne: false,
         rotating: false,
         requires: "Paying with Apple Card through Apple Pay",
@@ -1223,21 +1747,36 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 3,
         unit: "percent",
-        category: "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
-        condition: "6% in the first year from account opening (3% plus a 3% first-year bonus). 3% and 2% apply to the first $2,500 in combined choice category and grocery store and wholesale club purchases each quarter, then 1%. You can change the category once each calendar month.",
-        earnsOn: ["gas-and-rides", "shopping-and-subscriptions", "food-and-dining", "travel-home"],
-        partOf: { "gas-and-rides": ["gas"], "shopping-and-subscriptions": ["online-shopping", "streaming"] },
+        category:
+          "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
+        condition:
+          "6% in the first year from account opening (3% plus a 3% first-year bonus). 3% and 2% apply to the first $2,500 in combined choice category and grocery store and wholesale club purchases each quarter, then 1%. You can change the category once each calendar month.",
+        earnsOn: [
+          "gas-and-rides",
+          "shopping-and-subscriptions",
+          "food-and-dining",
+          "travel-home",
+        ],
+        partOf: {
+          "gas-and-rides": ["gas"],
+          "shopping-and-subscriptions": ["online-shopping", "streaming"],
+        },
         pickOne: true,
         rotating: false,
         requires: null,
         yearOneAmount: 6,
-        cap: { cents: 250_000, per: "quarter", sharedWith: "Grocery stores and wholesale clubs" },
+        cap: {
+          cents: 250_000,
+          per: "quarter",
+          sharedWith: "Grocery stores and wholesale clubs",
+        },
       },
       {
         amount: 2,
         unit: "percent",
         category: "Grocery stores and wholesale clubs",
-        condition: "Within the same $2,500 quarterly maximum as the choice category, then 1%. Excludes superstores.",
+        condition:
+          "Within the same $2,500 quarterly maximum as the choice category, then 1%. Excludes superstores.",
         earnsOn: ["groceries"],
         pickOne: false,
         rotating: false,
@@ -1246,28 +1785,67 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         cap: {
           cents: 250_000,
           per: "quarter",
-          sharedWith: "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
+          sharedWith:
+            "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
         },
       },
-      { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
-    bonus: { summary: "$200 online cash rewards bonus after making at least $1,000 in purchases in the first 90 days of account opening.", valueCents: 20_000, spendCents: 100_000, withinDays: 90 },
+    bonus: {
+      summary:
+        "$200 online cash rewards bonus after making at least $1,000 in purchases in the first 90 days of account opening.",
+      valueCents: 20_000,
+      spendCents: 100_000,
+      withinDays: 90,
+    },
     pointValueCents: null,
     // Card art the page shows today (8ckn_cshsigcm_v_300x188_promo02.png), no banner on it.
     image: "/cards/bofa-customized-cash.png",
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/cash-back-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/cash-back-credit-card/",
     verifiedAt: READ,
   },
   "bofa-unlimited-cash": {
     kind: "cash_back",
-    rates: [{ amount: 1.5, unit: "percent", category: "All purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null }],
-    bonus: { summary: "$250 online cash rewards bonus after making at least $1,000 in purchases in the first 90 days of account opening (limited time).", valueCents: 25_000, spendCents: 100_000, withinDays: 90 },
+    rates: [
+      {
+        amount: 1.5,
+        unit: "percent",
+        category: "All purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
+    ],
+    bonus: {
+      summary:
+        "$250 online cash rewards bonus after making at least $1,000 in purchases in the first 90 days of account opening (limited time).",
+      valueCents: 25_000,
+      spendCents: 100_000,
+      withinDays: 90,
+    },
     pointValueCents: null,
     // The art on this card's page has a "LIMITED-TIME OFFER" banner printed on
     // it, which would outlive the offer. The only clean rendition of the design
     // on bankofamerica.com is the Secured card's (bofa_cshcm_v_sky_250.png).
     image: null,
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/unlimited-cash-back-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/unlimited-cash-back-credit-card/",
     verifiedAt: READ,
   },
   "bofa-travel-rewards": {
@@ -1277,14 +1855,27 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 3,
         unit: "points_per_dollar",
         category: "Purchases made through the Travel Center",
-        condition: "Bank of America's Travel Center only (1.5 bonus points plus the 1.5 base points). Stated in the card's Terms and Conditions.",
+        condition:
+          "Bank of America's Travel Center only (1.5 bonus points plus the 1.5 base points). Stated in the card's Terms and Conditions.",
         earnsOn: [], // issuer portal only
         ...FIXED,
       },
-      { amount: 1.5, unit: "points_per_dollar", category: "Everyday purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 1.5,
+        unit: "points_per_dollar",
+        category: "Everyday purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
     bonus: {
-      summary: "25,000 online bonus points after making at least $1,000 in purchases in the first 90 days of account opening, redeemable for a $250 statement credit toward travel and dining purchases.",
+      summary:
+        "25,000 online bonus points after making at least $1,000 in purchases in the first 90 days of account opening, redeemable for a $250 statement credit toward travel and dining purchases.",
       valueCents: 25_000,
       spendCents: 100_000,
       withinDays: 90,
@@ -1293,7 +1884,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // The Terms and Conditions: "Each point redeemed for a travel credit is worth $0.01"; for cash, $0.006.
     pointValueCents: 1,
     image: "/cards/bofa-travel-rewards.png",
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/travel-rewards-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/travel-rewards-credit-card/",
     verifiedAt: READ,
   },
   "bofa-bankamericard": {
@@ -1303,7 +1895,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     bonus: null,
     pointValueCents: null,
     image: "/cards/bofa-bankamericard.png",
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/bankamericard-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/bankamericard-credit-card/",
     verifiedAt: READ,
   },
   "bofa-bankamericard-secured": {
@@ -1314,7 +1907,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     pointValueCents: null,
     // The page shows the same art file as the BankAmericard (8cae_nrwcm_mc_250x158.png).
     image: "/cards/bofa-bankamericard-secured.png",
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/secured-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/secured-credit-card/",
     verifiedAt: READ,
   },
   "bofa-customized-cash-secured": {
@@ -1323,21 +1917,36 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 3,
         unit: "percent",
-        category: "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
-        condition: "6% in the first year from account opening (3% plus a 3% first-year bonus). 3% and 2% apply to the first $2,500 in combined choice category and grocery store and wholesale club purchases each quarter, then 1%. You can change the category once each calendar month.",
-        earnsOn: ["gas-and-rides", "shopping-and-subscriptions", "food-and-dining", "travel-home"],
-        partOf: { "gas-and-rides": ["gas"], "shopping-and-subscriptions": ["online-shopping", "streaming"] },
+        category:
+          "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
+        condition:
+          "6% in the first year from account opening (3% plus a 3% first-year bonus). 3% and 2% apply to the first $2,500 in combined choice category and grocery store and wholesale club purchases each quarter, then 1%. You can change the category once each calendar month.",
+        earnsOn: [
+          "gas-and-rides",
+          "shopping-and-subscriptions",
+          "food-and-dining",
+          "travel-home",
+        ],
+        partOf: {
+          "gas-and-rides": ["gas"],
+          "shopping-and-subscriptions": ["online-shopping", "streaming"],
+        },
         pickOne: true,
         rotating: false,
         requires: null,
         yearOneAmount: 6,
-        cap: { cents: 250_000, per: "quarter", sharedWith: "Grocery stores and wholesale clubs" },
+        cap: {
+          cents: 250_000,
+          per: "quarter",
+          sharedWith: "Grocery stores and wholesale clubs",
+        },
       },
       {
         amount: 2,
         unit: "percent",
         category: "Grocery stores and wholesale clubs",
-        condition: "Within the same $2,500 quarterly maximum as the choice category, then 1%. Excludes superstores.",
+        condition:
+          "Within the same $2,500 quarterly maximum as the choice category, then 1%. Excludes superstores.",
         earnsOn: ["groceries"],
         pickOne: false,
         rotating: false,
@@ -1346,26 +1955,53 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         cap: {
           cents: 250_000,
           per: "quarter",
-          sharedWith: "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
+          sharedWith:
+            "A category you choose: gas and EV charging stations; online shopping, including cable, internet, phone plans and streaming; dining; travel; drug stores and pharmacies; or home improvement and furnishings",
         },
       },
-      { amount: 1, unit: "percent", category: "All other purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
     // "Secured cards are not eligible for a new account bonus ... However, this offer is eligible for the first-year 3% bonus."
     bonus: null,
     pointValueCents: null,
     image: "/cards/bofa-customized-cash-secured.png",
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/cash-back-secured-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/cash-back-secured-credit-card/",
     verifiedAt: READ,
   },
   "bofa-unlimited-cash-secured": {
     kind: "cash_back",
-    rates: [{ amount: 1.5, unit: "percent", category: "All purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null }],
+    rates: [
+      {
+        amount: 1.5,
+        unit: "percent",
+        category: "All purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
+    ],
     // "Secured cards are not eligible for a new account bonus, like a cash rewards bonus offer"
     bonus: null,
     pointValueCents: null,
     image: "/cards/bofa-unlimited-cash-secured.png",
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/unlimited-cash-back-secured-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/unlimited-cash-back-secured-credit-card/",
     verifiedAt: READ,
   },
   "bofa-travel-rewards-secured": {
@@ -1375,11 +2011,23 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 3,
         unit: "points_per_dollar",
         category: "Purchases made through the Travel Center",
-        condition: "Bank of America's Travel Center only (1.5 bonus points plus the 1.5 base points). Stated in the card's Terms and Conditions.",
+        condition:
+          "Bank of America's Travel Center only (1.5 bonus points plus the 1.5 base points). Stated in the card's Terms and Conditions.",
         earnsOn: [], // issuer portal only
         ...FIXED,
       },
-      { amount: 1.5, unit: "points_per_dollar", category: "Everyday purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 1.5,
+        unit: "points_per_dollar",
+        category: "Everyday purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
     // "Secured card products are not eligible for a new account bonus offer, like a bonus points offer"
     bonus: null,
@@ -1388,16 +2036,35 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // dining purchases, as on the other Travel Rewards cards. Cash is $0.006.
     pointValueCents: 1,
     image: "/cards/bofa-travel-rewards-secured.png",
-    sourceUrl: "https://www.bankofamerica.com/credit-cards/products/travel-rewards-secured-credit-card/",
+    sourceUrl:
+      "https://www.bankofamerica.com/credit-cards/products/travel-rewards-secured-credit-card/",
     verifiedAt: READ,
   },
 
   "wells-fargo-active-cash": {
     kind: "cash_back",
     rates: [
-      { amount: 2, unit: "percent", category: "Purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 2,
+        unit: "percent",
+        category: "Purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
-    bonus: { summary: "$100 cash rewards bonus when you spend $500 in purchases in the first 3 months.", valueCents: 10_000, spendCents: 50_000, withinDays: 90 },
+    bonus: {
+      summary:
+        "$100 cash rewards bonus when you spend $500 in purchases in the first 3 months.",
+      valueCents: 10_000,
+      spendCents: 50_000,
+      withinDays: 90,
+      window: "3 months",
+    },
     pointValueCents: null,
     image: "/cards/wells-fargo-active-cash.png",
     sourceUrl: "https://creditcards.wellsfargo.com/active-cash-credit-card/",
@@ -1406,18 +2073,89 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
   "wells-fargo-autograph": {
     kind: "points",
     rates: [
-      { amount: 3, unit: "points_per_dollar", category: "Restaurants", condition: null, earnsOn: ["food-and-dining"], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
-      { amount: 3, unit: "points_per_dollar", category: "Travel", condition: "Airlines, hotels, timeshares, car rentals, cruise lines, travel agencies, discount travel sites and campgrounds.", earnsOn: ["travel-home"], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
-      { amount: 3, unit: "points_per_dollar", category: "Gas and transit", condition: "Gas stations, EV charging stations, passenger railways, taxis, limousines, ferries, tolls and parking.", earnsOn: ["gas-and-rides"], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
-      { amount: 3, unit: "points_per_dollar", category: "Popular streaming services", condition: null, earnsOn: ["shopping-and-subscriptions"], partOf: { "shopping-and-subscriptions": ["streaming"] }, pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
-      { amount: 3, unit: "points_per_dollar", category: "Phone plans", condition: null, earnsOn: [], pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
-      { amount: 1, unit: "points_per_dollar", category: "Other purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 3,
+        unit: "points_per_dollar",
+        category: "Restaurants",
+        condition: null,
+        earnsOn: ["food-and-dining"],
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
+      {
+        amount: 3,
+        unit: "points_per_dollar",
+        category: "Travel",
+        condition:
+          "Airlines, hotels, timeshares, car rentals, cruise lines, travel agencies, discount travel sites and campgrounds.",
+        earnsOn: ["travel-home"],
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
+      {
+        amount: 3,
+        unit: "points_per_dollar",
+        category: "Gas and transit",
+        condition:
+          "Gas stations, EV charging stations, passenger railways, taxis, limousines, ferries, tolls and parking.",
+        earnsOn: ["gas-and-rides"],
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
+      {
+        amount: 3,
+        unit: "points_per_dollar",
+        category: "Popular streaming services",
+        condition: null,
+        earnsOn: ["shopping-and-subscriptions"],
+        partOf: { "shopping-and-subscriptions": ["streaming"] },
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
+      {
+        amount: 3,
+        unit: "points_per_dollar",
+        category: "Phone plans",
+        condition: null,
+        earnsOn: [],
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
+      {
+        amount: 1,
+        unit: "points_per_dollar",
+        category: "Other purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
     bonus: {
-      summary: "20,000 bonus points when you spend $1,000 in purchases in the first 3 months, a $200 cash redemption value.",
+      summary:
+        "20,000 bonus points when you spend $1,000 in purchases in the first 3 months, a $200 cash redemption value.",
       valueCents: 20_000,
       spendCents: 100_000,
       withinDays: 90,
+      window: "3 months",
     },
     // "Earn 20,000 bonus points when you spend $1,000 in purchases in the first
     // 3 months – that's a $200 cash redemption value" and "51,960 points x $0.01
@@ -1444,7 +2182,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     bonus: null,
     pointValueCents: null,
     image: "/cards/us-bank-secured-visa.png",
-    sourceUrl: "https://www.usbank.com/credit-cards/secured-visa-credit-card.html",
+    sourceUrl:
+      "https://www.usbank.com/credit-cards/secured-visa-credit-card.html",
     verifiedAt: READ,
   },
   "us-bank-altitude-go-secured": {
@@ -1454,7 +2193,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 4,
         unit: "points_per_dollar",
         category: "Dining, takeout and restaurant delivery",
-        condition: "On your first $2,000 each quarter, then 1X. Includes restaurant, fast-food restaurant and bar purchases.",
+        condition:
+          "On your first $2,000 each quarter, then 1X. Includes restaurant, fast-food restaurant and bar purchases.",
         earnsOn: ["food-and-dining"],
         pickOne: false,
         rotating: false,
@@ -1479,7 +2219,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 2,
         unit: "points_per_dollar",
         category: "Streaming services",
-        condition: "Plus a $15 statement credit after 11 consecutive months of eligible streaming purchases.",
+        condition:
+          "Plus a $15 statement credit after 11 consecutive months of eligible streaming purchases.",
         earnsOn: ["shopping-and-subscriptions"],
         partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: false,
@@ -1488,14 +2229,26 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         yearOneAmount: null,
         cap: null,
       },
-      { amount: 1, unit: "points_per_dollar", category: "All other eligible purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 1,
+        unit: "points_per_dollar",
+        category: "All other eligible purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
     bonus: null,
     // The page says "Maximum Point value applies to Points redeemed for a deposit
     // into an eligible U.S. Bank Account" but never states that value.
     pointValueCents: null,
     image: "/cards/us-bank-altitude-go-secured.png",
-    sourceUrl: "https://www.usbank.com/credit-cards/altitude-go-secured-visa-credit-card.html",
+    sourceUrl:
+      "https://www.usbank.com/credit-cards/altitude-go-secured-visa-credit-card.html",
     verifiedAt: READ,
   },
   "us-bank-cash-plus-secured": {
@@ -1507,10 +2260,20 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         // Of these, fast food, TV, internet and streaming, and ground
         // transportation map to parts of quiz categories, as on Cash+ (see
         // that entry).
-        category: "Two categories you choose each quarter: fast food, home utilities, TV, internet and streaming, department stores, cell phone, electronics stores, sporting goods, furniture stores, movie theaters, ground transportation, gyms/fitness centers, or select clothing stores",
-        condition: "Choose two and activate them each quarter. On your first $2,000 in combined eligible purchases each quarter in the two categories, then 1%.",
-        earnsOn: ["food-and-dining", "shopping-and-subscriptions", "gas-and-rides"],
-        partOf: { "food-and-dining": ["fast-food"], "shopping-and-subscriptions": ["streaming"], "gas-and-rides": ["rides"] },
+        category:
+          "Two categories you choose each quarter: fast food, home utilities, TV, internet and streaming, department stores, cell phone, electronics stores, sporting goods, furniture stores, movie theaters, ground transportation, gyms/fitness centers, or select clothing stores",
+        condition:
+          "Choose two and activate them each quarter. On your first $2,000 in combined eligible purchases each quarter in the two categories, then 1%.",
+        earnsOn: [
+          "food-and-dining",
+          "shopping-and-subscriptions",
+          "gas-and-rides",
+        ],
+        partOf: {
+          "food-and-dining": ["fast-food"],
+          "shopping-and-subscriptions": ["streaming"],
+          "gas-and-rides": ["rides"],
+        },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -1520,7 +2283,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "percent",
-        category: "Prepaid air, hotel and car reservations booked directly in the Travel Center",
+        category:
+          "Prepaid air, hotel and car reservations booked directly in the Travel Center",
         condition: null,
         earnsOn: [],
         pickOne: false,
@@ -1532,25 +2296,42 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 2,
         unit: "percent",
-        category: "One everyday category you choose each quarter: grocery stores and grocery delivery, restaurants, or gas stations and EV charging stations",
-        condition: "Choose and activate it each quarter. Grocery excludes discount stores/supercenters and wholesale clubs; gas also excludes grocery stores/supermarkets. No limit on 2% earnings.",
+        category:
+          "One everyday category you choose each quarter: grocery stores and grocery delivery, restaurants, or gas stations and EV charging stations",
+        condition:
+          "Choose and activate it each quarter. Grocery excludes discount stores/supercenters and wholesale clubs; gas also excludes grocery stores/supermarkets. No limit on 2% earnings.",
         earnsOn: ["groceries", "food-and-dining", "gas-and-rides"],
         // Restaurants here "Excludes most fast food restaurants like
         // McDonald's, Subway or Domino's" (cashplus.usbank.com/cash-plus/
         // samplemerchants, read Dec 1), so they earn on full-service dining only.
-        partOf: { "gas-and-rides": ["gas"], "food-and-dining": ["full-service"] },
+        partOf: {
+          "gas-and-rides": ["gas"],
+          "food-and-dining": ["full-service"],
+        },
         pickOne: true,
         rotating: false,
         requires: null,
         yearOneAmount: null,
         cap: null,
       },
-      { amount: 1, unit: "percent", category: "All other eligible purchases", condition: null, earnsOn: "all", pickOne: false, rotating: false, requires: null, yearOneAmount: null, cap: null },
+      {
+        amount: 1,
+        unit: "percent",
+        category: "All other eligible purchases",
+        condition: null,
+        earnsOn: "all",
+        pickOne: false,
+        rotating: false,
+        requires: null,
+        yearOneAmount: null,
+        cap: null,
+      },
     ],
     bonus: null,
     pointValueCents: null,
     image: "/cards/us-bank-cash-plus-secured.png",
-    sourceUrl: "https://www.usbank.com/credit-cards/cash-plus-secured-visa-credit-card.html",
+    sourceUrl:
+      "https://www.usbank.com/credit-cards/cash-plus-secured-visa-credit-card.html",
     verifiedAt: READ,
   },
 
@@ -1563,8 +2344,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "percent",
-        category: "Two categories you choose each quarter: fast food, home utilities, TV, internet and streaming, department stores, cell phone, electronics stores, sporting goods, furniture stores, movie theaters, ground transportation, gyms/fitness centers or select clothing stores",
-        condition: "Choose two and enroll each quarter, or everything earns 1%. On your first $2,000 in combined eligible purchases each quarter, then 1%. Category options may change each quarter.",
+        category:
+          "Two categories you choose each quarter: fast food, home utilities, TV, internet and streaming, department stores, cell phone, electronics stores, sporting goods, furniture stores, movie theaters, ground transportation, gyms/fitness centers or select clothing stores",
+        condition:
+          "Choose two and enroll each quarter, or everything earns 1%. On your first $2,000 in combined eligible purchases each quarter, then 1%. Category options may change each quarter.",
         // Fast food, TV, internet and streaming, and ground transportation
         // each cover part of a quiz category (partOf). Ground transportation is
         // defined on U.S. Bank's Cash+ rewards site
@@ -1573,8 +2356,16 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         // excluding parking and tolls. Gas stations are a separate 2% option.
         // Before Dec 1 it was left unmapped, since counting it on all of
         // gas-and-rides would pay 5% on gas; it now earns on the rides share only.
-        earnsOn: ["food-and-dining", "shopping-and-subscriptions", "gas-and-rides"],
-        partOf: { "food-and-dining": ["fast-food"], "shopping-and-subscriptions": ["streaming"], "gas-and-rides": ["rides"] },
+        earnsOn: [
+          "food-and-dining",
+          "shopping-and-subscriptions",
+          "gas-and-rides",
+        ],
+        partOf: {
+          "food-and-dining": ["fast-food"],
+          "shopping-and-subscriptions": ["streaming"],
+          "gas-and-rides": ["rides"],
+        },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -1584,7 +2375,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "percent",
-        category: "Prepaid air, hotel and car reservations booked directly in the Travel Center",
+        category:
+          "Prepaid air, hotel and car reservations booked directly in the Travel Center",
         condition: null,
         earnsOn: [],
         pickOne: false,
@@ -1596,13 +2388,18 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 2,
         unit: "percent",
-        category: "One everyday category you choose each quarter: grocery stores and grocery delivery, restaurants, or gas stations and EV charging stations",
-        condition: "Choose and enroll in it each quarter. Grocery excludes discount stores/supercenters and wholesale clubs; gas also excludes grocery stores/supermarkets. No limit on 2% earnings.",
+        category:
+          "One everyday category you choose each quarter: grocery stores and grocery delivery, restaurants, or gas stations and EV charging stations",
+        condition:
+          "Choose and enroll in it each quarter. Grocery excludes discount stores/supercenters and wholesale clubs; gas also excludes grocery stores/supermarkets. No limit on 2% earnings.",
         earnsOn: ["groceries", "food-and-dining", "gas-and-rides"],
         // Restaurants here "Excludes most fast food restaurants like
         // McDonald's, Subway or Domino's" (cashplus.usbank.com/cash-plus/
         // samplemerchants, read Dec 1), so they earn on full-service dining only.
-        partOf: { "gas-and-rides": ["gas"], "food-and-dining": ["full-service"] },
+        partOf: {
+          "gas-and-rides": ["gas"],
+          "food-and-dining": ["full-service"],
+        },
         pickOne: true,
         rotating: false,
         requires: null,
@@ -1623,14 +2420,16 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       },
     ],
     bonus: {
-      summary: "$200 rewards bonus after you spend $1,000 in eligible purchases within the first 90 days of account opening (limited time).",
+      summary:
+        "$200 rewards bonus after you spend $1,000 in eligible purchases within the first 90 days of account opening (limited time).",
       valueCents: 20_000,
       spendCents: 100_000,
       withinDays: 90,
     },
     pointValueCents: null,
     image: "/cards/us-bank-cash-plus.png",
-    sourceUrl: "https://www.usbank.com/credit-cards/cash-plus-visa-signature-credit-card.html",
+    sourceUrl:
+      "https://www.usbank.com/credit-cards/cash-plus-visa-signature-credit-card.html",
     verifiedAt: READ,
   },
   "us-bank-altitude-go": {
@@ -1640,7 +2439,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 4,
         unit: "points_per_dollar",
         category: "Dining, takeout and restaurant delivery",
-        condition: "On your first $2,000 each quarter, then 1X. Includes restaurant, fast-food restaurant and bar purchases.",
+        condition:
+          "On your first $2,000 each quarter, then 1X. Includes restaurant, fast-food restaurant and bar purchases.",
         earnsOn: ["food-and-dining"],
         pickOne: false,
         rotating: false,
@@ -1668,7 +2468,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 2,
         unit: "points_per_dollar",
         category: "Streaming services",
-        condition: "Qualifying streaming subscription services on U.S. Bank's list.",
+        condition:
+          "Qualifying streaming subscription services on U.S. Bank's list.",
         earnsOn: ["shopping-and-subscriptions"],
         partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: false,
@@ -1692,7 +2493,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     ],
     bonus: {
       // The page states no dollar value for the bonus in text; see pointValueCents.
-      summary: "20,000 bonus points after $1,000 in Net Purchases in the first 90 days.",
+      summary:
+        "20,000 bonus points after $1,000 in Net Purchases in the first 90 days.",
       valueCents: null,
       spendCents: 100_000,
       withinDays: 90,
@@ -1707,7 +2509,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // may not have. The card shows points, not dollars.
     pointValueCents: null,
     image: "/cards/us-bank-altitude-go.png",
-    sourceUrl: "https://www.usbank.com/credit-cards/altitude-go-visa-signature-credit-card.html",
+    sourceUrl:
+      "https://www.usbank.com/credit-cards/altitude-go-visa-signature-credit-card.html",
     verifiedAt: READ,
   },
   "us-bank-altitude-connect": {
@@ -1716,7 +2519,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 5,
         unit: "points_per_dollar",
-        category: "Prepaid hotels and car rentals booked directly in the Travel Center",
+        category:
+          "Prepaid hotels and car rentals booked directly in the Travel Center",
         condition: null,
         earnsOn: [],
         pickOne: false,
@@ -1734,7 +2538,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 4,
         unit: "points_per_dollar",
         category: "Travel",
-        condition: "Purchases made directly with airlines, hotels, car rentals, taxicabs, limousines, passenger trains and cruise lines.",
+        condition:
+          "Purchases made directly with airlines, hotels, car rentals, taxicabs, limousines, passenger trains and cruise lines.",
         earnsOn: ["travel-home"],
         pickOne: false,
         rotating: false,
@@ -1746,7 +2551,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 4,
         unit: "points_per_dollar",
         category: "Gas stations/EV charging stations",
-        condition: "On your first $1,000 each quarter, then 1X. Excludes discount stores/supercenters, wholesale clubs and grocery stores.",
+        condition:
+          "On your first $1,000 each quarter, then 1X. Excludes discount stores/supercenters, wholesale clubs and grocery stores.",
         earnsOn: ["gas-and-rides"],
         partOf: { "gas-and-rides": ["gas"] },
         pickOne: false,
@@ -1759,7 +2565,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 2,
         unit: "points_per_dollar",
         category: "Dining, streaming services and grocery stores",
-        condition: "Grocery excludes discount stores/supercenters and wholesale clubs.",
+        condition:
+          "Grocery excludes discount stores/supercenters and wholesale clubs.",
         earnsOn: ["food-and-dining", "shopping-and-subscriptions", "groceries"],
         partOf: { "shopping-and-subscriptions": ["streaming"] },
         pickOne: false,
@@ -1783,7 +2590,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     ],
     bonus: {
       // The page states no dollar value for the bonus in text; see pointValueCents.
-      summary: "20,000 bonus points after $1,000 in Net Purchases in the first 90 days.",
+      summary:
+        "20,000 bonus points after $1,000 in Net Purchases in the first 90 days.",
       valueCents: null,
       spendCents: 100_000,
       withinDays: 90,
@@ -1795,7 +2603,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     // travel." Null since Dec 1, as Altitude Go.
     pointValueCents: null,
     image: "/cards/us-bank-altitude-connect.png",
-    sourceUrl: "https://www.usbank.com/credit-cards/altitude-connect-visa-signature-credit-card.html",
+    sourceUrl:
+      "https://www.usbank.com/credit-cards/altitude-connect-visa-signature-credit-card.html",
     verifiedAt: READ,
   },
   "us-bank-smartly": {
@@ -1810,11 +2619,19 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
         amount: 4,
         unit: "percent",
         category: "Every purchase, with a $100,000+ qualifying balance",
-        condition: "On your first $10,000 in eligible Net Purchases each billing cycle, then 2%. Education, gift cards, insurance, tax, business-to-business and bill-pay purchases earn 2%.",
-        earnsOn: ["food-and-dining", "groceries", "gas-and-rides", "travel-home", "shopping-and-subscriptions"],
+        condition:
+          "On your first $10,000 in eligible Net Purchases each billing cycle, then 2%. Education, gift cards, insurance, tax, business-to-business and bill-pay purchases earn 2%.",
+        earnsOn: [
+          "food-and-dining",
+          "groceries",
+          "gas-and-rides",
+          "travel-home",
+          "shopping-and-subscriptions",
+        ],
         pickOne: false,
         rotating: false,
-        requires: "A U.S. Bank Smartly Savings account plus a qualifying balance of $100,000 or more in U.S. Bank Smartly Checking and/or Safe Debit account(s).",
+        requires:
+          "A U.S. Bank Smartly Savings account plus a qualifying balance of $100,000 or more in U.S. Bank Smartly Checking and/or Safe Debit account(s).",
         yearOneAmount: null,
         // "each billing cycle" stored as month
         cap: { cents: 1_000_000, per: "month", sharedWith: null },
@@ -1822,24 +2639,42 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 3,
         unit: "percent",
-        category: "Every purchase, with a $50,000 to $99,999 qualifying balance",
-        condition: "On your first $10,000 in eligible Net Purchases each billing cycle, then 2%. Education, gift cards, insurance, tax, business-to-business and bill-pay purchases earn 2%.",
-        earnsOn: ["food-and-dining", "groceries", "gas-and-rides", "travel-home", "shopping-and-subscriptions"],
+        category:
+          "Every purchase, with a $50,000 to $99,999 qualifying balance",
+        condition:
+          "On your first $10,000 in eligible Net Purchases each billing cycle, then 2%. Education, gift cards, insurance, tax, business-to-business and bill-pay purchases earn 2%.",
+        earnsOn: [
+          "food-and-dining",
+          "groceries",
+          "gas-and-rides",
+          "travel-home",
+          "shopping-and-subscriptions",
+        ],
         pickOne: false,
         rotating: false,
-        requires: "A U.S. Bank Smartly Savings account plus a qualifying balance of $50,000 to $99,999 in U.S. Bank Smartly Checking and/or Safe Debit account(s).",
+        requires:
+          "A U.S. Bank Smartly Savings account plus a qualifying balance of $50,000 to $99,999 in U.S. Bank Smartly Checking and/or Safe Debit account(s).",
         yearOneAmount: null,
         cap: { cents: 1_000_000, per: "month", sharedWith: null },
       },
       {
         amount: 2.5,
         unit: "percent",
-        category: "Every purchase, with a $10,000 to $49,999 qualifying balance",
-        condition: "On your first $10,000 in eligible Net Purchases each billing cycle, then 2%. Education, gift cards, insurance, tax, business-to-business and bill-pay purchases earn 2%.",
-        earnsOn: ["food-and-dining", "groceries", "gas-and-rides", "travel-home", "shopping-and-subscriptions"],
+        category:
+          "Every purchase, with a $10,000 to $49,999 qualifying balance",
+        condition:
+          "On your first $10,000 in eligible Net Purchases each billing cycle, then 2%. Education, gift cards, insurance, tax, business-to-business and bill-pay purchases earn 2%.",
+        earnsOn: [
+          "food-and-dining",
+          "groceries",
+          "gas-and-rides",
+          "travel-home",
+          "shopping-and-subscriptions",
+        ],
         pickOne: false,
         rotating: false,
-        requires: "A U.S. Bank Smartly Savings account plus a qualifying balance of $10,000 to $49,999 in U.S. Bank Smartly Checking and/or Safe Debit account(s).",
+        requires:
+          "A U.S. Bank Smartly Savings account plus a qualifying balance of $10,000 to $49,999 in U.S. Bank Smartly Checking and/or Safe Debit account(s).",
         yearOneAmount: null,
         cap: { cents: 1_000_000, per: "month", sharedWith: null },
       },
@@ -1860,7 +2695,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     bonus: null,
     pointValueCents: null,
     image: "/cards/us-bank-smartly.png",
-    sourceUrl: "https://www.usbank.com/credit-cards/bank-smartly-visa-signature-credit-card.html",
+    sourceUrl:
+      "https://www.usbank.com/credit-cards/bank-smartly-visa-signature-credit-card.html",
     verifiedAt: READ,
   },
   "us-bank-shield": {
@@ -1874,7 +2710,8 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
       {
         amount: 4,
         unit: "percent",
-        category: "Prepaid air, hotel and car reservations booked directly in the Travel Center",
+        category:
+          "Prepaid air, hotel and car reservations booked directly in the Travel Center",
         condition: null,
         earnsOn: [],
         pickOne: false,
@@ -1887,10 +2724,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     bonus: null,
     pointValueCents: null,
     image: "/cards/us-bank-shield.png",
-    sourceUrl: "https://www.usbank.com/credit-cards/shield-visa-credit-card.html",
+    sourceUrl:
+      "https://www.usbank.com/credit-cards/shield-visa-credit-card.html",
     verifiedAt: READ,
   },
-
 };
 
 // The card's rewards, or null for a card not in the catalog.

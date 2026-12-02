@@ -2,7 +2,11 @@ import type { ApiData } from "../api-client/client";
 import type { CardRewards } from "../cards/rewards";
 import { moneyAmount } from "../money";
 import type { CardFit } from "../rules/fit-tier";
-import { isCashbackMatch, type SpendingCategoryId, type YearOneEstimate } from "../results/value";
+import {
+  isCashbackMatch,
+  type SpendingCategoryId,
+  type YearOneEstimate,
+} from "../results/value";
 
 export type FitTier = ApiData<"/recommendations/latest", "get">["fitTier"];
 
@@ -15,10 +19,12 @@ export const GUIDANCE_LINE =
 // GUIDANCE_LINE for the result screen on 2026-10-16, to refine over time.
 // The Notion rules still ask for GUIDANCE_LINE on every result: update that
 // page or bring it back when the wording is settled.
-export const RESULT_DISCLAIMER = "Recommendations are educational, not financial advice.";
+export const RESULT_DISCLAIMER =
+  "Recommendations are educational, not financial advice.";
 
 // Shown when no listed card fits and the rules gave no reason of their own.
-export const NO_CARD_FALLBACK = "None of the cards we list fits what you told us yet.";
+export const NO_CARD_FALLBACK =
+  "None of the cards we list fits what you told us yet.";
 
 // The next step on a result with no card ("Not quite yet"). The first is the
 // authorized-user option from the denial plan's "Build credit another way",
@@ -55,11 +61,16 @@ export const RESULT_HEADLINES: Record<FitTier, string> = {
 // The card's name as students know it, with the brand in front when the
 // catalog name leaves it out ("Platinum Secured" -> "Capital One Platinum Secured").
 export function cardDisplayName(card: { brand: string; name: string }): string {
-  return card.name.toLowerCase().startsWith(card.brand.toLowerCase()) ? card.name : `${card.brand} ${card.name}`;
+  return card.name.toLowerCase().startsWith(card.brand.toLowerCase())
+    ? card.name
+    : `${card.brand} ${card.name}`;
 }
 
 // The small line above the card name on the result frame ("Secured credit card").
-export function cardTypeLabel(card: { secured: boolean; studentsOnly: boolean }): string {
+export function cardTypeLabel(card: {
+  secured: boolean;
+  studentsOnly: boolean;
+}): string {
   if (card.secured) return "Secured credit card";
   if (card.studentsOnly) return "Student credit card";
   return "Credit card";
@@ -72,7 +83,8 @@ export function cardTypeLabel(card: { secured: boolean; studentsOnly: boolean })
 export const WHY_TITLE = "Why it’s right for you";
 
 // Under the cards whenever one shows an estimate. RESULT_DISCLAIMER stays too.
-export const ESTIMATE_DISCLAIMER = "An estimate from what you told us, not a promise.";
+export const ESTIMATE_DISCLAIMER =
+  "An estimate from what you told us, not a promise.";
 
 // The link from an option on Your match to its card page (Figma 821:9240).
 export const SEE_DETAILS = "See details";
@@ -111,30 +123,61 @@ function aboutDollars(cents: number): string {
 }
 
 // The value line alone, for the card page.
-export function valueLine(estimate: YearOneEstimate | null): WhyLine | null {
+// pointName: what the issuer calls its points ("miles" on VentureOne).
+export function valueLine(
+  estimate: YearOneEstimate | null,
+  pointName = "points",
+): WhyLine | null {
   if (!estimate) return null;
   const areas = estimate.drivers.map((id) => AREA_WORDS[id]);
-  const from = areas.length > 0 ? `From your ${areas.join(" and ")}` : "On everything you buy";
+  const from =
+    areas.length > 0
+      ? `From your ${areas.join(" and ")}`
+      : "On everything you buy";
   if (estimate.rewardsCents !== null) {
     const cents = estimate.rewardsCents + estimate.matchCents;
     if (Math.round(cents / 100) <= 0) return null;
     const amount = aboutDollars(cents);
-    const detail = estimate.matchCents > 0 ? `${from}, with Cashback Match` : from;
-    return { id: "value", mark: "check", text: `About ${amount} in your first year`, amount, detail };
+    const detail =
+      estimate.matchCents > 0 ? `${from}, with Cashback Match` : from;
+    return {
+      id: "value",
+      mark: "check",
+      text: `About ${amount} in your first year`,
+      amount,
+      detail,
+    };
   }
   if (estimate.points !== null && estimate.points > 0) {
-    const amount = `${estimate.points.toLocaleString("en-US")} points`;
-    return { id: "value", mark: "check", text: `About ${amount} in your first year`, amount, detail: from };
+    const amount = `${estimate.points.toLocaleString("en-US")} ${pointName}`;
+    return {
+      id: "value",
+      mark: "check",
+      text: `About ${amount} in your first year`,
+      amount,
+      detail: from,
+    };
   }
   return null;
 }
 
-function bonusLine(rewards: CardRewards | null, estimate: YearOneEstimate | null): WhyLine | null {
+function bonusLine(
+  rewards: CardRewards | null,
+  estimate: YearOneEstimate | null,
+): WhyLine | null {
   const bonus = rewards?.bonus;
   if (!rewards || !bonus) return null;
   if (isCashbackMatch(rewards)) {
     // With an estimate the match is already in the value line.
-    return estimate && estimate.matchCents > 0 ? null : { id: "bonus", mark: "check", text: MATCH_LINE, amount: null, detail: null };
+    return estimate && estimate.matchCents > 0
+      ? null
+      : {
+          id: "bonus",
+          mark: "check",
+          text: MATCH_LINE,
+          amount: null,
+          detail: null,
+        };
   }
   const reachable = estimate?.bonus?.reachable ?? true;
   const mark = reachable ? "check" : "info";
@@ -142,19 +185,42 @@ function bonusLine(rewards: CardRewards | null, estimate: YearOneEstimate | null
   const { valueCents, spendCents, withinDays } = bonus;
   if (valueCents !== null && spendCents !== null && withinDays !== null) {
     const amount = moneyAmount(valueCents);
-    return { id: "bonus", mark, text: `${amount} sign-up bonus after ${moneyAmount(spendCents)} in ${withinDays} days`, amount, detail };
+    return {
+      id: "bonus",
+      mark,
+      text: `${amount} sign-up bonus after ${moneyAmount(spendCents)} in ${bonus.window ?? `${withinDays} days`}`,
+      amount,
+      detail,
+    };
   }
   // Not a simple spend target (Chase's autopay credit): a short line, with
   // the issuer's words as the detail so the condition is never hidden.
   if (valueCents !== null) {
     const amount = moneyAmount(valueCents);
-    if (bonus.resultLine) return { id: "bonus", mark, text: bonus.resultLine.text, amount, detail: detail ?? bonus.resultLine.detail };
-    return { id: "bonus", mark, text: `${amount} sign-up bonus`, amount, detail: detail ?? bonus.summary };
+    if (bonus.resultLine)
+      return {
+        id: "bonus",
+        mark,
+        text: bonus.resultLine.text,
+        amount,
+        detail: detail ?? bonus.resultLine.detail,
+      };
+    return {
+      id: "bonus",
+      mark,
+      text: `${amount} sign-up bonus`,
+      amount,
+      detail: detail ?? bonus.summary,
+    };
   }
   return { id: "bonus", mark, text: bonus.summary, amount: null, detail };
 }
 
-export function whyLines(option: { fit: CardFit; rewards: CardRewards | null; estimate: YearOneEstimate | null }): WhyLine[] {
+export function whyLines(option: {
+  fit: CardFit;
+  rewards: CardRewards | null;
+  estimate: YearOneEstimate | null;
+}): WhyLine[] {
   const { fit, rewards, estimate } = option;
   const likely = fit.tier === "likely_fit";
   const approval: WhyLine = {
@@ -164,10 +230,17 @@ export function whyLines(option: { fit: CardFit; rewards: CardRewards | null; es
     amount: null,
     detail: fit.reasons[0] ?? null,
   };
-  return [approval, valueLine(estimate), bonusLine(rewards, estimate)].filter((line): line is WhyLine => line !== null);
+  return [
+    approval,
+    valueLine(estimate, rewards?.pointName),
+    bonusLine(rewards, estimate),
+  ].filter((line): line is WhyLine => line !== null);
 }
 
 // A rate as the card page lists it: "3%" cash back, "3x" points per $1.
-export function rateAmount(rate: { amount: number; unit: "percent" | "points_per_dollar" }): string {
+export function rateAmount(rate: {
+  amount: number;
+  unit: "percent" | "points_per_dollar";
+}): string {
   return rate.unit === "percent" ? `${rate.amount}%` : `${rate.amount}x`;
 }
