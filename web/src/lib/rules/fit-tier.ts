@@ -97,15 +97,23 @@ export type FitResult =
     };
 
 const INCOME_GATE_REASONS: Record<IncomeGateId, string> = {
-  G1: "If you are under 21, card issuers have to see income or savings that are your own. Household income does not count. This is a federal rule, not a judgment about you.",
+  // Money family puts into the student's own account regularly is the
+  // student's income (Reg Z comments 51(b)(1)(i)-1.ii and -3.ii); bills a
+  // parent pays directly are not (-3.iii). Ben, Dec 1.
+  G1: "If you are under 21, card issuers have to see income or savings that are your own. Money family puts into your own account regularly counts; bills they pay for you don't. If you get regular deposits, change your income answer. This is a federal rule, not a judgment about you.",
   G2: "Issuers have to check that you can make payments, so they need to see some income or savings.",
 };
 const G3_REASON = "This card is only for students.";
 const G5_REASON = "This card is built for people with a longer credit history than you have so far.";
 
+// C1 says who sets the level: the issuer, or reviewers when the level is an
+// estimate (Ben, Dec 1). Bank of America states no requirement for its
+// student cards, so "The issuer says" was false for them.
 const C1_REASON = "The issuer says this card is for people with a bit more credit history. It may still work.";
 const C1_PREAPPROVAL_REASON =
   "The issuer says this card is for people with a bit more credit history. It may still work, so check preapproval first.";
+const C1_ESTIMATE_REASON = "Reviewers say this card usually needs a bit more credit history. It may still work.";
+const C1_ESTIMATE_PREAPPROVAL_REASON = "Reviewers say this card usually needs a bit more credit history. It may still work, so check preapproval first.";
 const C2_REASON =
   "You were turned down recently. Applications close together can count against you. Waiting a few months, or starting with a secured card, gives you better odds.";
 const C3_REASON = "This card is not aimed at rebuilding credit.";
@@ -114,7 +122,9 @@ const C3_UNSECURED_REASON = "This card is not aimed at rebuilding credit. A secu
 // v1.2's only likely fit line. Since v1.3 it is the last resort of whyItFits.
 const LIKELY_FIT_REASON = "You meet what the issuer says this card is for.";
 const LIKELY_FIT_PREAPPROVAL_REASON = "You can check preapproval without affecting your credit.";
-const NO_PREAPPROVAL_NOTE = "This issuer has no preapproval check, so applying is the only way to find out.";
+// "This card", not "this issuer": Bank of America and U.S. Bank have
+// preapproval checks, just not for their secured cards (Dec 1).
+const NO_PREAPPROVAL_NOTE = "This card has no preapproval check, so applying is the only way to find out.";
 const NO_CREDIT_CHECK_NOTE = "This card has no credit check to apply.";
 
 const CARD_LEVEL: Record<RuleCard["historyNeeded"], number> = {
@@ -235,7 +245,10 @@ function failedGate(answers: CompleteAnswers, card: RuleCard): GateResult | null
 }
 
 const CAUTION_REASONS: Record<CautionId, (card: RuleCard) => string> = {
-  C1: (card) => (card.preapprovalUrl === null ? C1_REASON : C1_PREAPPROVAL_REASON),
+  C1: (card) => {
+    if (hasPublishedHistory(card)) return card.preapprovalUrl === null ? C1_REASON : C1_PREAPPROVAL_REASON;
+    return card.preapprovalUrl === null ? C1_ESTIMATE_REASON : C1_ESTIMATE_PREAPPROVAL_REASON;
+  },
   C2: () => C2_REASON,
   C3: (card) => (card.secured ? C3_REASON : C3_UNSECURED_REASON),
 };
