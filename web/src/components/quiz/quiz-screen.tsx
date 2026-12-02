@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useId, useRef } from "react";
 
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { legacyCard } from "@/components/legacy/answer-card";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
@@ -146,7 +146,7 @@ export function QuizScreen({
             </div>
           ) : null}
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 
 import { legacyCard } from "@/components/legacy/answer-card";
 import { AppHeader } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { ProgressBar } from "@/components/ui/progress-bar";
@@ -259,7 +259,7 @@ function PlanScreen({
             Based on what you told us, not your transactions. No bank account linking.
           </p>
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

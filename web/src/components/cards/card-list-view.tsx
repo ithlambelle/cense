@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { CardArt } from "@/components/cards/card-art";
 import { AppHeader } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { FitSignal } from "@/components/ui/fit-signal";
 import { LIST_ROW, ListRowChevron, ListRowText, SectionHeading } from "@/components/ui/list-row";
@@ -89,7 +89,7 @@ export function CardListView({
           )}
         </main>
         {signedIn ? (
-          <div className="sticky bottom-0">
+          <div className={NAV_LAYER}>
             <BottomNav />
           </div>
         ) : null}

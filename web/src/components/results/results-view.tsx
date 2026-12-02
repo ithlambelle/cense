@@ -8,7 +8,7 @@ import { SeeDetailsLink } from "@/components/results/see-details-link";
 import { TopMatchActions } from "@/components/results/top-match-actions";
 import { BackLink } from "@/components/ui/app-header";
 import { FitSignal } from "@/components/ui/fit-signal";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { FactChip } from "@/components/ui/fact-chip";
 import { NoteLine } from "@/components/ui/note";
@@ -274,7 +274,7 @@ function ResultLayout({ title, subtitle, footer = false, children }: ResultLayou
             </div>
           ) : null}
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

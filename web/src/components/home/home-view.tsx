@@ -17,7 +17,7 @@ import { Greeting } from "@/components/home/greeting";
 import { UpdatedLine } from "@/components/home/updated-line";
 import { MascotStill } from "@/components/mascot/mascot";
 import { SafeToSpendHome } from "@/components/safe-to-spend/home-card";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { FitSignal } from "@/components/ui/fit-signal";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -116,7 +116,7 @@ export function HomeView({
         </main>
         {celebrate ? <StarConfetti /> : null}
         {fromReminder ? <ReminderArrival kind={fromReminder} /> : null}
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

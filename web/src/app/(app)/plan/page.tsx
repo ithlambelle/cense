@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { FirstMonthPlan } from "@/components/plan/first-month-plan";
 import { AppHeader } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { applicationParam } from "@/lib/denied";
 import { paymentReminderOn, planApplication } from "@/lib/home/state";
@@ -43,7 +43,7 @@ export default async function PlanPage({ searchParams }: PageProps<"/plan">) {
             <ButtonChevron />
           </Link>
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

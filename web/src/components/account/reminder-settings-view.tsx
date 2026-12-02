@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
 
 import { AppHeader } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { Switch } from "@/components/ui/switch";
@@ -135,7 +135,7 @@ export function ReminderSettingsView({ settings: initial, email, save = saveRemi
             </Button>
           )}
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

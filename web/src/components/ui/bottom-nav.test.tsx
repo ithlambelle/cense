@@ -39,6 +39,12 @@ function addField(markup: string): HTMLElement {
 }
 
 describe("BottomNav", () => {
+  it("sits above raised content on screens that render it without the layer box (z-30, as NAV_LAYER)", () => {
+    render(<BottomNav />);
+    expect(nav().className).toContain("z-30");
+    expect(nav().className).toContain("fixed");
+  });
+
 
   // Bottom nav · 5 tabs (770:1029): icons only, as drawn, each with a name a
   // screen reader says.
