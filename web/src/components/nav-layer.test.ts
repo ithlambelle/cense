@@ -16,13 +16,26 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return sourceFiles(path);
-    return /\.tsx$/.test(name) && !/\.test\.tsx$/.test(name) ? [path] : [];
+    return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
   });
 }
 
-// The z-index of every raised layer in a class string, in the app's own code.
+// Every z-index set in the app's own code: Tailwind's z-30 and z-[35], and an
+// inline zIndex style.
 function zLayers(text: string): number[] {
-  return [...text.matchAll(/(?<![\w-])z-(\d+)(?![\w-])/g)].map((match) => Number(match[1]));
+  const classes = [...text.matchAll(/(?<![\w-])z-(?:\[)?(\d+)\]?(?![\w-])/g)].map((match) => Number(match[1]));
+  const styles = [...text.matchAll(/zIndex:\s*(\d+)/g)].map((match) => Number(match[1]));
+  return [...classes, ...styles];
+}
+
+// The tag a <BottomNav> sits directly inside, when it sits inside one: the
+// last opening tag before it with no closing tag in between (a conditional
+// render, cond ? <BottomNav />, counts as inside).
+function wrapperOf(before: string): string | null {
+  const tags = [...before.matchAll(/<\/?([a-z][\w.]*)\b[^>]*>/g)];
+  const last = tags[tags.length - 1];
+  if (!last || last[0].startsWith("</") || last[0].endsWith("/>")) return null;
+  return last[0];
 }
 
 describe("the bottom bar's layer", () => {
@@ -32,12 +45,13 @@ describe("the bottom bar's layer", () => {
     expect(zLayers(NAV_LAYER)).toEqual([30]);
   });
 
-  it("wraps the bar on every screen that puts it in a box", () => {
-    const loose = sourceFiles(SRC).flatMap((file) => {
+  it("puts the bar straight in NAV_LAYER whenever it is in a box", () => {
+    const sites = sourceFiles(SRC).flatMap((file) => {
       const text = readFileSync(file, "utf8");
-      return [...text.matchAll(/<div className="([^"]*)">\s*(?:\{[^}]*\?\s*)?<BottomNav\b/g)].map((match) => `${relative(SRC, file)}: "${match[1]}"`);
+      return [...text.matchAll(/<BottomNav\b/g)].map((match) => ({ file: relative(SRC, file), wrapper: wrapperOf(text.slice(0, match.index)) }));
     });
-    expect(loose).toEqual([]);
+    expect(sites.length).toBeGreaterThan(20);
+    expect(sites.filter(({ wrapper }) => wrapper !== null && !wrapper.includes("className={NAV_LAYER}"))).toEqual([]);
   });
 
   it("stays above every in-page layer, and below the sheet and the confetti", () => {
