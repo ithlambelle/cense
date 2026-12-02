@@ -3,12 +3,12 @@ import ChevronRight from "@gravity-ui/icons/ChevronRight";
 import CircleCheck from "@gravity-ui/icons/CircleCheck";
 import CircleInfo from "@gravity-ui/icons/CircleInfo";
 import Comment from "@gravity-ui/icons/Comment";
-import CreditCard from "@gravity-ui/icons/CreditCard";
 import Hourglass from "@gravity-ui/icons/Hourglass";
 import Image from "next/image";
 import Link from "next/link";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
+import { CardArt } from "@/components/cards/card-art";
 import { ApprovalHeading, ApprovedCard, StarConfetti } from "@/components/home/approved-card";
 import { ComingUp } from "@/components/home/coming-up";
 import { DeniedCard } from "@/components/home/denied-card";
@@ -22,6 +22,7 @@ import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { FitSignal } from "@/components/ui/fit-signal";
 import { StatusPill } from "@/components/ui/status-pill";
 import { findCard } from "@/lib/cards/catalog";
+import { cardRewards } from "@/lib/cards/rewards";
 import { cardDisplayName, cardTypeLabel, NO_CARD_FALLBACK, RESULT_HEADLINES } from "@/lib/copy/results";
 import { SENSITIVE } from "@/lib/analytics";
 import type { Application } from "@/lib/api/application";
@@ -191,10 +192,10 @@ function HomeContent({
         {top}
         <StatusCard
           title={cardDisplayName(card)}
-          subtitle={cardTypeLabel(card)}
+          art={cardRewards(card.id)?.image ?? null}
+          line={cardTypeLabel(card)}
           badge={<FitSignal tier={fit.tier} className={SENSITIVE} />}
-          preview={{ name: cardDisplayName(card), kind: previewKind(card) }}
-          rows={[{ label: "Annual fee", value: moneyAmount(card.annualFeeCents) }]}
+          fact={{ label: "Annual fee", value: moneyAmount(card.annualFeeCents), number: true }}
           link={{ href: ROUTES.results, label: "See your match" }}
         />
         {likely ? (
@@ -275,24 +276,16 @@ const PILLS: Record<Application["status"], string> = {
   rejected: "NOT APPROVED",
 };
 
-function previewKind(card: { secured: boolean; studentsOnly: boolean }): string {
-  if (card.secured) return "SECURED";
-  if (card.studentsOnly) return "STUDENT";
-  return "CREDIT";
-}
-
 // An applied card, waiting on the issuer's decision.
 function TrackedCard({ application }: { application: Application }) {
   const card = application.cardId ? findCard(application.cardId) : undefined;
-  const rows: Row[] = [{ label: "Decision", value: "Waiting to hear back" }];
 
   return (
     <StatusCard
       title={application.cardName}
-      subtitle={<UpdatedLine iso={application.statusUpdatedAt} />}
-      badge={<StatusPill className={SENSITIVE}>{PILLS[application.status]}</StatusPill>}
-      preview={{ name: application.cardName, kind: card ? previewKind(card) : "CREDIT" }}
-      rows={rows}
+      art={card ? (cardRewards(card.id)?.image ?? null) : null}
+      line={<AppliedLine application={application} />}
+      fact={{ label: "Decision", value: "Waiting to hear back" }}
       // A tracked card opens its card page (back returns Home). A card added
       // by hand that is not in the catalog has no page; its next step below
       // is the one action.
@@ -312,23 +305,35 @@ function TrackedNextStep({ application }: { application: Application }) {
   );
 }
 
-type Row = { label: string; value: string };
+// "Applied Nov 28", as the approved card says "Approved Oct 22". A card
+// tracked without an application date says how long since it was updated.
+function AppliedLine({ application }: { application: Application }) {
+  if (!application.appliedAt) return <UpdatedLine iso={application.statusUpdatedAt} />;
+  const day = new Date(application.appliedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return <span suppressHydrationWarning>Applied {day}</span>;
+}
 
-// The glowing card on Home: name, fit or status, card preview and detail rows.
+// Home's card for a match or an application waiting on the issuer, drawn as
+// the approved card is (Ben, Dec 1, after Katie's interview): a violet border
+// with no glow, the issuer's card art, the name and one line, then one fact
+// as label and value. Figma: Design Edits, "Home card: applied and match in
+// the approved-card style".
 function StatusCard({
   title,
-  subtitle,
+  art,
+  line,
   badge,
-  preview,
-  rows,
+  fact,
   link,
 }: {
   title: string;
-  subtitle: ReactNode;
-  // The fit signal for a match, the status pill for an application (G8).
-  badge: ReactNode;
-  preview: { name: string; kind: string };
-  rows: Row[];
+  // The issuer's card art (rewards.ts image); CardArt draws a plain card without it.
+  art: string | null;
+  line: ReactNode;
+  // The fit signal for a match, under the line.
+  badge?: ReactNode;
+  // number: drawn as the approved card's credit limit (the annual fee).
+  fact: { label: string; value: string; number?: boolean };
   // Makes the whole card a link: in interviews students tapped the match card
   // on Home and nothing happened (2026-10-21).
   link?: { href: string; label: string };
@@ -337,46 +342,34 @@ function StatusCard({
     <section
       aria-label={title}
       className={cn(
-        "flex flex-col gap-3 rounded-card bg-white p-5 shadow-glow-form",
+        "flex flex-col gap-3.5 rounded-card border-[1.5px] border-violet bg-white p-5",
         link && "relative transition-transform duration-200 has-[a:hover]:bg-off-white/40 motion-safe:has-[a:active]:scale-[0.99]",
       )}
     >
-      <div className="flex items-center gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-[3px] text-indigo-black">
-          <h2 className="font-heading text-h6 font-medium">{title}</h2>
-          <p className="text-body-s">{subtitle}</p>
+      <div className="flex items-center gap-3">
+        <CardArt src={art} sizes="56px" className="w-14" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h2 className="font-heading text-h6 font-medium text-navy">{title}</h2>
+          <p className={cn(SENSITIVE, "text-[13px] leading-normal text-indigo-black/70")}>{line}</p>
+          {badge}
         </div>
-        {badge}
+        {link ? (
+          // The link's box covers the whole card (after:inset-0), so a tap anywhere opens it.
+          <Link
+            href={link.href}
+            aria-label={link.label}
+            className="flex size-11 shrink-0 items-center justify-end text-indigo-black/70 outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
+          >
+            <ChevronRight aria-hidden="true" width={16} height={16} />
+          </Link>
+        ) : null}
       </div>
-      <div aria-hidden="true" className="flex h-28 flex-col justify-between rounded-input bg-off-white p-4">
-        <div className="flex items-start justify-between gap-3">
-          <p className="line-clamp-2 font-heading text-h6 font-medium text-navy">{preview.name}</p>
-          <CreditCard width={22} height={22} className="shrink-0 text-violet" />
-        </div>
-        <div className="flex items-end justify-between text-indigo-black">
-          <p className="font-number text-number-s whitespace-pre">{"••••  ••••  ••••"}</p>
-          <p className="text-body-s">{preview.kind}</p>
-        </div>
+      <div className="flex flex-col gap-0.5">
+        <p className="text-body-s text-indigo-black">{fact.label}</p>
+        <p className={cn(SENSITIVE, "text-navy", fact.number ? "font-number text-[2.25rem] leading-[2.75rem] font-semibold" : "font-heading text-h3 font-medium")}>
+          {fact.value}
+        </p>
       </div>
-      <div className="h-px bg-hairline" />
-      <dl className="flex flex-col gap-3">
-        {rows.map((row) => (
-          <div key={row.label} className="flex items-start justify-between gap-3 text-body-s">
-            <dt className="text-indigo-black">{row.label}</dt>
-            <dd className={cn(SENSITIVE, "font-semibold text-navy")}>{row.value}</dd>
-          </div>
-        ))}
-      </dl>
-      {link ? (
-        // The link's box covers the whole card (after:inset-0), so a tap anywhere opens it.
-        <Link
-          href={link.href}
-          className="flex min-h-11 items-center justify-between rounded-input text-body-s font-semibold text-violet outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
-        >
-          {link.label}
-          <ChevronRight aria-hidden="true" width={16} height={16} />
-        </Link>
-      ) : null}
     </section>
   );
 }
