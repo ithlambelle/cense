@@ -104,7 +104,7 @@ afterEach(() => {
 describe("Your money, Today (709:1520)", () => {
   it("shows groceries Penny reserved all month as through the month, not due on the 31st", () => {
     const bills = DATA.bills.map((answer) => (answer.bill === "groceries" ? { ...answer, coveredBy: "me" as const, monthlyCents: 27_500, dueDay: null } : answer));
-    render(<YourMoneyView tab="today" data={{ ...DATA, bills }} budget={null} today={5} />);
+    render(<YourMoneyView tab="today" data={{ ...DATA, bills }} budget={null} today="2026-11-05" />);
     expect(screen.getByText("Through the month")).toBeTruthy();
     expect(screen.queryByText(/31st/)).toBeNull();
   });
