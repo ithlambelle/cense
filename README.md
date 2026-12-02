@@ -1,6 +1,23 @@
 # CENSE
 
-CENSE helps students choose a first credit card with clear, personalized guidance and build healthy credit habits afterward.
+CENSE helps students choose a first credit card with clear, personalized guidance, understand their spending, and build healthy credit habits afterward.
+
+**Demo platform: the mobile-first web app.** The native iOS target is a buildable SwiftUI shell; it does not yet implement the web app’s flows.
+
+### Review snapshot — December 2, 2026
+
+This describes code on `main`, checked at `b8f8ebfbe36ee71395951198fa278e4e84218828`. A merged feature still needs its environment variables and database migrations applied on the deployment being demonstrated.
+
+| Area | Current scope |
+| --- | --- |
+| Credit guidance | Quiz, recommendations, card information, application tracking and reminders are in the web app. |
+| Bank findings | The post-link reading and confirmation flow is merged (#137), including shared detected findings (#156). Confirm hosted migrations before a walkthrough. |
+| Bank rollout | Retention (#135), replacement consent (#168), two-year Link history (#134), and OAuth returns / signed notices (#157) remain open at this snapshot. Their PRs are implementation work, not proof of a live pilot. |
+| Goals and next step | #147 and #152 remain open, stacked after the findings flow. |
+| Penny | Checked education answers and optional typed-question routing are implemented; typed questions need server configuration. New lesson artwork remains under review (#170). |
+| Native iOS | Placeholder shell only; a successful simulator build does not establish product parity. |
+
+Screenshots of the demo flow, larger-component refactoring and native iOS feature work remain outstanding review items. This documentation update does not claim to complete them.
 
 ## Repository layout
 
@@ -15,7 +32,7 @@ CENSE helps students choose a first credit card with clear, personalized guidanc
 
 | Layer | Choice |
 | --- | --- |
-| Frontend | Next.js 16 and TypeScript, styled with Tailwind CSS. Mobile-first web app that can be installed to the Home Screen. A native SwiftUI app follows in MVP2 and calls the same API. |
+| Frontend | Next.js 16 and TypeScript, styled with Tailwind CSS. Mobile-first web app that can be installed to the Home Screen. The native SwiftUI target is currently a placeholder; sharing this API is planned. |
 | Backend | TypeScript on Node.js. Next.js route handlers under `/api/v1`, described by `api/openapi.yaml`. Business rules run on the server only. The reminder job runs once a day on Vercel Cron (see Reminder emails below). |
 | Database | Supabase Postgres. Schema changes only through SQL migrations in this repo. Row level security on every table that holds user data. |
 | Auth | Supabase Auth with Google and an emailed sign-in code (6 digits, or 8 once the hosted setting is raised), plus optional password sign-in. Sign in with Apple is added later. |
@@ -26,7 +43,7 @@ CENSE helps students choose a first credit card with clear, personalized guidanc
 
 ### Diagram
 
-Solid boxes ship in MVP1 (Oct 26). Dashed boxes come in MVP2 (Nov 9) or by Demo Day (Dec 11).
+Solid boxes describe implemented web components; dashed boxes describe planned native iOS and push components. This is a code architecture diagram, not a deployment-status claim.
 
 ```mermaid
 %%{init: {"flowchart": {"nodeSpacing": 80, "rankSpacing": 60}}}%%
@@ -35,7 +52,7 @@ flowchart TB
 
     subgraph FE["1. Frontend"]
         web["Web app<br/>Next.js + TypeScript<br/>mobile first, installable to Home Screen"]
-        ios["iOS app, MVP2<br/>Swift and SwiftUI<br/>calls the same API"]
+        ios["iOS shell, planned client<br/>Swift and SwiftUI<br/>API integration not implemented"]
     end
 
     subgraph BE["2. Backend: Next.js route handlers on Vercel"]
@@ -57,9 +74,9 @@ flowchart TB
         resend["Resend<br/>sign-in codes and reminder emails"]
         posthog["PostHog<br/>product analytics and error tracking"]
         issuers["Card issuers<br/>preapproval check and application"]
-        plaid["Plaid, MVP2<br/>linked bank data"]
-        apns["Apple Push, MVP2<br/>iOS notifications"]
-        ai["AI model, Dec 11<br/>question router over vetted content"]
+        plaid["Plaid<br/>linked bank data"]
+        apns["Apple Push, planned<br/>iOS notifications"]
+        ai["Anthropic Claude<br/>question router over vetted content"]
     end
 
     subgraph OPS["Build and operations"]
@@ -85,17 +102,17 @@ flowchart TB
     notify -.->|"push"| apns
     api -->|"links out"| issuers
     api -->|"copies of events"| posthog
-    api -.-> plaid
-    api -.-> ai
+    api --> plaid
+    api --> ai
     github --> BE
 
     classDef later stroke-dasharray: 6 4
-    class ios,plaid,apns,ai later
+    class ios,apns later
 ```
 
 ### External services
 
-| Service | What we use it for | When |
+| Service | What we use it for | Configuration / scope |
 | --- | --- | --- |
 | Supabase | Postgres database and sign-in | MVP1 |
 | Vercel | Hosting, preview deployments, scheduled jobs | MVP1 |
@@ -104,9 +121,9 @@ flowchart TB
 | Google OAuth | "Sign in with Google" through Supabase Auth | MVP1 |
 | Card issuer websites | Links out to each issuer's own preapproval check and application. No API; Cense never submits an application. | MVP1 |
 | GitHub Actions | CI checks on every pull request | MVP1 |
-| Plaid | Linked bank balances for safe to spend, sandbox only (no real bank data) | MVP2 |
-| Apple Push Notification service | iOS notifications | MVP2 |
-| An AI model (provider not chosen) | Routing questions to vetted content. It never makes the recommendation. | By Dec 11 |
+| Plaid | Linked balances and stored transactions for bank findings and safe to spend | Sandbox test banks, or a separately configured and restricted real-bank pilot; see Production pilot. |
+| Apple Push Notification service | Planned iOS notifications | Not implemented in the native shell. |
+| Anthropic Claude | Routing typed questions to vetted content. It never makes the card recommendation. | Optional server configuration; checked tapped answers work without a model key. |
 
 ### Environments
 
@@ -114,7 +131,7 @@ flowchart TB
 | --- | --- | --- |
 | Local | Your laptop, `npm run dev` | Supabase dev project |
 | Preview | Vercel, one per pull request | Supabase dev project |
-| Production | Vercel, from `main` | Supabase production project (created before the first real student uses the app) |
+| Production | Vercel, from `main` | Supabase production project; hosted configuration is managed separately |
 
 ### Technical risks and mitigations
 
@@ -138,16 +155,25 @@ Comments from our mentors on Oct 5, 2026, and what we did with each.
 
 ## Local setup
 
+Use **Node.js 24.x**, the same supported major as CI. The repository-root `.nvmrc` selects that major; CI reads the same file. Patch releases remain eligible within 24.x. This is a major-version pin, not an exact patch pin.
+
 ```bash
+# From the repository root, if using nvm:
+nvm install
+nvm use
 cd web
 cp .env.example .env.local
-npm install
+npm ci
+# Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+# in .env.local for your local stack or an authorized development project.
 npm run dev
 ```
 
-The starter intentionally runs without credentials. Add the Supabase values when the development project is available.
+**The full app requires configured Supabase authentication and a migrated database.** Copying `.env.example` alone does not produce a working signed-in demo. Students need a Cense sign-in to save their quiz, cards and budget. Email delivery or the local Mailpit inbox is needed for email-code sign-in; Google sign-in requires an enabled provider and registered redirect URLs.
 
-Setup verified from a fresh clone by a second teammate: verified by Yunho on 2026-10-04 (macOS, Node v25.1.0).
+A real bank login is a separate requirement: it is not needed to exercise the Plaid Sandbox flow. Sandbox uses test credentials such as `user_good` / `pass_good`; a real-bank pilot uses Plaid Link, whose frame handles the bank sign-in rather than a Cense form. The application still needs its own Supabase and, for bank features, Plaid configuration. The variables and rollout prerequisites are documented below and in `web/.env.example`.
+
+The October 4 setup report used Node 25.1.0 and describes an earlier starter. It is historical evidence, not validation of the current app or these instructions. Use current hosted CI and the local-stack journey instructions below for present-day checks.
 
 ### Run the app and journey tests locally
 
@@ -386,17 +412,18 @@ Icons come from `@gravity-ui/icons`. `web/components.json` still says `"iconLibr
 
 Who holds each account. Key values are never stored in this repo or sent over Slack. They live in Vercel's environment variables and in the Supabase dashboard; `web/.env.example` lists the variable names.
 
-| Account | Held by | Status (Oct 4) |
+| Account | Maintainer / verification path | Current evidence and limits |
 | --- | --- | --- |
-| GitHub repository | Mabelle (owner) | Active |
-| Vercel | Mabelle | Connected to this repo on Oct 4; `main` deploys to production |
-| Supabase, dev project | Ben (organization owner); Mabelle and Yunho as admins | Created |
-| Supabase, production project | Ben | Not created yet; needed before real students use the app |
-| Resend | Ben | Being set up |
-| PostHog | Not assigned yet | Not created yet |
-| Anthropic API (Ask Penny) | Ben | Key requested (S34); goes in Vercel only |
-| Google OAuth client | Yunho, with the sign-in work | Not created yet |
-| Domain | Ben | Not purchased yet |
+| GitHub repository | Mabelle (owner) | Active repository; use the PR and Actions pages for current code/check status. |
+| Vercel | Project administrators | `main` is the production deployment source; PR previews are separate. Verify each deployment’s current readiness and protection in Vercel. |
+| Supabase | Ben and Yunho, with authorized project admins | Preview and production configuration/migration state must be checked in the dashboard; local SQL files alone do not prove hosted application. |
+| Resend | Ben | Sign-in/reminder integration is implemented; verify the sending domain, key and actual delivery on the target environment. |
+| PostHog | Project administrators | Analytics/error integration is implemented and off when the token is absent. Verify project access and consent settings separately. |
+| Anthropic API | Ben | Typed Penny routing is implemented and hidden without its server key. Never add the key to the browser or repo. |
+| Google OAuth | Authorized Google/Supabase administrators | Sign-in code is implemented; verify the provider, authorized origins and redirect URLs on the target environment. |
+| Domain | Ben | The repository documents `censefinance.com`; DNS and current availability are operational checks, not inferred from this table. |
+
+This replaces the October 4 provisioning checklist. It records implementation and who can verify external state; it does not assert that every service is currently enabled or that a hosted walkthrough has passed.
 
 ## How we work
 
