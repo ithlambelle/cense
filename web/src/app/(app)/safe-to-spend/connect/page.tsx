@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { ConnectView } from "@/components/safe-to-spend/connect-view";
 import { bankOffer } from "@/lib/plaid/offer";
 import { loadSafeToSpend } from "@/lib/plaid/store";
-import { ROUTES, safeToSpendSetupPath } from "@/lib/routes";
+import { ROUTES } from "@/lib/routes";
 import { requireStudent } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Link your bank | CENSE" };
@@ -21,7 +21,7 @@ export default async function SafeToSpendConnectPage() {
   if (!offer) notFound();
   const loaded = await loadSafeToSpend(student);
   if (!loaded.ok) throw new Error("Could not read the student's bank link.");
-  if (loaded.value) redirect(loaded.value.answered ? ROUTES.safeToSpend : safeToSpendSetupPath());
+  if (loaded.value) redirect(loaded.value.answered ? ROUTES.safeToSpend : ROUTES.safeToSpendReading);
   if (!offer.canLink) redirect(ROUTES.home);
   return <ConnectView sandbox={offer.sandbox} />;
 }

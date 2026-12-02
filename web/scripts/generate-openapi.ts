@@ -21,6 +21,7 @@ import {
 } from "../src/lib/api/schemas";
 import { budgetLineKeySchema, budgetSchema, saveBudgetLineSchema } from "../src/lib/api/budget";
 import { askPennySchema, pennyReplySchema } from "../src/lib/api/penny";
+import { EMAIL_CODE_PATTERN } from "../src/lib/auth/email-code";
 import { planNameSchema, planProgressSchema, planStepNameSchema, planStepSchema } from "../src/lib/api/plans";
 import {
   createReapplyReminderSchema,
@@ -37,6 +38,7 @@ import {
   createBankLinkSchema,
   linkTokenSchema,
   safeToSpendSchema,
+  bankFindingsSchema,
   saveSafeToSpendAnswersSchema,
 } from "../src/lib/api/safe-to-spend";
 import {
@@ -78,15 +80,15 @@ registry.registerPath({
   responses: { 200: ok(z.strictObject({ status: z.literal("ok"), service: z.literal("cense-api") })), 500: failure("Service unavailable") },
 });
 registry.registerPath({
-  method: "post", path: "/auth/email", operationId: "sendEmailCode", summary: "Send a six-digit email code",
+  method: "post", path: "/auth/email", operationId: "sendEmailCode", summary: "Send an email code (6 digits, or 8 if Supabase is set to 8)",
   request: { body: body(z.strictObject({ email: z.email() })) },
   responses: { 200: ok(z.strictObject({ status: z.literal("code_sent") })), 400: failure("Invalid email"), 429: failure("Too many codes sent to this email or from this address (rate_limited)"), 502: failure("Email service unavailable") },
 });
 registry.registerPath({
   method: "post", path: "/auth/email/verify", operationId: "verifyEmailCode", summary: "Verify an email code and create a session",
   description: "When this code is what confirms the account, any password set before it is replaced with a random one and other sessions end.",
-  request: { body: body(z.strictObject({ email: z.email(), code: z.string().regex(/^\d{6}$/) })) },
-  responses: { 200: ok(z.strictObject({ status: z.literal("signed_in") })), 400: failure("Invalid request"), 401: failure("Wrong or expired code"), 429: failure("Too many code checks (rate_limited)"), 502: failure("Account could not be secured"), 503: failure("The limits could not be checked (sign_in_busy)") },
+  request: { body: body(z.strictObject({ email: z.email(), code: z.string().regex(EMAIL_CODE_PATTERN) })) },
+  responses: { 200: ok(z.strictObject({ status: z.literal("signed_in") })), 400: failure("Invalid request"), 401: failure("Wrong or expired code (invalid_code), or 5 tries on this code since it was sent (code_used_up: send a new code)"), 429: failure("Too many code checks, or too many wrong codes from this address (rate_limited)"), 502: failure("Account could not be secured"), 503: failure("The limits could not be checked (sign_in_busy)") },
 });
 registry.registerPath({
   method: "post", path: "/auth/password/signup", operationId: "signUpWithPassword", summary: "Create an optional password account",
@@ -97,7 +99,7 @@ registry.registerPath({
   method: "post", path: "/auth/password/signup/confirm", operationId: "confirmPasswordSignUp", summary: "Confirm a password sign-up with the emailed code and set its password",
   description: "Sets the chosen password and ends other sessions only when this code is what confirms the account. An account confirmed earlier keeps its password and sessions, and `passwordChanged` is false.",
   request: { body: body(passwordSignUpConfirmSchema) },
-  responses: { 200: ok(z.strictObject({ status: z.literal("signed_in"), passwordChanged: z.boolean() })), 400: failure("Invalid request"), 401: failure("Wrong or expired code"), 429: failure("Too many code checks (rate_limited)"), 502: failure("Password could not be set"), 503: failure("The limits could not be checked (sign_in_busy)") },
+  responses: { 200: ok(z.strictObject({ status: z.literal("signed_in"), passwordChanged: z.boolean() })), 400: failure("Invalid request"), 401: failure("Wrong or expired code (invalid_code), or 5 tries on this code since it was sent (code_used_up: send a new code)"), 429: failure("Too many code checks, or too many wrong codes from this address (rate_limited)"), 502: failure("Password could not be set"), 503: failure("The limits could not be checked (sign_in_busy)") },
 });
 registry.registerPath({
   method: "post", path: "/auth/password/signin", operationId: "signInWithPassword", summary: "Sign in with an existing password",
@@ -186,6 +188,12 @@ registry.registerPath({
   description: "Saves when the student tapped Let's go on the welcome (profiles.welcomed_at), so sign-in never shows it again. Keeps the first time; a repeat changes nothing.",
   security: [{ studentSession: [] }],
   responses: { 204: { description: "Welcome marked as seen" }, 404: failure("Profile not found"), ...protectedResponses },
+});
+registry.registerPath({
+  method: "put", path: "/me/budget-check", operationId: "markBudgetChecked", summary: "Mark last month's budget as checked",
+  description: "Saves when the student tapped Looks right after Penny read their bank (profiles.budget_checked_at), for Home's next step. Each tap saves the latest time.",
+  security: [{ studentSession: [] }],
+  responses: { 204: { description: "Budget marked as checked" }, 404: failure("Profile not found"), ...protectedResponses },
 });
 registry.registerPath({
   method: "get", path: "/cards", operationId: "listCards", summary: "List curated student cards",
@@ -408,6 +416,12 @@ registry.registerPath({
   summary: "Read the balances from Plaid again",
   security: [{ studentSession: [] }],
   responses: { 200: ok(safeToSpendContract), 404: failure("No bank linked"), 409: failure("Reconnect or link again"), 502: failure("Plaid unreachable"), ...safeToSpendResponses },
+});
+registry.registerPath({
+  method: "post", path: "/bank-link/findings", operationId: "readBankFindings",
+  summary: "What the linked bank already shows: pay, family money and bills, filling the setup answers the first time, and last month's budget",
+  security: [{ studentSession: [] }],
+  responses: { 200: ok(bankFindingsSchema), 404: failure("No bank linked"), ...safeToSpendResponses },
 });
 registry.registerPath({
   method: "get", path: "/safe-to-spend", operationId: "getSafeToSpend",
