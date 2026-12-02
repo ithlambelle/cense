@@ -7,7 +7,7 @@ import { linkBank, refreshBank } from "@/lib/api-client/safe-to-spend";
 import { openLink, pendingOAuth } from "@/lib/plaid/link";
 import { ROUTES } from "@/lib/routes";
 
-// No arbitrary next URL: create returns to Your money; update to Accounts.
+// No arbitrary next URL: create continues to the bank reading; update to Accounts.
 // A ref prevents duplicate Link instances under React's effect replay.
 export function OAuthReturnView({ studentId }: { studentId: string }) {
   const started = useRef(false);
@@ -34,7 +34,7 @@ export function OAuthReturnView({ studentId }: { studentId: string }) {
       if (result.kind !== "ok") {
         setMessage(result.kind === "failed" ? result.message : "Sign in again to finish connecting your bank."); setFailed(true); return;
       }
-      router.replace(pending.mode === "update" ? ROUTES.accounts : ROUTES.safeToSpend);
+      router.replace(pending.mode === "update" ? ROUTES.accounts : ROUTES.safeToSpendReading);
       router.refresh();
     }
     void resume();

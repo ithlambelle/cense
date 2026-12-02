@@ -19,7 +19,7 @@ describe("OAuth return",()=>{
   render(<OAuthReturnView studentId="student-1"/>);
   await waitFor(()=>expect(api.linkBank).toHaveBeenCalledWith("public-once"));
   expect(plaid.openLink).toHaveBeenCalledWith("link-original",expect.objectContaining({receivedRedirectUri:expect.stringContaining("oauth_state_id=abc")}));
-  expect(router.replace).toHaveBeenCalledWith("/safe-to-spend");expect(window.location.search).toBe("");
+  expect(router.replace).toHaveBeenCalledWith("/safe-to-spend/reading");expect(window.location.search).toBe("");
  });
  it("refreshes an update-mode Item without exchanging its token",async()=>{
   plaid.pendingOAuth.mockReturnValue({token:"link-original",mode:"update",studentId:"student-1",expiration:"2099-01-01T00:00:00Z"});
