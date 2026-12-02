@@ -102,6 +102,13 @@ afterEach(() => {
 });
 
 describe("Your money, Today (709:1520)", () => {
+  it("shows groceries Penny reserved all month as through the month, not due on the 31st", () => {
+    const bills = DATA.bills.map((answer) => (answer.bill === "groceries" ? { ...answer, coveredBy: "me" as const, monthlyCents: 27_500, dueDay: null } : answer));
+    render(<YourMoneyView tab="today" data={{ ...DATA, bills }} budget={null} today="2026-11-05" />);
+    expect(screen.getByText("Through the month")).toBeTruthy();
+    expect(screen.queryByText(/31st/)).toBeNull();
+  });
+
   it("shows how the daily number adds up, from the bank and from the student", () => {
     render(<YourMoneyView tab="today" data={DATA} budget={null} today="2026-11-05" />);
     expect(hero().textContent).toContain("Safe to spend today:");
@@ -206,7 +213,7 @@ describe("Your money, Today (709:1520)", () => {
     const line = (label: string) => screen.getByLabelText(label).closest("li")!.textContent;
     expect(line("Phone each month")).toBe("PhoneYour share · due the 12th$");
     expect(line("Tuition each month")).toBe("Tuition$");
-    expect(line("Groceries each month")).toBe("GroceriesYour share$");
+    expect(line("Groceries each month")).toBe("GroceriesYour share · through the month$");
   });
 
   it("says when cards, bills and the savings goal are more than checking", () => {

@@ -6,6 +6,7 @@ import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import { comingUpRows } from "@/lib/home/coming-up";
 import { ALL_REMINDERS_ON, homeState, needsDetail, profileInitial } from "@/lib/home/state";
 import { plaidConfig } from "@/lib/plaid/config";
+import { loadBankFindings } from "@/lib/safe-to-spend/findings";
 import { linkAccess } from "@/lib/plaid/pilot";
 import { loadSafeToSpend } from "@/lib/plaid/store";
 import { CELEBRATE_PARAM, REMINDER_PARAM, reminderKindParam, ROUTES } from "@/lib/routes";
@@ -28,6 +29,10 @@ async function safeToSpendCard(student: Student): Promise<SafeToSpendCard> {
   const sandbox = config.environment === "sandbox";
   const loaded = await loadSafeToSpend(student);
   if (!loaded.ok) return undefined;
+  if (loaded.value && !loaded.value.answered) {
+    const found = await loadBankFindings(student);
+    if (found.ok) return found.value ? { value: found.value.safeToSpend, sandbox } : undefined;
+  }
   if (loaded.value) return { value: loaded.value, sandbox };
   const access = await linkAccess(student, config);
   if (!access.ok || access.value !== "open") return undefined;
