@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 
 import {
   createLinkToken,
+  updateItemWebhook,
   exchangePublicToken,
   getAccounts,
   getLiabilities,
@@ -228,3 +229,14 @@ describe("a token from the other Plaid environment", () => {
   });
 });
 
+
+it("passes the configured OAuth/webhook addresses when making Link tokens", async () => {
+  const fetchMock = answer(200, { link_token: "link-sandbox-1", expiration: "2026-10-25T22:00:00Z" });
+  await createLinkToken({ ...CONFIG, redirectUri: "https://cense.example/safe-to-spend/oauth", webhookUrl: "https://cense.example/api/v1/bank-link/webhook" }, "student-uuid");
+  expect(sent(fetchMock).body).toMatchObject({ redirect_uri: "https://cense.example/safe-to-spend/oauth", webhook: "https://cense.example/api/v1/bank-link/webhook" });
+});
+it("registers the same webhook for an already-linked Item without exposing its token to the browser", async () => {
+  const fetchMock = answer(200, { request_id: "request-1" });
+  expect((await updateItemWebhook(CONFIG, "access-sandbox-1", "https://cense.example/api/v1/bank-link/webhook")).ok).toBe(true);
+  expect(sent(fetchMock)).toMatchObject({ url: "https://sandbox.plaid.com/item/webhook/update", body: { access_token: "access-sandbox-1", webhook: "https://cense.example/api/v1/bank-link/webhook" } });
+});

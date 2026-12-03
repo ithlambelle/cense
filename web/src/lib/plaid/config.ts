@@ -19,6 +19,8 @@ export type PlaidConfig = {
   baseUrl: string;
   tokenKey: TokenKey;
   environment: PlaidEnvironment;
+  redirectUri?: string;
+  webhookUrl?: string;
 };
 
 const PLAID_URLS: Record<PlaidEnvironment, string> = {
@@ -60,7 +62,23 @@ export function plaidConfig(env: Record<string, string | undefined> = process.en
   const tokenKey = parseTokenKey(env.PLAID_TOKEN_KEY);
   const url = baseUrl(environmentName, env.PLAID_BASE_URL?.trim());
   if (!clientId || !secret || !tokenKey || !url) return null;
-  return { clientId, secret, baseUrl: url, tokenKey, environment: environmentName };
+  const redirect = env.PLAID_REDIRECT_URI?.trim();
+  const webhook = env.PLAID_WEBHOOK_URL?.trim();
+  // Optional in sandbox. Never forward arbitrary credentials, fragments or
+  // query parameters as an OAuth destination. Production requires HTTPS.
+  for (const [value, path] of [[redirect, "/safe-to-spend/oauth"], [webhook, "/api/v1/bank-link/webhook"]]) {
+    if (!value) continue;
+    try {
+      const target = new URL(value);
+      if (target.username || target.password || target.search || target.hash || target.pathname !== path) return null;
+      if (target.protocol !== "https:" && !(environmentName === "sandbox" && target.protocol === "http:" && LOCAL_HOSTS.has(target.hostname))) return null;
+      const app = env.APP_BASE_URL?.trim();
+      if (!app || target.origin !== new URL(app).origin) return null;
+    } catch { return null; }
+  }
+  return { clientId, secret, baseUrl: url, tokenKey, environment: environmentName,
+    ...(redirect ? { redirectUri: redirect } : {}), ...(webhook ? { webhookUrl: webhook } : {}) };
+
 }
 
 export function safeToSpendEnabled(env: Record<string, string | undefined> = process.env): boolean {

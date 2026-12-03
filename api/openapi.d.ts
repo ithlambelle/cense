@@ -636,6 +636,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bank-link/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receive a Plaid-signed bank update; no student session */
+        post: operations["receiveBankWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bank-link/link-token": {
         parameters: {
             query?: never;
@@ -1047,6 +1064,8 @@ export interface components {
             /** Format: date-time */
             refreshedAt: string | null;
             answered: boolean;
+            /** Format: date-time */
+            bankUpdateAt?: string | null;
             accounts: components["schemas"]["BankAccount"][];
             bills: {
                 /** @enum {string} */
@@ -1075,6 +1094,8 @@ export interface components {
         };
         LinkToken: {
             linkToken: string;
+            /** Format: uuid */
+            studentId: string;
             /** Format: date-time */
             expiration: string;
             /** @enum {string} */
@@ -3466,6 +3487,71 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiError"];
                 };
+            };
+        };
+    };
+    receiveBankWebhook: {
+        parameters: {
+            query?: never;
+            header: {
+                "plaid-verification": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    webhook_type: string;
+                    webhook_code: string;
+                    item_id: string;
+                    /** @enum {string} */
+                    environment: "sandbox" | "production";
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Verified update received */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        received: true;
+                    };
+                };
+            };
+            /** @description Invalid payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid Plaid signature */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Updates unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

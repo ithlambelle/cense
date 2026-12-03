@@ -121,6 +121,8 @@ async function call<T>(config: PlaidConfig, path: string, body: Record<string, u
 export async function createLinkToken(config: PlaidConfig, studentId: string, accessToken?: string) {
   const base = {
     client_name: "Cense",
+    ...(config.redirectUri ? { redirect_uri: config.redirectUri } : {}),
+    ...(config.webhookUrl ? { webhook: config.webhookUrl } : {}),
     language: "en",
     country_codes: ["US"],
     // The student's pseudonymous id: no name, email or phone goes to Plaid.
@@ -258,4 +260,18 @@ export type PlaidCreditLiability = NonNullable<z.infer<typeof liabilitiesSchema>
 
 export async function getLiabilities(config: PlaidConfig, accessToken: string) {
   return call(config, "/liabilities/get", { access_token: accessToken }, liabilitiesSchema);
+}
+
+// Plaid alone supplies the key: a JWT header never selects a remote URL.
+export function webhookVerificationKey(config: PlaidConfig, keyId: string) {
+  return call(config, "/webhook_verification_key/get", { key_id: keyId }, z.object({ key: z.object({
+    alg: z.literal("ES256"), kid: z.string(), kty: z.literal("EC"), crv: z.literal("P-256"),
+    use: z.literal("sig"), x: z.string(), y: z.string(), expired_at: z.number().nullable(),
+  }) }));
+}
+
+// Existing Items also need their webhook URL registered; Link's creation
+// settings alone do not update a bank linked before this feature existed.
+export function updateItemWebhook(config: PlaidConfig, accessToken: string, webhookUrl: string) {
+  return call(config, "/item/webhook/update", { access_token: accessToken, webhook: webhookUrl }, z.object({}));
 }

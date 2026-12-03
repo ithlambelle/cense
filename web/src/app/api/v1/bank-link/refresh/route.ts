@@ -1,7 +1,7 @@
 import { authenticatedStudent } from "@/lib/api/auth";
 import { databaseError } from "@/lib/api/database";
 import { apiError } from "@/lib/api/errors";
-import { getAccounts, itemAlreadyGone, needsReconnect } from "@/lib/plaid/client";
+import { getAccounts, updateItemWebhook, itemAlreadyGone, needsReconnect } from "@/lib/plaid/client";
 import { plaidConfig } from "@/lib/plaid/config";
 import { fillCardDueDays } from "@/lib/plaid/liabilities";
 import { bankUnreachable, NO_STORE, notLinked, reconnectNeeded, relinkNeeded, safeToSpendOff } from "@/lib/plaid/responses";
@@ -21,6 +21,7 @@ export async function POST(): Promise<Response> {
   const config = plaidConfig();
   if (!config) return safeToSpendOff();
 
+  const noticeBefore = await loadSafeToSpend(student);
   const stored = await readAccessToken(student, config);
   if (!stored.ok) return databaseError("bank_link_secret_read", stored.error);
   if (stored.value.kind === "none") return notLinked();
@@ -31,7 +32,11 @@ export async function POST(): Promise<Response> {
   };
   if (stored.value.kind === "unreadable") return relink();
 
-  const accounts = await getAccounts(config, stored.value.accessToken);
+  const [accounts, registered] = await Promise.all([
+    getAccounts(config, stored.value.accessToken),
+    config.webhookUrl ? updateItemWebhook(config, stored.value.accessToken, config.webhookUrl) : null,
+  ]);
+  if (registered && !registered.ok) console.warn(JSON.stringify({ event: "plaid_webhook_registration_failed" }));
   if (!accounts.ok) {
     if (needsReconnect(accounts)) {
       const marked = await markLinkStatus(student, "reconnect_needed");
@@ -61,6 +66,11 @@ export async function POST(): Promise<Response> {
   if (filled.kind === "plaid" || filled.kind === "database") {
     // The kind and code only: never a date or an account.
     console.error(JSON.stringify({ event: "plaid_card_dates_failed", kind: filled.kind, code: filled.code }));
+  }
+
+  if (synced.kind === "synced" && noticeBefore.ok && noticeBefore.value?.bankUpdateAt) {
+    const { error } = await student.supabase.rpc("clear_bank_update_notice", { p_seen_at: noticeBefore.value.bankUpdateAt });
+    if (error) console.warn(JSON.stringify({ event: "bank_update_notice_clear_failed" }));
   }
 
   const loaded = await loadSafeToSpend(student);
