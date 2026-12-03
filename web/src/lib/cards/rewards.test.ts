@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { SPENDING_CATEGORIES } from "../quiz/spending";
+import { VALUE_ASSUMPTIONS } from "../results/value";
 import { listCards } from "./catalog";
 import { CARD_REWARDS, cardRewards } from "./rewards";
 
@@ -196,5 +197,21 @@ describe("CARD_REWARDS", () => {
     expect(cardRewards("citi-double-cash")?.rates.at(-1)?.earnsOn).toBe("all");
     expect(cardRewards("capital-one-savor-students")?.bonus?.valueCents).toBe(5_000);
     expect(cardRewards("not-a-card")).toBeNull();
+  });
+});
+
+// Dec 1: a partial mapping names parts of an area the rate earns on.
+describe("partial category mappings", () => {
+  it("only names parts of an area the rate earns on, from that area's own parts", () => {
+    for (const [id, card] of Object.entries(CARD_REWARDS)) {
+      for (const rate of card.rates) {
+        for (const [area, parts] of Object.entries(rate.partOf ?? {})) {
+          const category = area as keyof typeof VALUE_ASSUMPTIONS.areaParts;
+          expect(Array.isArray(rate.earnsOn) && rate.earnsOn.includes(category), `${id}: ${rate.category}`).toBe(true);
+          expect(parts.length, `${id}: ${rate.category}`).toBeGreaterThan(0);
+          for (const part of parts) expect(VALUE_ASSUMPTIONS.areaParts[category], `${id}: ${rate.category}`).toContain(part);
+        }
+      }
+    }
   });
 });

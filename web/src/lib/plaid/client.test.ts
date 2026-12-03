@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 
 import {
   createLinkToken,
+  updateItemWebhook,
   exchangePublicToken,
   getAccounts,
   getLiabilities,
@@ -57,7 +58,7 @@ describe("Plaid calls", () => {
       country_codes: ["US"],
       user: { client_user_id: "student-uuid" },
       products: ["transactions"],
-      transactions: { days_requested: 180 },
+      transactions: { days_requested: 730 },
       optional_products: ["liabilities"],
       account_filters: { depository: { account_subtypes: ["all"] }, credit: { account_subtypes: ["credit card"] } },
     });
@@ -149,9 +150,9 @@ describe("Transactions Sync", () => {
     expect(body).toEqual({ access_token: "access-sandbox-1", cursor: "c1", count: 500 });
     expect(result.ok).toBe(true);
     const page = result.ok ? result.data : null;
-    // The description is read since Nov 15 (20261116000000); the location never.
+    // The parser keeps only the city and region from location.
     expect(page?.added[0]).toHaveProperty("name", "CHIPOTLE 1234 BOSTON MA");
-    expect(page?.added[0]).not.toHaveProperty("location");
+    expect(page?.added[0].location).toEqual({ city: "Boston" });
     expect(page?.added[0]).toMatchObject({ account_id: "acc-1", merchant_name: "Chipotle" });
     expect(page?.removed).toEqual([{ transaction_id: "t0" }]);
   });
@@ -228,3 +229,14 @@ describe("a token from the other Plaid environment", () => {
   });
 });
 
+
+it("passes the configured OAuth/webhook addresses when making Link tokens", async () => {
+  const fetchMock = answer(200, { link_token: "link-sandbox-1", expiration: "2026-10-25T22:00:00Z" });
+  await createLinkToken({ ...CONFIG, redirectUri: "https://cense.example/safe-to-spend/oauth", webhookUrl: "https://cense.example/api/v1/bank-link/webhook" }, "student-uuid");
+  expect(sent(fetchMock).body).toMatchObject({ redirect_uri: "https://cense.example/safe-to-spend/oauth", webhook: "https://cense.example/api/v1/bank-link/webhook" });
+});
+it("registers the same webhook for an already-linked Item without exposing its token to the browser", async () => {
+  const fetchMock = answer(200, { request_id: "request-1" });
+  expect((await updateItemWebhook(CONFIG, "access-sandbox-1", "https://cense.example/api/v1/bank-link/webhook")).ok).toBe(true);
+  expect(sent(fetchMock)).toMatchObject({ url: "https://sandbox.plaid.com/item/webhook/update", body: { access_token: "access-sandbox-1", webhook: "https://cense.example/api/v1/bank-link/webhook" } });
+});

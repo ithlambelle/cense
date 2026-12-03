@@ -1,5 +1,9 @@
+import { suggestedSpendLimitCents } from "@/lib/plan/spend-limit";
+
 // Every screen address in one place, and the only places a visitor may be
 // sent after signing in.
+import type { GoalPreset } from "./goals/presets";
+
 export const ROUTES = {
   welcome: "/",
   cards: "/cards",
@@ -20,9 +24,13 @@ export const ROUTES = {
   startWelcome: "/start/welcome",
   startLinkBank: "/start/link-bank",
   startNextStep: "/start/next-step",
+  // After "Looks right?" (US-17, Demo Day steps 4 and 5): Pick a goal, then
+  // Your plan, then Home. No Figma frames yet.
+  startGoal: "/start/goal",
+  startPlan: "/start/plan",
   // The rejection guide (Figma Denial Overview frames).
   denied: "/denied",
-  // The first-month plan for an approved card.
+  // The retired first-month plan: redirects to a card's setup list (old links).
   plan: "/plan",
   // For a student who already has a card.
   addCard: "/home/add-card",
@@ -38,6 +46,7 @@ export const ROUTES = {
   safeToSpend: "/safe-to-spend",
   safeToSpendConnect: "/safe-to-spend/connect",
   safeToSpendSetup: "/safe-to-spend/setup",
+  safeToSpendReading: "/safe-to-spend/reading",
   // Security and privacy (the "Soon" row of Profile, Figma 222:2282): the
   // Analytics switch and Delete my account.
   privacy: "/settings/privacy",
@@ -55,7 +64,17 @@ export const ROUTES = {
   // Penny's starters, the topics and Ask Penny (Flow 5).
   learn: "/learn",
   penny: "/learn/penny",
+  // Every date that matters this month: card dates, bills and pay (Figma C1).
+  calendar: "/calendar",
 } as const;
+
+// Pick a goal with one goal already picked and its suggestion filled in
+// (?preset=), as Home's next step "Start your emergency fund" opens it.
+export const PRESET_PARAM = "preset";
+
+export function startGoalPath(preset?: GoalPreset): string {
+  return preset ? `${ROUTES.startGoal}?${PRESET_PARAM}=${preset}` : ROUTES.startGoal;
+}
 
 // Your money's tabs: Today (how safe to spend adds up) or This month (the budget).
 export type YourMoneyTab = "today" | "month";
@@ -165,16 +184,21 @@ export function spendLimitPickPath(applicationId: string, from?: SpendLimitOrigi
 }
 
 // Where "Set a spend limit" opens: S2 when the card has a credit limit, or S1
-// to ask for it first (the frames' branch, 477:1087).
+// to ask for it first (the frames' branch, 477:1087). With a limit of their
+// own saved (`savedCents`, not the suggestion), S3, which opens on it: S2
+// shows only the suggestion (persona walk, Nov 25).
 export function spendLimitPath(
   applicationId: string,
   creditLimitCents: number | null,
   from?: SpendLimitOrigin,
   cardFrom?: CardOrigin,
+  savedCents: number | null = null,
 ): string {
-  return creditLimitCents !== null && creditLimitCents > 0
-    ? spendLimitSuggestionPath(applicationId, from, cardFrom)
-    : spendLimitCreditPath(applicationId, from, cardFrom);
+  if (creditLimitCents === null || creditLimitCents <= 0) return spendLimitCreditPath(applicationId, from, cardFrom);
+  if (savedCents !== null && savedCents !== suggestedSpendLimitCents(creditLimitCents)) {
+    return spendLimitPickPath(applicationId, from, cardFrom);
+  }
+  return spendLimitSuggestionPath(applicationId, from, cardFrom);
 }
 
 // A spend limit screen's origin read back from an address: Home or the card's
@@ -281,11 +305,6 @@ export function reminderKindParam(value: string | string[] | undefined): Reminde
   return typeof value === "string" && (REMINDER_KINDS as readonly string[]).includes(value) ? (value as ReminderKind) : null;
 }
 
-// The first-month plan for one approved card.
-export function planPath(applicationId: string): string {
-  return withApplication(ROUTES.plan, applicationId);
-}
-
 // The rejection guide's screens, starting from Denial Options.
 const DENIED_STEPS = {
   options: ROUTES.denied,
@@ -372,12 +391,16 @@ const NEXT_ALLOW_LIST: readonly string[] = [
   ROUTES.safeToSpend,
   ROUTES.safeToSpendConnect,
   ROUTES.safeToSpendSetup,
+  ROUTES.safeToSpendReading,
+  ROUTES.startGoal,
+  ROUTES.startPlan,
   ROUTES.settings,
   ROUTES.reminderSettings,
   ROUTES.accounts,
   ROUTES.learn,
   ROUTES.penny,
   ROUTES.updates,
+  ROUTES.calendar,
   // An old reminder email's button (before Updates), still counted on Home.
   ...REMINDER_KINDS.map((kind) => `${ROUTES.home}?${REMINDER_PARAM}=${kind}`),
   // A reminder email's button, opened while signed out: Home still counts the visit.

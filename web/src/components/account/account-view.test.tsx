@@ -2,11 +2,21 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { UI_VERSION } from "@/lib/ui-version";
 import { AccountView } from "./account-view";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/settings", useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 
 describe("AccountView", () => {
+  // Profile is a tab, so it has no back arrow (Ben, Dec 2); the archived
+  // three-tab bar has no Profile tab and keeps it.
+  it("has no back arrow while Profile is a tab in the bar", () => {
+    render(<AccountView email="maya@school.edu" card={null} />);
+    const back = screen.queryByRole("link", { name: /^Back to/ });
+    if (UI_VERSION.nav === "five-tab") expect(back).toBeNull();
+    else expect(back).not.toBeNull();
+  });
+
   const CARD = {
     id: "00000000-0000-4000-8000-000000000001",
     cardId: null,
