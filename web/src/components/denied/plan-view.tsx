@@ -159,10 +159,15 @@ function SavedPlan({ applicationId, securedFirst }: { applicationId: string; sec
   const start: PlanStart = loaded.status === "ready" ? loaded.data : { done: [], state: loaded.status };
   const reason = useDenialReason(applicationId);
   const reminderDate = useReminderDate(applicationId);
+  // The open step lives here, outside the key: a step opened before the
+  // saved steps arrived stays open when the screen is drawn again from them.
+  const [open, setOpen] = useState<PlanStepName | null>(null);
   // A key per load state, so the stars start again from what was loaded.
   return (
     <DeniedPlanScreen
       key={loaded.status}
+      open={open}
+      onOpenChange={setOpen}
       applicationId={applicationId}
       start={start}
       reason={reason}
@@ -227,9 +232,14 @@ export function DeniedPlanScreen({
   reminderDate = null,
   onRetry,
   securedFirst = false,
+  open: openProp,
+  onOpenChange,
 }: {
   applicationId: string | null;
   start: PlanStart;
+  // The open step, when a parent keeps it (SavedPlan); otherwise kept here.
+  open?: PlanStepName | null;
+  onOpenChange?: (step: PlanStepName | null) => void;
   reason?: SavedDenialReason | null;
   // Step 5's saved reminder date; "unknown" while it loads or when it cannot be read.
   reminderDate?: string | null | "unknown";
@@ -246,7 +256,9 @@ export function DeniedPlanScreen({
   // Steps whose save is still in flight; each is locked until its answer arrives.
   const [saving, setSaving] = useState<ReadonlySet<PlanStepName>>(new Set());
   // The step whose detail is open, if any.
-  const [open, setOpen] = useState<PlanStepName | null>(null);
+  const [ownOpen, setOwnOpen] = useState<PlanStepName | null>(null);
+  const open = openProp === undefined ? ownOpen : openProp;
+  const setOpen = onOpenChange ?? setOwnOpen;
   const canMark = state !== "loading" && state !== "read-only";
   const line = reason ? reasonLine(reason) : null;
 
