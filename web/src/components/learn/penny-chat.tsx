@@ -28,6 +28,7 @@ import {
 } from "@/lib/penny/answers";
 import { PENNY_COPY } from "@/lib/penny/copy";
 import { isCrisis } from "@/lib/penny/crisis";
+import { lessonArt } from "@/lib/penny/lesson-art";
 import { peekHandedOffQuestion, takeHandedOffQuestion } from "@/lib/penny/pending-question";
 import { learnTopicPath, ROUTES, signInPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -381,6 +382,7 @@ function MessageView({ message, from, latest, lastRef, onPick, onRetry, busy, le
         ) : null}
       </div>
 
+      {message.kind === "answer" ? <LessonScene answerId={message.answer.id} /> : null}
       {lessonVisuals && message.kind === "answer" ? <PennyLessonVisual answerId={message.answer.id} /> : null}
       {message.kind === "answer" && message.answer.topic !== from ? <TopicCard topic={message.answer.topic} /> : null}
 
@@ -448,5 +450,22 @@ function TopicCard({ topic }: { topic: string }) {
         <ChevronRight aria-hidden="true" width={16} height={16} className="shrink-0 text-violet" />
       </span>
     </Link>
+  );
+}
+
+// The answer's idea acted out (coins moving to where they go), under the
+// bubble. SVG with its own CSS animation, so it is served as is.
+function LessonScene({ answerId }: { answerId: string }) {
+  const art = lessonArt(answerId);
+  if (!art) return null;
+  return (
+    <Image
+      src={art.src}
+      alt={art.alt}
+      width={1536}
+      height={1024}
+      unoptimized
+      className="h-auto w-full max-w-[302px] rounded-[20px] bg-white"
+    />
   );
 }

@@ -337,6 +337,27 @@ test("Learn's and Penny's own controls show a focus ring from the keyboard", asy
   await expectRing(page.getByRole("button", { name: "Send" }), "Send");
 });
 
+test("an answer with a lesson scene shows it under the bubble, and others show none", async ({ page }) => {
+  const checkA11y = axeChecker(page);
+  await signUp(page, uniqueEmail("penny-scene"), checkA11y);
+
+  await page.goto("/learn/budgeting");
+  await page.getByRole("link", { name: "Needs vs. wants" }).click();
+  const scene = lastPennyMessage(page).getByRole("img", { name: /Needs bin/ });
+  await expect(scene).toBeVisible();
+  // The file loaded (a broken image has no natural size).
+  expect(await scene.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await checkA11y("penny: answer with a scene");
+
+  // Still there after a reload.
+  await page.reload();
+  await expect(lastPennyMessage(page).getByRole("img", { name: /Needs bin/ })).toBeVisible();
+
+  // An answer with no scene shows no image in Penny's message.
+  await page.goto("/learn/penny?answer=credit-score&from=learn");
+  await expect(lastPennyMessage(page).getByRole("img")).toHaveCount(0);
+});
+
 for (const viewport of [
   { width: 320, height: 568 },
   { width: 390, height: 844 },
