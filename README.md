@@ -4,20 +4,34 @@ CENSE helps students choose a first credit card with clear, personalized guidanc
 
 **Demo platform: the mobile-first web app.** The native iOS target is a buildable SwiftUI shell; it does not yet implement the web app’s flows.
 
-### Review snapshot — December 2, 2026
+## For judges: start here
 
-This describes code on `main`, checked at `b8f8ebfbe36ee71395951198fa278e4e84218828`. A merged feature still needs its environment variables and database migrations applied on the deployment being demonstrated.
+Cense is built by our student team as a course project. If you are reading this repository to see how we work, the process is as much the point as the code, and all of it is in the open here:
+
+- **Every change went through a pull request.** 166 opened, 136 merged as of Dec 3. Each one says what it changed, what was walked through as a student, and which AI tool helped and what a person checked. [Merged pull requests](https://github.com/ithlambelle/cense/pulls?q=is%3Apr+is%3Amerged).
+- **Every pull request is reviewed by a teammate who did not write it,** and the review threads stay on the pull request. Good ones to read: [#157](https://github.com/ithlambelle/cense/pull/157) (four review findings fixed before merge), [#169](https://github.com/ithlambelle/cense/pull/169) (card data audited against each issuer's own page), [#148](https://github.com/ithlambelle/cense/pull/148) (fixes from walking the app as five student personas), [#146](https://github.com/ithlambelle/cense/pull/146) and [#150](https://github.com/ithlambelle/cense/pull/150) (fixes from our testathon).
+- **Five checks run on every pull request:** `web` (typecheck, lint, about 2,470 unit tests), `e2e` (38 Playwright journey files, run as a student against a local Supabase stack, with stand-ins for Plaid and Claude), `api-contract` (the OpenAPI contract), `secret-scan` and `ios`. 26 database test files check row level security and that disconnecting a bank empties every bank table.
+- **A screen is done when someone used it as a student,** not when it compiles. The rule and the Oct 24 bugs that led to it are in [CONTRIBUTING.md, Testing a screen change](CONTRIBUTING.md#testing-a-screen-change).
+- **Card facts come from the issuers.** Every rate and bonus cites the issuer's page and the date it was read, and a weekly job re-reads all of them ([docs/card-data.md](docs/card-data.md)).
+- **AI use is disclosed.** The team uses Claude Code throughout; the [AI usage log](docs/ai-usage-log.md) and each pull request's "AI use" section say what it did and what a person checked.
+
+How the work is organized, from story to merge: [CONTRIBUTING.md](CONTRIBUTING.md). Stories and sprints live in our Notion backlog; each story has a GitHub issue.
+
+### Where things stand: December 3, 2026
+
+This describes code on `main` at `517a842`. A merged feature still needs its environment variables and database migrations applied on the deployment being shown.
 
 | Area | Current scope |
 | --- | --- |
-| Credit guidance | Quiz, recommendations, card information, application tracking and reminders are in the web app. |
-| Bank findings | The post-link reading and confirmation flow is merged (#137), including shared detected findings (#156). Confirm hosted migrations before a walkthrough. |
-| Bank rollout | Retention (#135), replacement consent (#168), two-year Link history (#134), and OAuth returns / signed notices (#157) remain open at this snapshot. Their PRs are implementation work, not proof of a live pilot. |
-| Goals and next step | #147 and #152 remain open, stacked after the findings flow. |
-| Penny | Checked education answers and optional typed-question routing are implemented; typed questions need server configuration. New lesson artwork remains under review (#170). |
+| Credit guidance | Quiz, card matches with reasons (fit rules v1.4), card pages, preapproval and apply links to each issuer, application tracking and reminders. Card data covers 53 cards. |
+| Bank findings | After a student links a bank, Penny reads it and asks "Looks right?" (#137, #156). Two years of history are requested at link (#134) and kept while the bank stays linked (#135); the other party and city are saved (#136). Bank OAuth returns and signed notices are in (#157). |
+| Goals and next step | A student picks a goal and gets a plan that sets money aside for it (#147); Home shows one next step chosen by priority rules (#152). |
+| Home and setup | Coming up, safe to spend, applied and approved card status, reminders, and the fixes from the persona walks (#148). |
+| Penny | Checked education answers, and optional typed questions routed to vetted content (needs server configuration). Animated Penny and lesson illustrations are in review (#160, #163, #164, #170). |
+| Still open | Application check-ins (#153), card matching v1.5 (#155), consent wording for two years of history (#168), rules wording (#171). |
 | Native iOS | Placeholder shell only; a successful simulator build does not establish product parity. |
 
-Screenshots of the demo flow, larger-component refactoring and native iOS feature work remain outstanding review items. This documentation update does not claim to complete them.
+Screenshots of the demo flow, larger-component refactoring and native iOS feature work remain outstanding review items.
 
 ## Repository layout
 
@@ -340,7 +354,7 @@ Before it can run:
 
 To try it: Home, "See what's safe to spend", Try it, Link your bank. In Plaid's sandbox Link: Continue without phone number, search for First Platypus Bank and pick the plain "First Platypus Bank" (not the OAuth ones, which need a redirect URI we have not set up), sign in with `user_good` / `pass_good`, then Continue, Share data and Finish without saving. That user's checking and cash management accounts count as cash (about $12,160), its two cards are subtracted (about $5,430), and savings, CD, money market and HSA show as not counted; loans and investments are never read (checked against the sandbox on Oct 27).
 
-New sandbox connections ask Link for 180 days of transaction history and add Liabilities as an optional product (US-15). Plaid fixes an Item's history when the Item is created, and Liabilities is available in Sandbox without extra product permissions. To get both on an existing sandbox connection, disconnect it (Profile, Accounts, Disconnect bank) and link it again with the test user above, selecting the credit card as well as checking; the normal reconnect flow only repairs an existing Item. Reading Liabilities (`/liabilities/get`), filling in statement dates and balances, and the Liabilities tables are follow-up work.
+New connections ask Link for two years (730 days) of transaction history (#134) and add Liabilities as an optional product (US-15). Plaid fixes an Item's history when the Item is created, and Liabilities is available in Sandbox without extra product permissions. To get both on an existing sandbox connection, disconnect it (Profile, Accounts, Disconnect bank) and link it again with the test user above, selecting the credit card as well as checking; the normal reconnect flow only repairs an existing Item. Reading Liabilities (`/liabilities/get`), filling in statement dates and balances, and the Liabilities tables are follow-up work.
 
 Locally and in CI the journey tests (`web/e2e/safe-to-spend.spec.ts`) never call Plaid: they start a stand-in on :3597 (`web/e2e/support/fake-plaid.ts`) and answer Link's script in the browser. Start the app for them with `PLAID_CLIENT_ID=e2e-client PLAID_SECRET=e2e-placeholder PLAID_ENV=sandbox PLAID_BASE_URL=http://127.0.0.1:3597` and a `PLAID_TOKEN_KEY` in `web/.env.local`, as the `e2e` job does.
 
