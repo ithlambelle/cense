@@ -101,6 +101,24 @@ describe("POST /bank-link/refresh", () => {
     expect(store.saveBalances).not.toHaveBeenCalled();
   });
 
+  it("clears only the observed update notice after a successful transaction sync", async () => {
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    auth.authenticatedStudent.mockResolvedValue({ studentId: "student-1", email: null, supabase: { rpc } });
+    store.loadSafeToSpend.mockResolvedValueOnce({ ok: true, value: { dailyCents: 633, bankUpdateAt: "2026-11-30T10:00:00Z" } });
+    expect((await POST()).status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("clear_bank_update_notice", { p_seen_at: "2026-11-30T10:00:00Z" });
+  });
+
+  it("retains the update notice when transaction sync fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const rpc = vi.fn();
+    auth.authenticatedStudent.mockResolvedValue({ studentId: "student-1", email: null, supabase: { rpc } });
+    store.loadSafeToSpend.mockResolvedValue({ ok: true, value: { dailyCents: 633, bankUpdateAt: "2026-11-30T10:00:00Z" } });
+    transactions.syncStudentTransactions.mockResolvedValue({ kind: "plaid", failure: { ok: false, kind: "network" } });
+    expect((await POST()).status).toBe(200);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it("answers 404 when there is no bank, or it was disconnected meanwhile", async () => {
     store.readAccessToken.mockResolvedValueOnce({ ok: true, value: { kind: "none" } });
     expect((await POST()).status).toBe(404);

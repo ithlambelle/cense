@@ -21,14 +21,16 @@ type Kind = "statementClosing" | "paymentDue" | "checkAutopay" | "applicationUpd
 // The three emails, in the frame's order and words (Figma 222:2344), then
 // Application updates, which the frame does not have: the check-ins while a
 // student waits on an issuer ("Heard back yet?", "Has your letter come?"),
-// in the same row style.
+// in the same row style. The first detail says what the frame's "pay-down
+// target" is, which a student could not tell (comprehension check,
+// 2026-11-25): schedule.ts sets it at 30%.
 const KINDS: {
   key: Kind;
   setting: "statement_closing" | "payment_due" | "check_autopay" | "application_updates";
   title: string;
   detail: string;
 }[] = [
-  { key: "statementClosing", setting: "statement_closing", title: "Statement closes soon", detail: "With your pay-down target" },
+  { key: "statementClosing", setting: "statement_closing", title: "Statement closes soon", detail: "With the balance to aim for: 30% of your limit or less" },
   { key: "paymentDue", setting: "payment_due", title: "Payment due", detail: "Before it’s due" },
   { key: "checkAutopay", setting: "check_autopay", title: "Check autopay", detail: "Once, after your first statement" },
   { key: "applicationUpdates", setting: "application_updates", title: "Application updates", detail: "While you wait to hear from an issuer" },

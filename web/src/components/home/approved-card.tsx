@@ -170,13 +170,12 @@ function SavedCard({
   if (setUp && !celebrate) {
     return <SetUpCard application={application} spendLimitCents={spendLimitCents} nextStatement={nextStatement} />;
   }
-  // A key per load state, so the stars start again from what was loaded.
-  // The arrival effects sit outside it, so they run once.
+  // No key per load state: the stars follow `start`, and a remount when they
+  // arrive would close a limit the student is already editing.
   return (
     <>
       {celebrate ? <ArrivalEffects /> : null}
       <CardModule
-        key={loaded.status}
         application={application}
         autopayPaymentType={autopayPaymentType}
         spendLimitCents={spendLimitCents}

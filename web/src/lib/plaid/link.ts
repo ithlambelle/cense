@@ -13,6 +13,7 @@ type LinkHandler = { open: () => void; destroy: () => void };
 type PlaidLinkFactory = {
   create: (config: {
     token: string;
+    receivedRedirectUri?: string;
     onSuccess: (publicToken: string, metadata: unknown) => void;
     onExit: (error: LinkError, metadata: unknown) => void;
   }) => LinkHandler;
@@ -62,16 +63,23 @@ export type LinkOutcome =
 
 // Opens Link with a token from POST /bank-link/link-token and resolves once
 // it closes.
-export async function openLink(token: string): Promise<LinkOutcome> {
+export async function openLink(token: string, options?: { mode: "create" | "update"; studentId: string; expiration: string; receivedRedirectUri?: string }): Promise<LinkOutcome> {
   let factory: PlaidLinkFactory;
   try {
     factory = await loadLink();
   } catch {
     return { kind: "unavailable" };
   }
+  // Store only the short-lived Link token, never an access/public token.
+  // sessionStorage survives same-tab OAuth navigation and is tab-scoped.
+  if (options && !options.receivedRedirectUri) {
+    try { sessionStorage.setItem("cense.plaid.oauth", JSON.stringify({ token, mode: options.mode, studentId: options.studentId, expiration: options.expiration })); }
+    catch { return { kind: "unavailable" }; }
+  }
   return new Promise<LinkOutcome>((resolve) => {
     let handler: LinkHandler | null = null;
     const finish = (outcome: LinkOutcome) => {
+      try { sessionStorage.removeItem("cense.plaid.oauth"); } catch { /* Storage can be disabled. */ }
       resolve(outcome);
       // After the callback returns, as Plaid asks.
       setTimeout(() => handler?.destroy(), 0);
@@ -79,6 +87,7 @@ export async function openLink(token: string): Promise<LinkOutcome> {
     try {
       handler = factory.create({
         token,
+        ...(options?.receivedRedirectUri ? { receivedRedirectUri: options.receivedRedirectUri } : {}),
         onSuccess: (publicToken) => finish({ kind: "connected", publicToken }),
         onExit: (error) => finish(error ? { kind: "failed" } : { kind: "cancelled" }),
       });
@@ -87,4 +96,17 @@ export async function openLink(token: string): Promise<LinkOutcome> {
       finish({ kind: "failed" });
     }
   });
+}
+
+// OAuth must resume with the original token; a new token loses Plaid's state.
+export function pendingOAuth(now = Date.now()): { token: string; mode: "create" | "update"; studentId: string; expiration: string } | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem("cense.plaid.oauth") ?? "null");
+    if (!saved || typeof saved.studentId !== "string" || typeof saved.token !== "string" || !saved.token || saved.token.length > 1000 ||
+        !["create", "update"].includes(saved.mode) || typeof saved.expiration !== "string" ||
+        !Number.isFinite(Date.parse(saved.expiration)) || Date.parse(saved.expiration) <= now) {
+      sessionStorage.removeItem("cense.plaid.oauth"); return null;
+    }
+    return { token: saved.token, mode: saved.mode, studentId: saved.studentId, expiration: saved.expiration };
+  } catch { return null; }
 }

@@ -11,7 +11,7 @@ import { ErrorMessage } from "@/components/ui/error-message";
 import { ListRowText } from "@/components/ui/list-row";
 import { createLinkToken, linkBank } from "@/lib/api-client/safe-to-spend";
 import { openLink } from "@/lib/plaid/link";
-import { ROUTES, safeToSpendSetupPath, signInPath } from "@/lib/routes";
+import { ROUTES, signInPath } from "@/lib/routes";
 import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { cn } from "@/lib/utils";
@@ -58,7 +58,7 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
       return done({ kind: "error", text: token.message });
     }
 
-    const outcome = await openLink(token.data.linkToken);
+    const outcome = await openLink(token.data.linkToken, { mode: token.data.mode, studentId: token.data.studentId, expiration: token.data.expiration });
     if (outcome.kind === "cancelled") return done({ kind: "info", text: "No bank connected. Try again when you’re ready." });
     if (outcome.kind === "failed") return done({ kind: "error", text: FAILED });
     if (outcome.kind === "unavailable") return done({ kind: "error", text: UNAVAILABLE });
@@ -69,9 +69,9 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
       if (linked.code === "already_linked") return router.replace(ROUTES.safeToSpend);
       return done({ kind: "error", text: linked.message });
     }
-    // Stays pending while the questions load. Replace: the bank is linked, so
-    // Back never returns to this finished screen.
-    router.replace(safeToSpendSetupPath());
+    // Stays pending while the reading screen loads. Replace: the bank is
+    // linked, so Back never returns to this finished screen.
+    router.replace(ROUTES.safeToSpendReading);
   }
 
   return (

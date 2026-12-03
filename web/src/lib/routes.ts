@@ -2,6 +2,8 @@ import { suggestedSpendLimitCents } from "@/lib/plan/spend-limit";
 
 // Every screen address in one place, and the only places a visitor may be
 // sent after signing in.
+import type { GoalPreset } from "./goals/presets";
+
 export const ROUTES = {
   welcome: "/",
   cards: "/cards",
@@ -22,6 +24,10 @@ export const ROUTES = {
   startWelcome: "/start/welcome",
   startLinkBank: "/start/link-bank",
   startNextStep: "/start/next-step",
+  // After "Looks right?" (US-17, Demo Day steps 4 and 5): Pick a goal, then
+  // Your plan, then Home. No Figma frames yet.
+  startGoal: "/start/goal",
+  startPlan: "/start/plan",
   // The rejection guide (Figma Denial Overview frames).
   denied: "/denied",
   // The retired first-month plan: redirects to a card's setup list (old links).
@@ -40,6 +46,7 @@ export const ROUTES = {
   safeToSpend: "/safe-to-spend",
   safeToSpendConnect: "/safe-to-spend/connect",
   safeToSpendSetup: "/safe-to-spend/setup",
+  safeToSpendReading: "/safe-to-spend/reading",
   // Security and privacy (the "Soon" row of Profile, Figma 222:2282): the
   // Analytics switch and Delete my account.
   privacy: "/settings/privacy",
@@ -60,6 +67,14 @@ export const ROUTES = {
   // Every date that matters this month: card dates, bills and pay (Figma C1).
   calendar: "/calendar",
 } as const;
+
+// Pick a goal with one goal already picked and its suggestion filled in
+// (?preset=), as Home's next step "Start your emergency fund" opens it.
+export const PRESET_PARAM = "preset";
+
+export function startGoalPath(preset?: GoalPreset): string {
+  return preset ? `${ROUTES.startGoal}?${PRESET_PARAM}=${preset}` : ROUTES.startGoal;
+}
 
 // Your money's tabs: Today (how safe to spend adds up) or This month (the budget).
 export type YourMoneyTab = "today" | "month";
@@ -376,6 +391,9 @@ const NEXT_ALLOW_LIST: readonly string[] = [
   ROUTES.safeToSpend,
   ROUTES.safeToSpendConnect,
   ROUTES.safeToSpendSetup,
+  ROUTES.safeToSpendReading,
+  ROUTES.startGoal,
+  ROUTES.startPlan,
   ROUTES.settings,
   ROUTES.reminderSettings,
   ROUTES.accounts,

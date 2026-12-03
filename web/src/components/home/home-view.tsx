@@ -3,15 +3,16 @@ import ChevronRight from "@gravity-ui/icons/ChevronRight";
 import CircleCheck from "@gravity-ui/icons/CircleCheck";
 import CircleInfo from "@gravity-ui/icons/CircleInfo";
 import Comment from "@gravity-ui/icons/Comment";
-import CreditCard from "@gravity-ui/icons/CreditCard";
 import Hourglass from "@gravity-ui/icons/Hourglass";
 import Image from "next/image";
 import Link from "next/link";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
+import { CardArt } from "@/components/cards/card-art";
 import { ApprovalHeading, ApprovedCard, StarConfetti } from "@/components/home/approved-card";
 import { ComingUp } from "@/components/home/coming-up";
 import { DeniedCard } from "@/components/home/denied-card";
+import { NextStepCard } from "@/components/home/next-step-card";
 import { ReminderArrival } from "@/components/home/reminder-arrival";
 import { Greeting } from "@/components/home/greeting";
 import { UpdatedLine } from "@/components/home/updated-line";
@@ -22,11 +23,13 @@ import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { FitSignal } from "@/components/ui/fit-signal";
 import { StatusPill } from "@/components/ui/status-pill";
 import { findCard } from "@/lib/cards/catalog";
+import { cardRewards } from "@/lib/cards/rewards";
 import { cardDisplayName, cardTypeLabel, NO_CARD_FALLBACK, RESULT_HEADLINES } from "@/lib/copy/results";
 import { SENSITIVE } from "@/lib/analytics";
 import type { Application } from "@/lib/api/application";
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import type { ComingUpRow } from "@/lib/home/coming-up";
+import type { NextStep as PriorityStep } from "@/lib/home/next-step";
 import { ALL_REMINDERS_ON, celebrating, nextStatementLabel, paymentReminderOn, type CardDetail, type HomeState, type StarSettings } from "@/lib/home/state";
 import { moneyAmount } from "@/lib/money";
 import { quizProgress } from "@/lib/quiz/progress";
@@ -57,6 +60,10 @@ type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 // `waitingOnLetter` are the ids of denied cards still waiting on the issuer's
 // letter: among "Your other cards" they open the denial options, every other
 // denied card its plan.
+// `nextStep` is the one next step from the priority rules, right under safe
+// to spend; null leaves it out. It stands in for what it repeats: the bank
+// invite (Link your bank), the "Finish safe to spend" prompt (Check your
+// budget before the bank is read) and the quiz prompt (Find a card that fits).
 export function HomeView({
   state,
   initial,
@@ -64,6 +71,7 @@ export function HomeView({
   reminderSettings = ALL_REMINDERS_ON,
   celebrateId = null,
   fromReminder = null,
+  nextStep = null,
   sampleStars,
   safeToSpend,
   bankSandbox = true,
@@ -77,6 +85,7 @@ export function HomeView({
   reminderSettings?: StarSettings;
   celebrateId?: string | null;
   fromReminder?: ReminderKind | null;
+  nextStep?: PriorityStep | null;
   sampleStars?: number;
   safeToSpend?: SafeToSpend | null;
   bankSandbox?: boolean;
@@ -85,6 +94,8 @@ export function HomeView({
   waitingOnLetter?: readonly string[];
 }) {
   const celebrate = celebrating(state, celebrateId);
+  const repeatsMoneyCard = nextStep?.id === "link_bank" || (nextStep?.id === "check_budget" && safeToSpend?.answered === false);
+  const money = safeToSpend !== undefined && !repeatsMoneyCard ? <SafeToSpendHome safeToSpend={safeToSpend} preview={!celebrate} sandbox={bankSandbox} /> : null;
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       {/* No overflow clip on this column: Safari clips a fixed child to it, so
@@ -120,8 +131,14 @@ export function HomeView({
             sampleStars={sampleStars}
             today={today}
             waitingOnLetter={waitingOnLetter}
-            top={safeToSpend !== undefined ? <SafeToSpendHome safeToSpend={safeToSpend} preview={!celebrate} sandbox={bankSandbox} /> : null}
+            top={
+              <>
+                {money}
+                {nextStep ? <NextStepCard step={nextStep} /> : null}
+              </>
+            }
             ahead={<ComingUp rows={comingUp} />}
+            quizPrompt={nextStep?.id !== "find_a_card"}
           />
         </main>
         {celebrate ? <StarConfetti /> : null}
@@ -144,6 +161,7 @@ function HomeContent({
   waitingOnLetter,
   top,
   ahead,
+  quizPrompt,
 }: {
   state: HomeState;
   detail: CardDetail | null;
@@ -157,16 +175,18 @@ function HomeContent({
   // Coming up: right after the leading card's module (safe to spend stays
   // first, above the card module: Ben, Nov 15), before any other cards.
   ahead: ReactNode;
+  // False when the next step is Find a card that fits, which says the same.
+  quizPrompt: boolean;
 }) {
   if (state.kind === "no_quiz") {
     return (
       <>
         <div className="flex items-end justify-between gap-3">
-          <Greeting subtitle="Let’s find your first card." />
+          <Greeting subtitle="Let’s find a card that fits." />
           <MascotStill pose="idle" size={72} className="shrink-0" />
         </div>
         {top}
-        <QuizPrompt answered={state.answered} />
+        {quizPrompt ? <QuizPrompt answered={state.answered} /> : null}
         <Link
           href={ROUTES.addCard}
           className="min-h-11 content-center self-center text-body-s text-violet underline underline-offset-2 hover:text-violet-deep focus-visible:outline-2 focus-visible:outline-ring"
@@ -206,10 +226,10 @@ function HomeContent({
         {top}
         <StatusCard
           title={cardDisplayName(card)}
-          subtitle={cardTypeLabel(card)}
+          art={cardRewards(card.id)?.image ?? null}
+          line={cardTypeLabel(card)}
           badge={<FitSignal tier={fit.tier} className={SENSITIVE} />}
-          preview={{ name: cardDisplayName(card), kind: previewKind(card) }}
-          rows={[{ label: "Annual fee", value: moneyAmount(card.annualFeeCents) }]}
+          fact={{ label: "Annual fee", value: moneyAmount(card.annualFeeCents), number: true }}
           link={{ href: ROUTES.results, label: "See your match" }}
         />
         {likely ? (
@@ -275,7 +295,7 @@ function HomeContent({
   }
   return (
     <>
-      <Greeting subtitle="Here’s the latest on your first card application." />
+      <Greeting subtitle="Here’s the latest on your card application." />
       {top}
       <TrackedCard application={primary} />
       <TrackedNextStep application={primary} />
@@ -292,24 +312,16 @@ const PILLS: Record<Application["status"], string> = {
   rejected: "NOT APPROVED",
 };
 
-function previewKind(card: { secured: boolean; studentsOnly: boolean }): string {
-  if (card.secured) return "SECURED";
-  if (card.studentsOnly) return "STUDENT";
-  return "CREDIT";
-}
-
 // An applied card, waiting on the issuer's decision.
 function TrackedCard({ application }: { application: Application }) {
   const card = application.cardId ? findCard(application.cardId) : undefined;
-  const rows: Row[] = [{ label: "Decision", value: "Waiting to hear back" }];
 
   return (
     <StatusCard
       title={application.cardName}
-      subtitle={<UpdatedLine iso={application.statusUpdatedAt} />}
-      badge={<StatusPill className={SENSITIVE}>{PILLS[application.status]}</StatusPill>}
-      preview={{ name: application.cardName, kind: card ? previewKind(card) : "CREDIT" }}
-      rows={rows}
+      art={card ? (cardRewards(card.id)?.image ?? null) : null}
+      line={<AppliedLine application={application} />}
+      fact={{ label: "Decision", value: "Waiting to hear back" }}
       // A tracked card opens its card page (back returns Home). A card added
       // by hand that is not in the catalog has no page; its next step below
       // is the one action.
@@ -341,23 +353,35 @@ function TrackedNextStep({ application }: { application: Application }) {
   );
 }
 
-type Row = { label: string; value: string };
+// "Applied Nov 28", as the approved card says "Approved Oct 22". A card
+// tracked without an application date says how long since it was updated.
+function AppliedLine({ application }: { application: Application }) {
+  if (!application.appliedAt) return <UpdatedLine iso={application.statusUpdatedAt} />;
+  const day = new Date(application.appliedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return <span suppressHydrationWarning>Applied {day}</span>;
+}
 
-// The glowing card on Home: name, fit or status, card preview and detail rows.
+// Home's card for a match or an application waiting on the issuer, drawn as
+// the approved card is (Ben, Dec 1, after Katie's interview): a violet border
+// with no glow, the issuer's card art, the name and one line, then one fact
+// as label and value. Figma: Design Edits, "Home card: applied and match in
+// the approved-card style".
 function StatusCard({
   title,
-  subtitle,
+  art,
+  line,
   badge,
-  preview,
-  rows,
+  fact,
   link,
 }: {
   title: string;
-  subtitle: ReactNode;
-  // The fit signal for a match, the status pill for an application (G8).
-  badge: ReactNode;
-  preview: { name: string; kind: string };
-  rows: Row[];
+  // The issuer's card art (rewards.ts image); CardArt draws a plain card without it.
+  art: string | null;
+  line: ReactNode;
+  // The fit signal for a match, under the line.
+  badge?: ReactNode;
+  // number: drawn as the approved card's credit limit (the annual fee).
+  fact: { label: string; value: string; number?: boolean };
   // Makes the whole card a link: in interviews students tapped the match card
   // on Home and nothing happened (2026-10-21).
   link?: { href: string; label: string };
@@ -366,46 +390,34 @@ function StatusCard({
     <section
       aria-label={title}
       className={cn(
-        "flex flex-col gap-3 rounded-card bg-white p-5 shadow-glow-form",
+        "flex flex-col gap-3.5 rounded-card border-[1.5px] border-violet bg-white p-5",
         link && "relative transition-transform duration-200 has-[a:hover]:bg-off-white/40 motion-safe:has-[a:active]:scale-[0.99]",
       )}
     >
-      <div className="flex items-center gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-[3px] text-indigo-black">
-          <h2 className="font-heading text-h6 font-medium">{title}</h2>
-          <p className="text-body-s">{subtitle}</p>
+      <div className="flex items-center gap-3">
+        <CardArt src={art} sizes="56px" className="w-14" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h2 className="font-heading text-h6 font-medium text-navy">{title}</h2>
+          <p className={cn(SENSITIVE, "text-[13px] leading-normal text-indigo-black/70")}>{line}</p>
+          {badge}
         </div>
-        {badge}
+        {link ? (
+          // The link's box covers the whole card (after:inset-0), so a tap anywhere opens it.
+          <Link
+            href={link.href}
+            aria-label={link.label}
+            className="flex size-11 shrink-0 items-center justify-end text-indigo-black/70 outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
+          >
+            <ChevronRight aria-hidden="true" width={16} height={16} />
+          </Link>
+        ) : null}
       </div>
-      <div aria-hidden="true" className="flex h-28 flex-col justify-between rounded-input bg-off-white p-4">
-        <div className="flex items-start justify-between gap-3">
-          <p className="line-clamp-2 font-heading text-h6 font-medium text-navy">{preview.name}</p>
-          <CreditCard width={22} height={22} className="shrink-0 text-violet" />
-        </div>
-        <div className="flex items-end justify-between text-indigo-black">
-          <p className="font-number text-number-s whitespace-pre">{"••••  ••••  ••••"}</p>
-          <p className="text-body-s">{preview.kind}</p>
-        </div>
+      <div className="flex flex-col gap-0.5">
+        <p className="text-body-s text-indigo-black">{fact.label}</p>
+        <p className={cn(SENSITIVE, "text-navy", fact.number ? "font-number text-[2.25rem] leading-[2.75rem] font-semibold" : "font-heading text-h3 font-medium")}>
+          {fact.value}
+        </p>
       </div>
-      <div className="h-px bg-hairline" />
-      <dl className="flex flex-col gap-3">
-        {rows.map((row) => (
-          <div key={row.label} className="flex items-start justify-between gap-3 text-body-s">
-            <dt className="text-indigo-black">{row.label}</dt>
-            <dd className={cn(SENSITIVE, "font-semibold text-navy")}>{row.value}</dd>
-          </div>
-        ))}
-      </dl>
-      {link ? (
-        // The link's box covers the whole card (after:inset-0), so a tap anywhere opens it.
-        <Link
-          href={link.href}
-          className="flex min-h-11 items-center justify-between rounded-input text-body-s font-semibold text-violet outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
-        >
-          {link.label}
-          <ChevronRight aria-hidden="true" width={16} height={16} />
-        </Link>
-      ) : null}
     </section>
   );
 }
@@ -450,16 +462,18 @@ function NextStep({
   );
 }
 
-// "N questions to your first card" (Figma 407:442, drawn as a pop-up over the
+// "N questions to a card that fits" (Figma 407:442, drawn as a pop-up over the
 // MVP2 home). Shown inline on the MVP1 home with the system's type. The count
 // and the stars are the quiz's own (QUIZ_STEP_COUNT): the frame's 6 predates
 // the spending question, and the quiz says "Question 1 of 7". Once started it
 // counts what is left, as the quiz reopens on "Question 3 of 7" after two
 // answers ("5 more questions"), and one star is lit per answer; before that,
 // the first star is lit, as drawn. Words from quizProgress, as on Results.
+// Not "your first card", as drawn: it may not be the student's first
+// (Mikhaela, 2026-11-09), and Home cannot know before the quiz.
 function QuizPrompt({ answered }: { answered: number }) {
   const progress = quizProgress(answered);
-  const heading = `${progress.questions} to your first card`;
+  const heading = `${progress.questions} to a card that fits`;
   const lit = (index: number) => (answered === 0 ? index === 0 : index < answered);
   return (
     <section aria-labelledby="quiz-prompt" className="flex flex-col rounded-card bg-off-white p-5">

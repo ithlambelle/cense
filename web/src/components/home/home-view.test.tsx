@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UI_VERSION } from "@/lib/ui-version";
 import { listCards } from "@/lib/cards/catalog";
-import { RESULT_HEADLINES } from "@/lib/copy/results";
+import { cardDisplayName, RESULT_HEADLINES } from "@/lib/copy/results";
 import type { Application } from "@/lib/api/application";
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import { comingUpRows } from "@/lib/home/coming-up";
@@ -42,7 +42,10 @@ const link = (name: string) => screen.getByRole("link", { name }).getAttribute("
 describe("HomeView", () => {
   it("offers the quiz when nothing is saved, and to continue it when started", () => {
     const { unmount } = render(<HomeView state={homeState([], NONE, 0)} initial="M" />);
-    expect(screen.getByRole("heading", { name: `${QUIZ_STEP_COUNT} questions to your first card` })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: `${QUIZ_STEP_COUNT} questions to a card that fits` })).toBeTruthy();
+    // Never "your first card": it may not be the student's first (Mikhaela, Nov 9).
+    expect(screen.getByText("Let’s find a card that fits.")).toBeTruthy();
+    expect(screen.queryByText(/first card/)).toBeNull();
     expect(link("Start the quiz")).toBe("/quiz");
     unmount();
     render(<HomeView state={homeState([], computeResult({ under21: true }, cards), 1)} initial="M" />);
@@ -56,7 +59,7 @@ describe("HomeView", () => {
     expect(stars(fresh.container)).toEqual([true, ...Array(QUIZ_STEP_COUNT - 1).fill(false)]);
     fresh.unmount();
     const resumed = render(<HomeView state={homeState([], computeResult({ under21: true, incomeBand: "under_5k" }, cards), 2)} initial="M" />);
-    expect(screen.getByRole("heading", { name: `${QUIZ_STEP_COUNT - 2} more questions to your first card` })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: `${QUIZ_STEP_COUNT - 2} more questions to a card that fits` })).toBeTruthy();
     expect(stars(resumed.container)).toEqual([true, true, ...Array(QUIZ_STEP_COUNT - 2).fill(false)]);
   });
 
@@ -93,8 +96,11 @@ describe("HomeView", () => {
   });
 
   it("asks an applied student what the issuer decided", () => {
-    render(<HomeView state={homeState([app("applied")], NONE, 1)} initial="M" />);
-    expect(screen.getByText("APPLIED")).toBeTruthy();
+    render(<HomeView state={homeState([app("applied", { appliedAt: "2026-11-28T15:00:00.000Z" })], NONE, 1)} initial="M" />);
+    const card = screen.getByRole("region", { name: "Student Cash Card" });
+    expect(within(card).getByText("Applied Nov 28")).toBeTruthy();
+    expect(within(card).getByText("Decision")).toBeTruthy();
+    expect(within(card).getByText("Waiting to hear back")).toBeTruthy();
     expect(link("Update my status")).toBe(`/applications/${ID}`);
   });
 
@@ -105,6 +111,29 @@ describe("HomeView", () => {
       "By law, an issuer has to tell you its decision within 30 days of getting your completed application.",
       "Don’t apply for other cards while you wait. Each application can lower your score a little.",
     ]);
+  });
+
+  it("draws the applied and match cards as the approved card is: a violet border, no glow, the issuer's art", () => {
+    const applied = { cardId: "discover-it-student-cash-back", appliedAt: "2026-11-28T15:00:00.000Z" };
+    const { unmount } = render(<HomeView state={homeState([app("applied", applied)], NONE, 1)} initial="M" />);
+    const card = screen.getByRole("region", { name: "Student Cash Card" });
+    expect(card.className).toContain("border-violet");
+    expect(card.className).not.toContain("shadow-glow");
+    expect(card.querySelector("img")?.getAttribute("src")).toContain("discover-it-student-cash-back");
+    unmount();
+    const state = homeState([], computeResult(ALL_SIX, cards), 1);
+    if (state.kind !== "matched") throw new Error("expected a match");
+    render(<HomeView state={state} initial="M" />);
+    const match = screen.getByRole("region", { name: cardDisplayName(state.result.card) });
+    expect(match.className).not.toContain("shadow-glow");
+    expect(within(match).getByText("Annual fee")).toBeTruthy();
+    expect(within(match).getByText("$0")).toBeTruthy();
+    expect(within(match).queryByText("STUDENT")).toBeNull();
+  });
+
+  it("says how long since an update when a tracked card has no application date", () => {
+    render(<HomeView state={homeState([app("applied")], NONE, 1)} initial="M" />);
+    expect(screen.getByText("Application updated today")).toBeTruthy();
   });
 
   it("makes a catalog card on Home one link to its card page, and leaves a hand-added card to its next step", () => {
@@ -266,7 +295,7 @@ describe("HomeView", () => {
     const list = screen.getByRole("list", { name: "Coming up" });
     expect(within(list).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Nov 13  Statement closesDiscover · pay down to $150", `/applications/${ID}/reminders`],
-      ["Nov 15  Rent, $650You cover it · you typed this", "/safe-to-spend"],
+      ["Nov 15  Rent, $650You cover it", "/safe-to-spend"],
       ["Dec 6  Payment dueAutopay is off. Set it up", `/applications/${ID}/setup/autopay`],
     ]);
     // After the approved card's module.
