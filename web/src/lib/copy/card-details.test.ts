@@ -56,6 +56,12 @@ describe("rewardsSummary", () => {
     expect(rewardsSummary(rewards)).toBe("Up to 3x points, 1x on the rest");
   });
 
+  it("writes miles when the issuer calls its points miles", () => {
+    expect(rewardsSummary(rewardsFor("capital-one-ventureone"))).toBe("Up to 5x miles, 1.25x on the rest");
+    expect(rewardsSummary(rewardsFor("discover-it-miles"))).toMatch(/miles/);
+    expect(rewardsSummary(rewardsFor("discover-it-miles"))).not.toMatch(/points/);
+  });
+
   it("says a flat rate is on everything", () => {
     const rewards: CardRewards = {
       ...rewardsFor("discover-it-student-cash-back"),

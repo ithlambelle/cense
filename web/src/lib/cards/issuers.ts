@@ -84,8 +84,10 @@ export const ISSUERS = {
     ],
     source: { url: "https://www.chase.com/digital/customer-service/helpful-tips/credit-cards/mobile/set-up-autopay", verifiedAt: "2026-11-08" },
   },
-  // The Chime card is paid from the student's Chime account, not a bank
-  // account elsewhere: Safer Credit Building pays the balance from it.
+  // Chime Card autopay is Safer Credit Building, which "automatically pays
+  // your full statement balance each month on your due date" (Chime's Chime
+  // Card help page, Dec 1). The old Credit Builder page this replaced was for
+  // a legacy card.
   Chime: {
     name: "Chime",
     site: { label: "chime.com", url: "https://www.chime.com" },
@@ -93,10 +95,10 @@ export const ISSUERS = {
     playStoreUrl: "https://play.google.com/store/apps/details?id=com.onedebit.chime",
     steps: [
       { title: "Open Chime", detail: "In the app." },
-      { title: "Find autopay", detail: "Profile, then Account details, then Safer Credit Building." },
-      { title: "Turn it on", detail: "Chime pays your card from your Chime account. Keep enough in it." },
+      { title: "Find autopay", detail: "Profile, then Account details, then Chime Card payment, then Safer Credit Building." },
+      { title: "Turn it on", detail: "It pays your full statement balance on your due date." },
     ],
-    source: { url: "https://help.chime.com/how-do-i-pay-off-my-credit-builder-card-statement-723d43b2", verifiedAt: "2026-11-08" },
+    source: { url: "https://help.chime.com/explore-products-ad7f967f/chime-card-06d75c3f/pay-your-chime-card-statement-de0341d5", verifiedAt: "2026-12-01" },
   },
 } as const satisfies Record<string, Issuer>;
 

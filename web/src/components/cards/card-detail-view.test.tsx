@@ -165,7 +165,7 @@ describe("CardDetailView, a card the student does not have (K2)", () => {
   });
 
   it("shows note N1 for a card that runs a credit check and has no preapproval", () => {
-    const card = catalogCard("apple-card");
+    const card = catalogCard("bofa-bankamericard-secured");
     expect(card.runsCreditCheck).toBe(true);
     expect(card.preapprovalUrl).toBeNull();
     render(<CardDetailView card={card} signedIn />);
