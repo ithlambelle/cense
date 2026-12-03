@@ -40,7 +40,8 @@ insert into disconnect_inventory values
   ('public.penny_asks', 'kept', 'Ask Penny limit records, purged within 4 days'),
   ('public.confirmation_email_sends', 'kept', 'email limit records, purged within 4 days'),
   ('public.auth_throttle_events', 'kept', 'sign-in limit records, hashed, not tied to a student'),
-  ('public.reminder_refresh_state', 'kept', 'reminder planning bookkeeping, not bank data');
+  ('public.reminder_refresh_state', 'kept', 'reminder planning bookkeeping, not bank data'),
+  ('public.goals', 'kept', 'the student''s own goal, not bank data (20261126150200)');
 
 -- 1. The inventory matches the database exactly.
 select is_empty(
