@@ -38,13 +38,6 @@ export function overSuggestion(picked: number | null, other: string, suggestedCe
   return cents !== null && cents > suggestedCents;
 }
 
-// True when the amount picked, or typed in "Another amount", is over the 30%
-// suggestion. An amount that cannot be read yet is not.
-export function overSuggestion(picked: number | null, other: string, suggestedCents: number): boolean {
-  const cents = picked ?? dollarsToCents(other, { minCents: 1, maxCents: Number.MAX_SAFE_INTEGER });
-  return cents !== null && cents > suggestedCents;
-}
-
 export function SpendLimitPick({
   applicationId,
   creditLimitCents,
