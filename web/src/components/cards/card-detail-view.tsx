@@ -131,7 +131,7 @@ export function CardDetailView({
                 ) : null,
               ]
             : [
-                signedIn ? <FitRow key="fit" fit={fit} estimate={estimate} /> : null,
+                signedIn ? <FitRow key="fit" fit={fit} estimate={estimate} pointName={rewards?.pointName} /> : null,
                 <MatchSections key="match" card={card} rewards={rewards} estimate={estimate} fit={signedIn ? fit : null} />,
               ]}
           {/* The frames' spacer: the buttons sit at the bottom of a short page. */}
@@ -146,6 +146,7 @@ export function CardDetailView({
               name: card.name,
               preapprovalUrl: card.preapprovalUrl,
               referralDisclosure: card.referralDisclosure,
+              openToNewApplicants: card.openToNewApplicants,
             }}
             signedIn={signedIn}
             tracked={yours !== null}
@@ -200,9 +201,9 @@ function Body({ children }: { children: ReactNode }) {
 
 // K2's fit row (821:8805): the Fit meter, then the year-one estimate in Inter
 // Medium 14 at 70%. The meter only for a likely fit or a stretch, as on Your match.
-function FitRow({ fit, estimate }: { fit: CardFit | null; estimate: YearOneEstimate | null }) {
+function FitRow({ fit, estimate, pointName }: { fit: CardFit | null; estimate: YearOneEstimate | null; pointName?: string }) {
   const tier = fit && fit.tier !== "not_yet" ? fit.tier : null;
-  const value = estimateShort(estimate);
+  const value = estimateShort(estimate, pointName);
   if (!tier && !value) return null;
   return (
     // Restates the student's answers: masked from session replay.
@@ -293,7 +294,7 @@ function issuerSection(card: Card): Section | null {
 // rate in the issuer's words, and the sign-up bonus.
 function rewardsSection(rewards: CardRewards | null, estimate: YearOneEstimate | null): Section | null {
   if (!rewards) return null;
-  const yearOne = valueLine(estimate);
+  const yearOne = valueLine(estimate, rewards.pointName);
   return {
     value: "rewards",
     node: (

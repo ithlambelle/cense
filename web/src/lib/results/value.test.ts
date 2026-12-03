@@ -217,3 +217,79 @@ describe("estimateYearOne", () => {
     expect(profile).toEqual(DINING_AND_GROCERIES);
   });
 });
+
+// Dec 1: an issuer category that is only part of a quiz area (fast food in
+// food and dining) earns on that part's share of the area
+// (VALUE_ASSUMPTIONS.categoryShares). Each part, and what the parts leave,
+// earns the best rate that covers it.
+describe("estimateYearOne with partial categories", () => {
+  // $4,200 a year: with one area picked, 60% ($2,520) is on it, 40% elsewhere.
+  const area = 2_520_00;
+  const elsewhere = 1_680_00;
+  const shares = VALUE_ASSUMPTIONS.categoryShares;
+  const profile = (category: SpendingProfile["categories"][number]): SpendingProfile => ({ categories: [category], band: "200_to_500" });
+
+  it("counts a fast food rate on fast food's share of dining only", () => {
+    const card = rewards([rate(1, "all"), rate(5, ["food-and-dining"], { partOf: { "food-and-dining": ["fast-food"] } })]);
+    const expected = Math.round(area * shares["fast-food"] * 0.05 + area * (1 - shares["fast-food"]) * 0.01 + elsewhere * 0.01);
+    expect(estimateYearOne(card, profile("food-and-dining"))?.rewardsCents).toBe(expected);
+    expect(estimateYearOne(card, profile("food-and-dining"))?.drivers).toEqual(["food-and-dining"]);
+  });
+
+  it("gives the rest of the area to a rate on the whole area", () => {
+    const card = rewards([
+      rate(1, "all"),
+      rate(2, ["food-and-dining"]),
+      rate(5, ["food-and-dining"], { partOf: { "food-and-dining": ["fast-food"] } }),
+    ]);
+    const expected = Math.round(area * shares["fast-food"] * 0.05 + area * (1 - shares["fast-food"]) * 0.02 + elsewhere * 0.01);
+    expect(estimateYearOne(card, profile("food-and-dining"))?.rewardsCents).toBe(expected);
+  });
+
+  it("adds rates on different parts, which never overlap, and leaves the rest at the base rate", () => {
+    // U.S. Bank Cash+: 5% on fast food and 2% on restaurants that exclude it.
+    const card = rewards([
+      rate(1, "all"),
+      rate(5, ["food-and-dining"], { partOf: { "food-and-dining": ["fast-food"] } }),
+      rate(2, ["food-and-dining"], { partOf: { "food-and-dining": ["full-service"] } }),
+    ]);
+    const rest = 1 - shares["fast-food"] - shares["full-service"];
+    const expected = Math.round(
+      area * shares["fast-food"] * 0.05 + area * shares["full-service"] * 0.02 + area * rest * 0.01 + elsewhere * 0.01,
+    );
+    expect(estimateYearOne(card, profile("food-and-dining"))?.rewardsCents).toBe(expected);
+  });
+
+  it("counts a rate on two parts of an area on both", () => {
+    // Bank of America: online shopping, including streaming.
+    const card = rewards([
+      rate(1, "all"),
+      rate(3, ["shopping-and-subscriptions"], { partOf: { "shopping-and-subscriptions": ["online-shopping", "streaming"] } }),
+    ]);
+    const covered = shares["online-shopping"] + shares.streaming;
+    const expected = Math.round(area * covered * 0.03 + area * (1 - covered) * 0.01 + elsewhere * 0.01);
+    expect(estimateYearOne(card, profile("shopping-and-subscriptions"))?.rewardsCents).toBe(expected);
+  });
+
+  it("puts a pick-one rate where its share earns the most", () => {
+    // 5% on fast food's share of dining, or 5% on all of groceries.
+    const both: SpendingProfile = { categories: ["food-and-dining", "groceries"], band: "200_to_500" };
+    const card = rewards([
+      rate(1, "all"),
+      rate(5, ["food-and-dining", "groceries"], { pickOne: true, partOf: { "food-and-dining": ["fast-food"] } }),
+    ]);
+    const half = area / 2;
+    // On groceries it earns 5% on all $1,260; on dining, only fast food's share.
+    const expected = Math.round(half * 0.05 + half * 0.01 + elsewhere * 0.01);
+    expect(estimateYearOne(card, both)?.rewardsCents).toBe(expected);
+    expect(estimateYearOne(card, both)?.drivers).toEqual(["groceries"]);
+  });
+
+  it("keeps the parts of each area under the whole area", () => {
+    for (const parts of Object.values(VALUE_ASSUMPTIONS.areaParts)) {
+      const total = parts.reduce((sum, part) => sum + shares[part], 0);
+      expect(total).toBeLessThan(1);
+      for (const part of parts) expect(shares[part]).toBeGreaterThan(0);
+    }
+  });
+});

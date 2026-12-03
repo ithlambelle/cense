@@ -17,7 +17,8 @@ export type BankGroup = {
 const PART_OF: Record<string, string> = { Discover: "Capital One" };
 
 const NOTES: Record<string, string> = {
-  Discover: "Now part of Capital One. You still apply, sign in and pay with Discover.",
+  // Dec 1: Discover's apply and preapproval pages are Capital One's now.
+  Discover: "Now part of Capital One. Applications go through Capital One.",
 };
 
 const starterCount = (group: BankGroup) => group.cards.filter((card) => card.catalogRole === "recommend").length;
@@ -27,7 +28,8 @@ const starterCount = (group: BankGroup) => group.cards.filter((card) => card.cat
 // each part in catalog order.
 export function groupCardsByBank(cards: Card[]): BankGroup[] {
   const byBank = new Map<string, Card[]>();
-  for (const card of cards) {
+  // A card the issuer no longer opens is left out of browsing.
+  for (const card of cards.filter((entry) => entry.openToNewApplicants)) {
     const list = byBank.get(card.brand) ?? [];
     list.push(card);
     byBank.set(card.brand, list);

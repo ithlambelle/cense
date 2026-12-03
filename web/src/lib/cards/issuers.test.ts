@@ -44,8 +44,10 @@ describe("issuer link-out data", () => {
     }
   });
 
-  it("words Chime's steps for a card paid from the Chime account", () => {
-    expect(ISSUERS.Chime.steps[2].detail).toContain("Chime account");
+  it("gives Chime's current Chime Card path, not the legacy Credit Builder one", () => {
+    expect(ISSUERS.Chime.steps[1].detail).toContain("Chime Card payment");
+    expect(ISSUERS.Chime.steps[2].detail).toBe("It pays your full statement balance on your due date.");
+    expect(ISSUERS.Chime.source.url).not.toContain("credit-builder");
   });
 
   it("has nothing for a brand without steps, or no brand", () => {

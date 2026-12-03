@@ -16,6 +16,9 @@ export async function POST(request: Request): Promise<Response> {
 
   const card = findCard(parsed.data.cardId);
   if (!card) return apiError(404, "not_found", "Card not found.");
+  if (!card.openToNewApplicants) {
+    return apiError(409, "card_closed", "This card no longer takes applications.");
+  }
 
   const url = parsed.data.kind === "preapproval" ? card.preapprovalUrl : card.applyUrl;
   if (!url) {

@@ -18,13 +18,14 @@ import type { ApiData } from "@/lib/api-client/client";
 import { applyAtLabel, PREAPPROVAL_LABEL, PREAPPROVAL_LINE, referralDisclosure } from "@/lib/copy/issuer";
 import { cardDisplayName } from "@/lib/copy/results";
 import { cardPath, signInPath } from "@/lib/routes";
+import { closedLine } from "@/lib/copy/issuer";
 import { cn } from "@/lib/utils";
 
 // Only the fields this client component reads, so the rest of the catalog
 // entry (such as its evidence links) is never sent to the browser.
 type IssuerCard = Pick<
   ApiData<"/cards/{id}", "get">,
-  "id" | "brand" | "name" | "preapprovalUrl" | "referralDisclosure"
+  "id" | "brand" | "name" | "preapprovalUrl" | "referralDisclosure" | "openToNewApplicants"
 >;
 
 type IssuerActionsProps = {
@@ -80,6 +81,9 @@ export function IssuerActions({ card, signedIn, tracked = false }: IssuerActions
   // or were denied. The question and confirmation above still show, so
   // "Saved as applied" stays after the save makes the card tracked.
   if (tracked) return null;
+
+  // The issuer closed the card: its apply link now lands on their home page.
+  if (!card.openToNewApplicants) return <NoteLine>{closedLine(card.brand)}</NoteLine>;
 
   return (
     <div className="flex flex-col gap-3">
