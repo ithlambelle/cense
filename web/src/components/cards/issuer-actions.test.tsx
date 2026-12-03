@@ -119,6 +119,12 @@ describe("IssuerActions", () => {
     expect(sheet.textContent).toContain("A preapproval is not a final decision.");
   });
 
+  it("shows a closed card's note instead of the hand-off", () => {
+    render(<IssuerActions signedIn card={{ ...card, openToNewApplicants: false }} />);
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(screen.getByText("Sample Bank no longer takes applications for this card.")).toBeTruthy();
+  });
+
   it("shows only Apply, as the primary, when there is no preapproval check", () => {
     render(<IssuerActions signedIn card={{ ...card, preapprovalUrl: null }} />);
     const buttons = screen.getAllByRole("button");
