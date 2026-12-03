@@ -391,6 +391,15 @@ registry.registerPath({
 const safeToSpendContract = registry.register("SafeToSpend", safeToSpendSchema);
 const safeToSpendResponses = { 503: failure("Data unavailable or safe to spend off"), 401: failure("Sign-in required") };
 registry.registerPath({
+  method: "post", path: "/bank-link/webhook", operationId: "receiveBankWebhook",
+  summary: "Receive a Plaid-signed bank update; no student session",
+  request: { headers: z.object({ "plaid-verification": z.string() }), body: { content: { "application/json": { schema: z.object({
+    webhook_type: z.string(), webhook_code: z.string(), item_id: z.string(), environment: z.enum(["sandbox", "production"]),
+  }).passthrough() } } } },
+  responses: { 200: { description: "Verified update received", content: { "application/json": { schema: z.object({ received: z.literal(true) }) } } },
+    400: { description: "Invalid payload" }, 401: { description: "Invalid Plaid signature" }, 413: { description: "Body too large" }, 503: { description: "Updates unavailable" } },
+});
+registry.registerPath({
   method: "post", path: "/bank-link/link-token", operationId: "createBankLinkToken",
   summary: "Create a Plaid Link token: a new bank, or update mode for one that needs a new sign-in",
   description: "With PLAID_ENV production, only pilot students get one (403 pilot_only), and a new bank only while their allowance and the pilot's Item budget have room (503 bank_link_full).",

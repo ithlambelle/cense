@@ -92,7 +92,7 @@ export function AccountsView({ data, canLink = true, canUpdate = true, sandbox =
     const token = await createLinkToken();
     if (token.kind === "signed-out") return router.replace(signInPath(ROUTES.accounts));
     if (token.kind === "failed") return finish({ kind: "error", text: token.message });
-    const outcome = await openLink(token.data.linkToken);
+    const outcome = await openLink(token.data.linkToken, { mode: token.data.mode, studentId: token.data.studentId, expiration: token.data.expiration });
     if (outcome.kind === "cancelled") return finish({ kind: "info", text: "Your bank is still waiting for you to sign in." });
     if (outcome.kind !== "connected") return finish({ kind: "error", text: "The bank connection didn’t finish. Please try again." });
     const result = await refreshBank();

@@ -248,7 +248,8 @@ describe("Your money, Today (709:1520)", () => {
   });
 
   it("sends a broken bank link to Accounts instead of showing a number", () => {
-    render(<YourMoneyView tab="today" data={{ ...DATA, status: "reconnect_needed" }} budget={null} today="2026-11-05" />);
+    render(<YourMoneyView tab="today" data={{ ...DATA, status: "reconnect_needed", bankUpdateAt: "2026-10-25T16:00:00Z" }} budget={null} today="2026-11-05" />);
+    expect(screen.queryByText("Your bank has new activity. Refresh to update your numbers.")).toBeNull();
     expect(hero().textContent).not.toContain("a day");
     expect(screen.getByRole("link", { name: "Reconnect your bank" }).getAttribute("href")).toBe("/settings/accounts");
   });

@@ -56,7 +56,7 @@ describe("POST /bank-link/link-token", () => {
     access("open");
     const response = await POST();
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ linkToken: "link-production-1", expiration: "2026-11-26T12:00:00.000Z", mode: "create" });
+    expect(await response.json()).toEqual({ studentId: "student-1", linkToken: "link-production-1", expiration: "2026-11-26T12:00:00.000Z", mode: "create" });
     expect(plaid.createLinkToken).toHaveBeenCalledWith(PRODUCTION, "student-1", undefined);
   });
 
