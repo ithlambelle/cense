@@ -116,10 +116,13 @@ test("a student picks Emergency fund with the suggestion, accepts the plan, and 
   // Nothing changes safe to spend until the plan is accepted.
   expect((await safeToSpend(page)).setAsideCents).toBe(0);
 
-  // Rent changes in another tab while Your plan is open.
-  const edited = before.bills.map((bill) => (bill.bill === "rent" ? { ...bill, monthlyCents: 70_000 } : bill));
+  // Rent changes in another tab while Your plan is open. Low enough that the
+  // number is still above $0 a day after the set-aside: since #143 every bill
+  // counts in its 30 days, and at $700 the stand-in student is already at $0.
+  const edited = before.bills.map((bill) => (bill.bill === "rent" ? { ...bill, monthlyCents: 10_000 } : bill));
   expect((await page.request.put("/api/v1/safe-to-spend/answers", { data: { bills: edited, setAsideCents: 0 } })).status()).toBe(200);
   const mid = await safeToSpend(page);
+  expect(mid.leftCents).toBeGreaterThan(16_667 + 3_000);
 
   // Accept: only the set-aside is written, so the rent saved in the other tab
   // stays, and Home's number is the new one.
