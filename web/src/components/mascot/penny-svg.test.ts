@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
 import { PENNY_ANIMATIONS } from "./penny-animations";
+for (const [dir, limit] of [["rigs", 1_100_000], ["rigs/sm", 100_000]] as const)
 for (const pose of Object.keys(PENNY_ANIMATIONS)) {
- it(`${pose} ships a self-contained finite SVG with reduced-motion support`, () => {
-  const svg = readFileSync(resolve(process.cwd(), "public/mascot/astro-pig/rigs", `${pose}.svg`), "utf8");
+ it(`${dir}/${pose} ships a self-contained finite SVG with reduced-motion support`, () => {
+  const svg = readFileSync(resolve(process.cwd(), "public/mascot/astro-pig", dir, `${pose}.svg`), "utf8");
   const document = new DOMParser().parseFromString(svg, "image/svg+xml");
   expect(document.querySelector("parsererror")).toBeNull();
   expect(document.documentElement.getAttribute("viewBox")).toBeTruthy();
@@ -17,6 +18,6 @@ for (const pose of Object.keys(PENNY_ANIMATIONS)) {
   expect(css).not.toMatch(/@import|url\s*\(/i);
   expect(css).toContain("prefers-reduced-motion: reduce");
   expect(css).toContain("animation: none !important");
-  expect(svg.length).toBeLessThan(1_100_000);
+  expect(svg.length).toBeLessThan(limit);
  });
 }

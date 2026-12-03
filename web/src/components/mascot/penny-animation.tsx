@@ -22,7 +22,12 @@ export function PennyAnimation({ pose, size, height = size, className, priority 
   // request that larger file. The browser chooses using the actual slot size.
   const hero = size > 128 && (pose === "hello" || pose === "proud");
   const play = replay === undefined ? "" : `?play=${replay}`;
-  const svg = `/mascot/astro-pig/rigs/${pose}.svg${play}`;
+  // Up to 128 CSS px (Learn's avatar, the thinking Penny, the gallery) the
+  // small rig is enough: its layers are 256 px, about 65 KB instead of 920 KB,
+  // and look the same at 3x (scripts/shrink-penny-rigs.py). Larger slots
+  // (welcome) keep the full 1024 px layers.
+  const rig = size <= 128 ? "rigs/sm" : "rigs";
+  const svg = `/mascot/astro-pig/${rig}/${pose}.svg${play}`;
   const still = `${base}-still.png`;
   const stillSet = hero ? `${still} 256w, ${base}-still@2x.png 512w` : undefined;
   return (

@@ -22,7 +22,14 @@ describe("PennyAnimation", () => {
   it("does not send a large welcome export to small Penny icons", () => {
     const { container } = render(<PennyAnimation pose="hello" size={60} />);
     expect(container.querySelector("img")?.getAttribute("srcset")).toBeNull();
-    expect(container.querySelector("img")?.getAttribute("src")).toBe("/mascot/astro-pig/rigs/hello.svg");
+    // The small rig: 256 px layers, about 65 KB instead of 920 KB.
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("/mascot/astro-pig/rigs/sm/hello.svg");
+  });
+  it("uses the small rig up to 128 px and the full one above", () => {
+    const src = (size: number) => render(<PennyAnimation pose="thinking" size={size} />).container.querySelector("img")?.getAttribute("src");
+    expect(src(48)).toBe("/mascot/astro-pig/rigs/sm/thinking.svg");
+    expect(src(128)).toBe("/mascot/astro-pig/rigs/sm/thinking.svg");
+    expect(src(129)).toBe("/mascot/astro-pig/rigs/thinking.svg");
   });
   it("loads a still instead of decoding animation when not playing", () => {
     const { container } = render(<PennyAnimation pose="sleepy" size={60} animate={false} />);
