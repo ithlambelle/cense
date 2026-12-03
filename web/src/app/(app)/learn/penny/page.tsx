@@ -17,6 +17,7 @@ export default async function PennyPage({ searchParams }: PageProps<"/learn/penn
   const initialAnswerId = typeof answer === "string" && findAnswer(answer) ? answer : null;
   return (
     <PennyChat
+      lessonVisuals={process.env.CENSE_PENNY_LEARNING_UI === "true"}
       // A new ?answer= starts a new conversation rather than keeping the old one.
       key={initialAnswerId ?? "new"}
       initialAnswerId={initialAnswerId}
