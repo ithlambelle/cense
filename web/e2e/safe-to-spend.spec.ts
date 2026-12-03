@@ -8,6 +8,7 @@ import type { Server } from "node:http";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { axeChecker, blockExternalRequests, signUp, uniqueEmail } from "./helpers";
+import { lastFullMonth } from "../src/lib/budget/lines";
 import { asStudent } from "./support/data-api";
 import {
   behavior,
@@ -19,6 +20,9 @@ import {
   startFakePlaid,
   type LinkOutcome,
 } from "./support/fake-plaid";
+
+const dueInTenDays = () =>
+  new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", day: "numeric" }).format(new Date(Date.now() + 10 * 86_400_000));
 
 let plaid: Server;
 
@@ -61,7 +65,9 @@ async function answerWhoCovers(page: Page, checkA11y?: (screen: string) => Promi
     // Progress is the card quiz's bar; screen readers hear the step (Ben, Nov 15).
     await expect(page.getByText(`Question ${index + 1} of 6`)).toHaveCount(1);
     await expect(page.getByText(/· \d of 5|^Next:|^Preview$/)).toHaveCount(0);
-    if (index === 0 && checkA11y) {
+    // Answers arrive filled in from the bank (step L1); a blank one still asks.
+    const prefilled = (await page.getByRole("group", { name: step.title }).getByRole("button", { pressed: true }).count()) > 0;
+    if (index === 0 && checkA11y && !prefilled) {
       // Continue with nothing picked asks for a pick and stays.
       await page.getByRole("button", { name: "Continue" }).click();
       await expect(page.getByRole("main").getByRole("alert")).toContainText("Pick who covers your rent.");
@@ -72,44 +78,69 @@ async function answerWhoCovers(page: Page, checkA11y?: (screen: string) => Promi
       const field = page.getByLabel(step.amount.label);
       if (index === 0) {
         // An amount is needed for "Me": empty is refused.
+        await field.fill("");
         await page.getByRole("button", { name: "Continue" }).click();
         await expect(page.getByRole("main").getByRole("alert")).toContainText("Enter an amount");
       }
       await field.fill(step.amount.value);
-      // Due on the 31st, so the bill is always still to come this month and
-      // the number does not depend on the day the test runs.
+      // Due ten days from now, so the bill lands exactly once in the next 30
+      // days and the number does not depend on the day the test runs.
       if (index === 0) {
+        await page.getByLabel("Due on day").fill("");
         await page.getByRole("button", { name: "Continue" }).click();
         await expect(page.getByRole("main").getByRole("alert")).toContainText("Enter a day from 1 to 31.");
       }
-      await page.getByLabel("Due on day").fill("31");
+      await page.getByLabel("Due on day").fill(dueInTenDays());
     }
     await page.getByRole("button", { name: "Continue" }).click();
   }
   await expect(page.getByRole("heading", { level: 1, name: "Anything to keep aside each month?" })).toBeVisible();
-  if (checkA11y) await checkA11y("safe to spend: set aside");
+  if (checkA11y) {
+    // D4 (709:1427): the amount is left out of the number.
+    await expect(page.getByText("Savings or a cushion. We leave this out of your Safe to spend.")).toBeVisible();
+    await checkA11y("safe to spend: set aside");
+  }
   await page.getByLabel("Set aside each month").fill("50");
   await page.getByRole("button", { name: "See safe to spend" }).click();
   await expect(page).toHaveURL(/\/home$/);
 }
 
+// Right after linking, Cense reads the bank and answers the questions itself
+// (step L1, Ben Nov 21). These journeys check the questions, so they take
+// "Fix something" from the finished reading screen. A bank that has sent no
+// history yet is not answered from: the reading says so and offers the
+// questions instead (thin).
+async function throughReadingToQuestions(page: Page, { thin = false } = {}) {
+  await expect(page).toHaveURL(/\/safe-to-spend\/reading$/);
+  if (thin) {
+    await expect(page.getByRole("heading", { level: 1, name: "Your bank is still catching up" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Looks right" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Answer a few questions" }).click();
+  } else {
+    await expect(page.getByRole("heading", { level: 1, name: "Here’s what we found" })).toBeVisible();
+    await page.getByRole("link", { name: "Fix something" }).click();
+  }
+  await expect(page).toHaveURL(/\/safe-to-spend\/setup/);
+}
+
 // A new student who has linked the stand-in bank and answered, on Home.
-async function linkedStudent(page: Page, journey: string) {
+async function linkedStudent(page: Page, journey: string, options: { thin?: boolean } = {}) {
   const checkA11y = axeChecker(page);
   await signUp(page, uniqueEmail(journey), checkA11y);
   await page.goto("/safe-to-spend/connect");
-  await page.getByRole("button", { name: "Connect (Preview)" }).click();
-  await expect(page).toHaveURL(/\/safe-to-spend\/setup/);
+  await page.getByRole("button", { name: "Link your bank" }).click();
+  await throughReadingToQuestions(page, options);
   await answerWhoCovers(page);
   await expect(safeToSpendCard(page)).toContainText(DAILY);
   return checkA11y;
 }
 
-// A day in the last full calendar month, where the stand-in bank's
-// transactions are, as YYYY-MM-DD.
+// The last full calendar month on the app's calendar (Eastern), where the
+// stand-in bank's transactions are, as YYYY-MM-01. The app's own helper, so the
+// test asks for the same month as This month: a UTC month disagreed with it
+// from 7 PM ET on a month's last day until midnight.
 function lastMonth(): string {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15)).toISOString().slice(0, 10);
+  return lastFullMonth();
 }
 
 // Exact: the invite's region is "See what’s safe to spend".
@@ -147,14 +178,14 @@ test("a student links the sandbox bank, says who covers what, and sees safe to s
   expect(await apiStatus(page)).toBe(404);
   await invite.getByRole("link", { name: "Try it" }).click();
 
-  // Consent (222:2041), then the stand-in Link connects.
+  // Link your bank (Flow 5 C1, 821:9643), then the stand-in Link connects.
   await expect(page).toHaveURL(/\/safe-to-spend\/connect$/);
-  await expect(page.getByRole("heading", { level: 1, name: "See what’s safe to spend" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Link your bank" })).toBeVisible();
   await expect(page.getByText("Sandbox only, no live data")).toBeVisible();
-  await expect(page.getByText("We never see your password")).toBeVisible();
+  await expect(page.getByText("We never see your bank login.")).toBeVisible();
   await checkA11y("safe to spend: connect");
-  await page.getByRole("button", { name: "Connect (Preview)" }).click();
-  await expect(page).toHaveURL(/\/safe-to-spend\/setup/);
+  await page.getByRole("button", { name: "Link your bank" }).click();
+  await throughReadingToQuestions(page);
 
   // Who covers what (222:2090), then the set-aside, then Home.
   await answerWhoCovers(page, checkA11y);
@@ -177,7 +208,9 @@ test("a student links the sandbox bank, says who covers what, and sees safe to s
   await expect(page.getByRole("heading", { level: 1, name: "Your money" })).toBeVisible();
   const bank = page.getByRole("list", { name: "From your bank" });
   await expect(bank.getByRole("listitem").filter({ hasText: "Cash in checking" })).toContainText("$1,240");
-  await expect(bank.getByRole("listitem").filter({ hasText: "Card balances" })).toContainText("$310");
+  // One card: which card it is.
+  await expect(bank.getByRole("listitem").filter({ hasText: "Card balance" })).toContainText("Plaid Credit Card ending in 3333");
+  await expect(bank.getByRole("listitem").filter({ hasText: "Card balance" })).toContainText("$310");
   await expect(page.getByLabel("Rent each month")).toHaveValue("650");
   await expect(page.getByLabel("Phone each month")).toHaveValue("40");
   await expect(page.getByLabel("Savings goal")).toHaveValue("50");
@@ -243,6 +276,68 @@ test("a student links the sandbox bank, says who covers what, and sees safe to s
   expect(received.some((call) => JSON.stringify(call.body).includes(String(call.secret)))).toBe(false);
 });
 
+test("Link your bank: the three rows survive a reload, and Skip for now goes Home with nothing linked", async ({ page }) => {
+  const checkA11y = axeChecker(page);
+  await signUp(page, uniqueEmail("sts-connect"), checkA11y);
+  await page.goto("/home");
+  await page.getByRole("region", { name: "See what’s safe to spend" }).getByRole("link", { name: "Try it" }).click();
+  await expect(page).toHaveURL(/\/safe-to-spend\/connect$/);
+
+  // The frame's words (821:9643). No Privacy Policy line until the policy
+  // page is public; Preview and the sandbox note stay until real banks do.
+  const rows = page.getByRole("list", { name: "What Cense reads and keeps" }).getByRole("listitem");
+  const screenAsDrawn = async () => {
+    await expect(page.getByRole("heading", { level: 1, name: "Link your bank" })).toBeVisible();
+    await expect(page.getByText("So Cense can find your next step and what’s safe to spend.")).toBeVisible();
+    await expect(rows).toHaveCount(3);
+    const drawn = [
+      ["Read only", "We read balances and keep up to 2 years of transactions to find your bills and income. We can’t move money."],
+      ["Private", "We never see your bank login."],
+      ["Yours to delete", "Disconnect anytime and we delete it all."],
+    ];
+    for (const [index, [title, body]] of drawn.entries()) {
+      await expect(rows.nth(index)).toContainText(title);
+      await expect(rows.nth(index)).toContainText(body);
+    }
+    await expect(page.getByRole("button", { name: "Link your bank" })).toBeVisible();
+    await expect(page.getByText("Secured by Plaid.")).toBeVisible();
+    await expect(page.getByText("Sandbox only, no live data")).toBeVisible();
+    await expect(page.getByText(/Privacy Policy/)).toHaveCount(0);
+  };
+  await screenAsDrawn();
+  await checkA11y("safe to spend: link your bank");
+  await page.reload();
+  await screenAsDrawn();
+
+  // Skip for now looks 36px tall, as drawn, and its tap area is 44px: a tap
+  // 3px above or below the drawn link still lands on it.
+  const skip = page.getByRole("link", { name: "Skip for now" });
+  const tapArea = await skip.evaluate((link) => {
+    const box = link.getBoundingClientRect();
+    const hits = (y: number) => {
+      const hit = document.elementFromPoint(box.left + box.width / 2, y);
+      return hit !== null && link.contains(hit);
+    };
+    const after = getComputedStyle(link, "::after");
+    return {
+      drawn: box.height,
+      tapHeight: box.height - parseFloat(after.top) - parseFloat(after.bottom),
+      above: hits(box.top - 3),
+      below: hits(box.bottom + 3),
+    };
+  });
+  expect(tapArea).toEqual({ drawn: 36, tapHeight: 44, above: true, below: true });
+
+  // Skip for now: Home, still inviting, nothing linked. Back returns here.
+  await page.getByRole("link", { name: "Skip for now" }).click();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByRole("region", { name: "See what’s safe to spend" })).toBeVisible();
+  expect(await apiStatus(page)).toBe(404);
+  expect(received).toEqual([]);
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Link your bank" })).toBeVisible();
+});
+
 test("Your money: a student edits a bill on Today, reads This month from their own transactions, edits a line, reloads, and sees Short", async ({ page, context }) => {
   const checkA11y = await linkedStudent(page, "sts-your-money");
   await safeToSpendCard(page).getByRole("link", { name: "Your money" }).click();
@@ -253,7 +348,12 @@ test("Your money: a student edits a bill on Today, reads This month from their o
   const total = page.getByRole("list", { name: "From you" }).getByRole("listitem").filter({ hasText: "Left for 30 days" });
   await page.getByLabel("Rent each month").fill("700");
   await expect(total).toContainText("$140");
+  // The total is optimistic: wait for the durable save before a reload can
+  // cancel its request. A failed save must fail this persistence journey.
+  const rentSaved = page.waitForResponse(response =>
+    response.url().endsWith("/api/v1/safe-to-spend/answers") && response.request().method() === "PUT");
   await page.getByLabel("Rent each month").press("Enter");
+  expect((await rentSaved).status()).toBe(200);
   await expect(page.getByRole("region", { name: "Safe to spend today" })).toContainText("$4.66");
   // Not an amount: flagged, nothing saved.
   await page.getByLabel("Savings goal").fill("lots");
@@ -274,16 +374,19 @@ test("Your money: a student edits a bill on Today, reads This month from their o
   await expect(safeToSpendCard(page)).toContainText("$4.66 a day");
 
   // This month, from the stand-in bank's last full month: income $1,800;
-  // needs 650 + 275 + 24; wants 70 + 12 + 50 (after a refund); $50 aside.
-  // A card payment and a move to savings are not spending. 669 left over.
+  // needs 650 + 40 + 275 + 24 (the bank shows no phone bill, so the $40 share
+  // from the answers is added to Rent and bills); wants 70 + 12 + 50 (after a
+  // refund); $50 aside. A card payment and a move to savings are not
+  // spending. 629 left over.
   await safeToSpendCard(page).getByRole("link", { name: "Your money" }).click();
   await page.getByRole("link", { name: "This month" }).click();
   await expect(page).toHaveURL(/\/safe-to-spend\?tab=month$/);
   const hero = page.getByRole("region", { name: /each month/ });
   await expect(hero).toContainText("Left over each month:");
-  await expect(hero).toContainText("$669");
+  await expect(hero).toContainText("$629");
   await expect(page.getByLabel("Income each month")).toHaveValue("1,800");
-  await expect(page.getByLabel("Rent and bills each month")).toHaveValue("650");
+  await expect(page.getByLabel("Rent and bills each month")).toHaveValue("690");
+  await expect(page.getByLabel("Rent and bills each month").locator("xpath=ancestor::li[1]")).toContainText("Includes phone from your answers");
   await expect(page.getByLabel("Groceries each month")).toHaveValue("275");
   await expect(page.getByLabel("Eating out each month")).toHaveValue("70");
   await expect(page.getByLabel("Shopping and personal care each month")).toHaveValue("50");
@@ -295,35 +398,35 @@ test("Your money: a student edits a bill on Today, reads This month from their o
 
   // Edit a line: the total moves as typed, the number is the student's after a reload.
   await page.getByLabel("Groceries each month").fill("300");
-  await expect(hero).toContainText("$644");
+  await expect(hero).toContainText("$604");
   await page.getByLabel("Groceries each month").press("Enter");
   await expect(page.getByLabel("Groceries each month").locator("xpath=ancestor::li[1]")).toContainText("You typed");
   await page.reload();
   await expect(page.getByLabel("Groceries each month")).toHaveValue("300");
-  await expect(hero).toContainText("$644");
+  await expect(hero).toContainText("$604");
 
   // Undo: the typed number goes, and the bank's $275 is back after a reload.
   const groceries = page.getByLabel("Groceries each month").locator("xpath=ancestor::li[1]");
   await expect(groceries).toContainText("You typed");
   await page.getByRole("button", { name: "Use the bank's number for Groceries" }).click();
   await expect(page.getByLabel("Groceries each month")).toHaveValue("275");
-  await expect(hero).toContainText("$669");
+  await expect(hero).toContainText("$629");
   await expect(groceries).not.toContainText("You typed");
   await expect(page.getByRole("button", { name: "Use the bank's number for Groceries" })).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel("Groceries each month")).toHaveValue("275");
   await expect(groceries).not.toContainText("You typed");
-  await expect(hero).toContainText("$669");
+  await expect(hero).toContainText("$629");
   expect((await asStudent(context, { table: "budget_amounts" })).body).toEqual([]);
   // Typed again for the Short steps below.
   await page.getByLabel("Groceries each month").fill("300");
   await page.getByLabel("Groceries each month").press("Enter");
   await expect(groceries).toContainText("You typed");
 
-  // Short: eating out at $1,000 is 286 short, and fixed costs did not pass income.
+  // Short: eating out at $1,000 is 326 short, and fixed costs did not pass income.
   await page.getByLabel("Eating out each month").fill("1000");
   await expect(hero).toContainText("Short each month by:");
-  await expect(hero).toContainText("$286");
+  await expect(hero).toContainText("$326");
   await expect(hero).toContainText("After needs, wants and saving");
   await page.getByLabel("Eating out each month").press("Enter");
   await expect(page.getByLabel("Eating out each month").locator("xpath=ancestor::li[1]")).toContainText("You typed");
@@ -344,9 +447,51 @@ test("Your money: a student edits a bill on Today, reads This month from their o
   await expect(page).toHaveURL(/\/home$/);
 });
 
+// Persona walk, Nov 25: This month left out a phone bill typed in setup
+// that Today kept back, so the two tabs stopped adding up.
+test("This month counts the phone bill Today keeps back, after a reload, a change on Today and the next day", async ({ page }) => {
+  await linkedStudent(page, "sts-month-agrees");
+  await safeToSpendCard(page).getByRole("link", { name: "Your money" }).click();
+  const fromYou = page.getByRole("list", { name: "From you", exact: true });
+  await expect(fromYou.getByRole("listitem").filter({ hasText: "Phone" })).toBeVisible();
+  await expect(page.getByLabel("Phone each month")).toHaveValue("40");
+
+  // The stand-in bank shows rent ($650) but no phone bill: 650 + 40.
+  await page.getByRole("link", { name: "This month" }).click();
+  const hero = page.getByRole("region", { name: /each month/ });
+  const rent = page.getByLabel("Rent and bills each month");
+  await expect(rent).toHaveValue("690");
+  await expect(rent.locator("xpath=ancestor::li[1]")).toContainText("Includes phone from your answers");
+  await expect(hero).toContainText("$629");
+  await page.reload();
+  await expect(rent).toHaveValue("690");
+  await expect(hero).toContainText("$629");
+
+  // A new phone amount on Today shows on This month at once, and after a reload.
+  await page.getByRole("link", { name: "Today" }).click();
+  await page.getByLabel("Phone each month").fill("45");
+  await page.getByLabel("Phone each month").press("Enter");
+  await expect(page.getByRole("list", { name: "From you", exact: true }).getByRole("listitem").filter({ hasText: "Left for 30 days" })).toContainText("$185");
+  await page.getByRole("link", { name: "This month" }).click();
+  await expect(rent).toHaveValue("695");
+  await expect(hero).toContainText("$624");
+  await page.reload();
+  await expect(rent).toHaveValue("695");
+  await expect(hero).toContainText("$624");
+
+  // The next day the hero says which day the bank was read, not only a time.
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  await page.clock.setFixedTime(tomorrow);
+  await page.goto("/safe-to-spend");
+  const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date());
+  await expect(page.getByRole("region", { name: "Safe to spend today" })).toContainText(`Updated ${day}`);
+});
+
 test("This month waits for the bank's transactions, then shows them after Refresh now", async ({ page }) => {
   behavior.transactions = "none";
-  await linkedStudent(page, "sts-month-waits");
+  // No history yet: nothing is answered from the bank (#137 review), so the
+  // student gets the questions.
+  await linkedStudent(page, "sts-month-waits", { thin: true });
   await page.goto("/safe-to-spend?tab=month");
   const hero = page.getByRole("region", { name: /each month/ });
   await expect(hero).toContainText("Not yet");
@@ -366,7 +511,7 @@ test("Link cancelled, a bank error and an expired connection leave nothing linke
   const checkA11y = axeChecker(page);
   await signUp(page, uniqueEmail("sts-edges"), checkA11y);
   await page.goto("/safe-to-spend/connect");
-  const connect = page.getByRole("button", { name: "Connect (Preview)" });
+  const connect = page.getByRole("button", { name: "Link your bank" });
 
   await setLinkOutcome(page, "cancel");
   await connect.click();
@@ -386,23 +531,71 @@ test("Link cancelled, a bank error and an expired connection leave nothing linke
 
   await setLinkOutcome(page, "success");
   await connect.click();
-  await expect(page).toHaveURL(/\/safe-to-spend\/setup/);
-  // Linked now; the questions are not answered yet, so Home asks for them.
+  await expect(page).toHaveURL(/\/safe-to-spend\/reading$/);
+  // Linked now, and the reading screen answered the questions from the bank,
+  // so Home shows the number instead of asking.
+  await expect(page.getByRole("heading", { level: 1, name: "Here’s what we found" })).toBeVisible();
   expect(await apiStatus(page)).toBe(200);
   await page.goto("/home");
-  await expect(page.getByRole("region", { name: "Finish safe to spend" })).toBeVisible();
+  await expect(safeToSpendCard(page)).toContainText("Safe to spend today");
 
   // A second link is refused while one exists: the connect screen sends on to
-  // the questions, and the API refuses before Plaid makes a second Item.
+  // Your money, and the API refuses before Plaid makes a second Item.
   const linked = issuedAccessTokens.at(-1)!;
   const issued = issuedAccessTokens.length;
   await page.goto("/safe-to-spend/connect");
-  await expect(page).toHaveURL(/\/safe-to-spend\/setup/);
+  await expect(page).not.toHaveURL(/\/safe-to-spend\/connect$/);
   const again = await page.request.post("/api/v1/bank-link", { data: { publicToken: "public-sandbox-good" } });
   expect(again.status()).toBe(409);
   expect((await page.request.post("/api/v1/bank-link/link-token")).status()).toBe(409);
   expect(issuedAccessTokens.length).toBe(issued);
   expect(removedAccessTokens).not.toContain(linked);
+});
+
+test("right after linking, Cense reads the bank, answers the questions itself and shows last month, and Looks right goes Home", async ({ page }) => {
+  const checkA11y = axeChecker(page);
+  await signUp(page, uniqueEmail("sts-reading"), checkA11y);
+  await page.goto("/safe-to-spend/connect");
+  await page.getByRole("button", { name: "Link your bank" }).click();
+
+  // Step L1: Penny reads; each thing found lands as a row.
+  await expect(page).toHaveURL(/\/safe-to-spend\/reading$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Here’s what we found" })).toBeVisible();
+  const found = page.getByRole("list", { name: "What we found" });
+  // Payees and amounts read from the bank never reach session replay.
+  await expect(found).toHaveClass(/\bph-sensitive\b/);
+  await expect(found.getByRole("listitem").filter({ hasText: "Rent" })).toContainText("$650 on the 6th");
+  await expect(found.getByRole("listitem").filter({ hasText: "Groceries" })).toContainText("About $275 a month");
+  await expect(found.getByRole("listitem").filter({ hasText: "Not in your bank" })).toContainText("Phone, Tuition, Car");
+  await checkA11y("safe to spend: reading your bank");
+
+  // The questions were answered from the bank, never asked.
+  const answers = (await (await page.request.get("/api/v1/safe-to-spend")).json()) as { answered: boolean; bills: { bill: string; coveredBy: string; monthlyCents: number | null; dueDay: number | null }[] };
+  expect(answers.answered).toBe(true);
+  expect(answers.bills.find((b) => b.bill === "rent")).toEqual({ bill: "rent", coveredBy: "me", monthlyCents: 65_000, dueDay: 6 });
+  expect(answers.bills.find((b) => b.bill === "phone")).toEqual({ bill: "phone", coveredBy: "none", monthlyCents: null, dueDay: null });
+
+  // Step 3, Looks right?: last month in totals, masked like the findings.
+  const lastMonth = page.getByRole("region", { name: /^Here’s / });
+  await expect(lastMonth).toBeVisible();
+  await expect(lastMonth.getByRole("listitem")).toHaveText([/^Money in\$/, /^Needs\$/, /^Wants\$/, /^(Left over|Short)\$/]);
+  await expect(page.getByRole("heading", { level: 2, name: "Looks right?" })).toBeVisible();
+  await checkA11y("safe to spend: looks right");
+
+  // Looks right saves the check, then Home; Back never returns to the reading.
+  await page.getByRole("button", { name: "Looks right" }).click();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(safeToSpendCard(page)).toContainText("Safe to spend today");
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/safe-to-spend\/reading$/);
+  await page.goto("/home");
+
+  // A second reading never replaces saved answers.
+  const before = (await (await page.request.get("/api/v1/safe-to-spend")).json()) as { bills: unknown };
+  const again = await page.request.post("/api/v1/bank-link/findings");
+  expect(again.status()).toBe(200);
+  expect(((await again.json()) as { answeredFromBank: boolean }).answeredFromBank).toBe(false);
+  expect(((await (await page.request.get("/api/v1/safe-to-spend")).json()) as { bills: unknown }).bills).toEqual(before.bills);
 });
 
 test("when the bank needs a new sign-in, the student reconnects and safe to spend comes back", async ({ page }) => {
@@ -446,8 +639,8 @@ test("when the bank link is gone at Plaid, Home stops showing the number and the
   await page.getByRole("button", { name: "Connect again" }).click();
   await expect(page).toHaveURL(/\/safe-to-spend\/connect$/);
   behavior.accounts = "ok";
-  await page.getByRole("button", { name: "Connect (Preview)" }).click();
-  await expect(page).toHaveURL(/\/safe-to-spend\/setup/);
+  await page.getByRole("button", { name: "Link your bank" }).click();
+  await throughReadingToQuestions(page);
   await answerWhoCovers(page);
   await expect(safeToSpendCard(page)).toContainText(DAILY);
 });
@@ -478,9 +671,9 @@ test("the safe-to-spend links show a focus ring from the keyboard", async ({ pag
   await signUp(page, uniqueEmail("sts-focus"), axeChecker(page));
   await page.goto("/safe-to-spend/connect");
   const rings: Record<string, Awaited<ReturnType<typeof tabTo>>> = {};
-  rings["Not now"] = await tabTo(page, "Not now");
-  await page.getByRole("button", { name: "Connect (Preview)" }).click();
-  await expect(page).toHaveURL(/\/safe-to-spend\/setup/);
+  rings["Skip for now"] = await tabTo(page, "Skip for now");
+  await page.getByRole("button", { name: "Link your bank" }).click();
+  await throughReadingToQuestions(page);
   await answerWhoCovers(page);
   rings["Your money"] = await tabTo(page, "Your money");
   await safeToSpendCard(page).getByRole("link", { name: "Your money" }).click();
@@ -504,6 +697,23 @@ test("the safe-to-spend links show a focus ring from the keyboard", async ({ pag
   }
 });
 
+// What a disconnect must leave behind: no bank, no balances, answers, budget
+// amounts or token, through the app and through the Data API.
+async function expectNothingLeft(page: Page, context: BrowserContext) {
+  expect(await apiStatus(page)).toBe(404);
+  for (const table of ["bank_links", "bank_balances", "bill_coverage", "budget_amounts"]) {
+    const rows = await asStudent(context, { table });
+    expect(rows, table).toEqual({ status: 200, body: [] });
+  }
+  expect(await asStudent(context, { rpc: "bank_link_secret" })).toEqual({ status: 200, body: [] });
+  // No transactions left: last month's totals, read as the student, are empty.
+  expect(await lastMonthTotals(context)).toEqual({ status: 200, body: [] });
+}
+
+function lastMonthTotals(context: BrowserContext) {
+  return asStudent(context, { rpc: "spending_by_detailed_category", args: { p_month: lastMonth() } });
+}
+
 test("disconnecting removes the bank at Plaid and deletes every balance and answer", async ({ page, context }) => {
   const checkA11y = await linkedStudent(page, "sts-unlink");
   const token = issuedAccessTokens.at(-1)!;
@@ -512,33 +722,94 @@ test("disconnecting removes the bank at Plaid and deletes every balance and answ
   expect((await asStudent(context, { table: "budget_amounts" })).body).toHaveLength(1);
   await page.goto("/settings/accounts");
 
-  // Plaid down: nothing changes, and the student is told.
-  behavior.remove = "down";
   await page.getByRole("button", { name: "Disconnect bank" }).click();
   const sheet = page.getByRole("dialog", { name: "Disconnect your bank?" });
+  // The three lines of Figma E3 (709:1666 to 709:1668).
+  await expect(sheet).toContainText("We delete your balances, transactions and answers now.");
+  await expect(sheet).toContainText("We remove the link at Plaid after. If Plaid is down, we retry.");
   await expect(sheet).toContainText("my.plaid.com");
   await checkA11y("accounts: disconnect sheet");
-  await sheet.getByRole("button", { name: "Disconnect" }).click();
-  await expect(sheet.getByRole("alert")).toContainText("Nothing changed");
-  expect(await apiStatus(page)).toBe(200);
-  expect(removedAccessTokens).not.toContain(token);
-
-  behavior.remove = "ok";
   await sheet.getByRole("button", { name: "Disconnect" }).click();
   await expect(page).toHaveURL(/\/home$/);
   await expect(page.getByRole("region", { name: "See what’s safe to spend" })).toBeVisible();
   await expect(safeToSpendCard(page)).toHaveCount(0);
   expect(removedAccessTokens).toContain(token);
-  expect(await apiStatus(page)).toBe(404);
-  for (const table of ["bank_links", "bank_balances", "bill_coverage", "budget_amounts"]) {
-    const rows = await asStudent(context, { table });
-    expect(rows, table).toEqual({ status: 200, body: [] });
-  }
-  expect(await asStudent(context, { rpc: "bank_link_secret" })).toEqual({ status: 200, body: [] });
+  await expectNothingLeft(page, context);
 
   // A reload does not bring anything back, and the student can link again.
   await page.reload();
   await expect(page.getByRole("region", { name: "See what’s safe to spend" })).toBeVisible();
+});
+
+// Figma E3 (Ben, Nov 18): deletion is never blocked by Plaid.
+test("disconnecting while Plaid is down deletes everything now, and the daily job removes the bank at Plaid after", async ({ page, context }) => {
+  await linkedStudent(page, "sts-unlink-down");
+  const token = issuedAccessTokens.at(-1)!;
+  expect((await page.request.put("/api/v1/budget/lines/groceries", { data: { amountCents: 25_000 } })).status()).toBe(200);
+  // The stand-in bank's transactions are stored, so their removal below means something.
+  expect(((await lastMonthTotals(context)).body as unknown[]).length).toBeGreaterThan(0);
+  await page.goto("/settings/accounts");
+
+  behavior.remove = "down";
+  await page.getByRole("button", { name: "Disconnect bank" }).click();
+  const sheet = page.getByRole("dialog", { name: "Disconnect your bank?" });
+  await sheet.getByRole("button", { name: "Disconnect" }).click();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByRole("region", { name: "See what’s safe to spend" })).toBeVisible();
+  await expect(safeToSpendCard(page)).toHaveCount(0);
+  expect(received.filter((request) => request.path === "/item/remove").map((request) => request.body.access_token)).toContain(token);
+  expect(removedAccessTokens).not.toContain(token);
+  await expectNothingLeft(page, context);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "See what’s safe to spend" })).toBeVisible();
+  await expect(safeToSpendCard(page)).toHaveCount(0);
+
+  // Plaid is back: the daily job removes the queued Item.
+  behavior.remove = "ok";
+  const secret = process.env.E2E_CRON_SECRET;
+  if (!secret) throw new Error("E2E_CRON_SECRET is required for the queued disconnect journey");
+  const cleaned = await page.request.get("/api/v1/cron/reminders", { headers: { Authorization: `Bearer ${secret}` } });
+  expect(cleaned.status(), await cleaned.text()).toBe(200);
+  expect((await cleaned.json()).plaidCleanup.removed).toBeGreaterThanOrEqual(1);
+  expect(removedAccessTokens).toContain(token);
+});
+
+// Plaid that never answers: the app gives up after its own Plaid timeout (10
+// seconds, lib/plaid/client.ts), still deletes everything, and queues the
+// Item. The route's maxDuration (30) leaves room for that wait on Vercel.
+test("disconnecting while Plaid hangs still lands on Home with nothing left, and the daily job removes the bank at Plaid after", async ({ page, context }) => {
+  test.setTimeout(150_000);
+  await linkedStudent(page, "sts-unlink-hang");
+  const token = issuedAccessTokens.at(-1)!;
+  expect((await page.request.put("/api/v1/budget/lines/groceries", { data: { amountCents: 25_000 } })).status()).toBe(200);
+  expect(((await lastMonthTotals(context)).body as unknown[]).length).toBeGreaterThan(0);
+  await page.goto("/settings/accounts");
+
+  behavior.remove = "hang";
+  await page.getByRole("button", { name: "Disconnect bank" }).click();
+  const sheet = page.getByRole("dialog", { name: "Disconnect your bank?" });
+  const started = Date.now();
+  await sheet.getByRole("button", { name: "Disconnect" }).click();
+  await expect(page).toHaveURL(/\/home$/, { timeout: 40_000 });
+  // It really waited on Plaid: the app's timeout, not a quick failure.
+  expect(Date.now() - started).toBeGreaterThanOrEqual(9_000);
+  await expect(page.getByRole("region", { name: "See what’s safe to spend" })).toBeVisible();
+  await expect(safeToSpendCard(page)).toHaveCount(0);
+  expect(received.filter((request) => request.path === "/item/remove").map((request) => request.body.access_token)).toContain(token);
+  expect(removedAccessTokens).not.toContain(token);
+  await expectNothingLeft(page, context);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "See what’s safe to spend" })).toBeVisible();
+  await expect(safeToSpendCard(page)).toHaveCount(0);
+
+  // Plaid answers again: the daily job removes the queued Item.
+  behavior.remove = "ok";
+  const secret = process.env.E2E_CRON_SECRET;
+  if (!secret) throw new Error("E2E_CRON_SECRET is required for the queued disconnect journey");
+  const cleaned = await page.request.get("/api/v1/cron/reminders", { headers: { Authorization: `Bearer ${secret}` } });
+  expect(cleaned.status(), await cleaned.text()).toBe(200);
+  expect((await cleaned.json()).plaidCleanup.removed).toBeGreaterThanOrEqual(1);
+  expect(removedAccessTokens).toContain(token);
 });
 
 test("signed out: the screens send to sign-in and the API refuses", async ({ page }) => {
@@ -621,9 +892,17 @@ for (const size of [
     await fits("home invite");
     await page.goto("/safe-to-spend/connect");
     await fits("connect");
-    const connect = page.getByRole("button", { name: "Connect (Preview)" });
+    const connect = page.getByRole("button", { name: "Link your bank" });
     await expect(connect).toBeInViewport();
     await connect.click();
+    await expect(page.getByRole("heading", { level: 1, name: "Here’s what we found" })).toBeVisible();
+    await fits("reading your bank");
+    // Last month sits above the question, so the student scrolls to it, and
+    // it comes fully into view at every size.
+    const looksRight = page.getByRole("button", { name: "Looks right" });
+    await looksRight.scrollIntoViewIfNeeded();
+    await expect(looksRight).toBeInViewport({ ratio: 1 });
+    await page.getByRole("link", { name: "Fix something" }).click();
     await expect(page).toHaveURL(/\/safe-to-spend\/setup/);
     await fits("who covers");
     await answerWhoCovers(page);

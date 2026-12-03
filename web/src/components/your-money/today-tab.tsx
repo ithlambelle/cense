@@ -6,20 +6,22 @@
 // the page and saved as the same answers Change your answers saves
 // (PUT /safe-to-spend/answers). Disconnect lives on Accounts (E4), not here.
 import Link from "next/link";
+import { BankUpdateNotice } from "@/components/safe-to-spend/bank-update-notice";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
+import { updatedLabel } from "@/components/safe-to-spend/updated-time";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { amountInput, EditRow, GroupHeading, MoneyHero, MoneyTabs, ReadRow, TotalRow, type SavedAnswers, type SharedAnswers } from "@/components/your-money/parts";
 import { track } from "@/lib/analytics";
 import { parseAmount, refreshBank, saveSafeToSpendAnswers, type SafeToSpendData } from "@/lib/api-client/safe-to-spend";
-import { ordinalDay, YOUR_MONEY_COPY } from "@/lib/budget/copy";
+import { cardNameLine, cardsTotalLine, ordinalDay, YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
 import { BILL_COPY, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
-import { billCents, computeSafeToSpend, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
+import { billTimesDue, computeSafeToSpend, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useNow } from "@/lib/use-now";
 
@@ -32,15 +34,20 @@ function paidBills(bills: BillAnswer[]): BillAnswer[] {
 }
 
 // "Due the 15th" (709:1551, without "You cover it", Ben, Nov 14), and
-// "Your share · due the 15th" for a split bill. A bill whose day has passed
-// this month is out of the sum already: "Due the 12th, done this month". A
-// bill with no due day (tuition) has no line, or just "Your share".
-function billLine(answer: BillAnswer, today: number): string | null {
+// "Your share · due the 15th" for a split bill. The row shows one month's
+// amount, so a bill the sum counts twice or not at all says so. A bill with no
+// due day (tuition) has no line, or just "Your share".
+function billLine(answer: BillAnswer, today: string): string | null {
   const share = answer.coveredBy === "split" ? "Your share" : null;
-  if (answer.dueDay === null) return share;
+  if (answer.dueDay === null) return answer.bill === "groceries" || answer.bill === "car"
+    ? (share ? `${share} · through the month` : "Through the month") : share;
+  // Groceries have no due day: Penny's reading keeps them reserved all month
+  // with day 31 (lib/safe-to-spend/infer.ts), which is not a date to show.
+  if (answer.bill === "groceries" && answer.dueDay === 31) return share ? `${share} · through the month` : "Through the month";
   const day = ordinalDay(answer.dueDay);
-  const done = billCents(answer, today) === 0 ? ", done this month" : "";
-  return share ? `${share} · due ${day}${done}` : `Due ${day}${done}`;
+  const times = billTimesDue(answer, today);
+  const note = times === 0 ? ", after these 30 days" : times > 1 ? ", twice in these 30 days" : "";
+  return share ? `${share} · due ${day}${note}` : `Due ${day}${note}`;
 }
 
 function initialValues(answers: SavedAnswers): Record<FieldKey, string> {
@@ -51,7 +58,7 @@ function initialValues(answers: SavedAnswers): Record<FieldKey, string> {
 
 // `shared` holds the bills and savings goal for both tabs (YourMoneyView), so
 // a save finished after the student switched tabs is never lost.
-export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today: number; shared: SharedAnswers }) {
+export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today: string; shared: SharedAnswers }) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const now = useNow();
@@ -141,6 +148,9 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
   }
 
   const broken = data.status !== "active";
+  // Which card the balance is, or that it is the total of several.
+  const cards = data.accounts.filter((account) => account.kind === "card");
+  const cardSub = cards.length === 1 ? cardNameLine(cards[0].name, cards[0].mask) : cards.length > 1 ? cardsTotalLine(cards.length) : null;
   const time = (options: Intl.DateTimeFormatOptions) =>
     now && data.refreshedAt ? new Date(data.refreshedAt).toLocaleString("en-US", options) : "";
   const field = (key: FieldKey, label: string, sub: string | null, fieldLabel: string) => (
@@ -164,12 +174,14 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
 
   return (
     <>
+      {broken ? null : <BankUpdateNotice updatedAt={data.bankUpdateAt} />}
       <MoneyHero
         label={YOUR_MONEY_COPY.todayLabel}
         amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(sum.dailyCents)}
         unit={broken ? undefined : " a day"}
         left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : `For the next ${sum.days} days`}
-        right={broken ? null : <span suppressHydrationWarning>{time({ hour: "numeric", minute: "2-digit" }) && `Updated ${time({ hour: "numeric", minute: "2-digit" })}`}</span>}
+        // Home's label: the time when read today, the day when not.
+        right={broken ? null : <span suppressHydrationWarning>{now && data.refreshedAt ? updatedLabel(data.refreshedAt, now) : ""}</span>}
       />
       <MoneyTabs active="today" />
 
@@ -178,7 +190,7 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
         {broken ? <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.lastNumbers}</p> : null}
         <ul aria-labelledby="from-bank" className="flex flex-col gap-2">
           <ReadRow label={YOUR_MONEY_COPY.cash} value={moneyAmount(sum.cashCents)} />
-          <ReadRow label={YOUR_MONEY_COPY.cards} value={minusMoney(sum.cardCents)} />
+          <ReadRow label={cards.length === 1 ? YOUR_MONEY_COPY.card : YOUR_MONEY_COPY.cards} sub={cardSub} value={minusMoney(sum.cardCents)} />
         </ul>
       </section>
 

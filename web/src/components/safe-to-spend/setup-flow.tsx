@@ -5,12 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 
-import { answerCardClass } from "@/components/quiz/quiz-screen";
 import { BACK_CONTROL } from "@/components/ui/app-header";
 import { Button } from "@/components/ui/button";
+import { legacyCard } from "@/components/legacy/answer-card";
+import { ChoiceCard } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { ProgressBar } from "@/components/ui/progress-bar";
-import { SelectionMark } from "@/components/ui/selection-mark";
 import { TextField } from "@/components/ui/text-field";
 import { SENSITIVE } from "@/lib/analytics";
 import {
@@ -50,7 +50,8 @@ const needsDueDay = (bill: Bill, coveredBy: CoveredBy | null) => paysPart(covere
 function problem(bill: Bill, { coveredBy, amount, dueDay }: BillDraft): "pick" | "amount" | "day" | null {
   if (coveredBy === null) return "pick";
   if (paysPart(coveredBy) && parseAmount(amount) === null) return "amount";
-  if (needsDueDay(bill, coveredBy) && parseDay(dueDay) === null) return "day";
+  const optional = bill === "groceries" || bill === "car";
+  if (needsDueDay(bill, coveredBy) && (!optional || dueDay.trim() !== "") && parseDay(dueDay) === null) return "day";
   return null;
 }
 
@@ -276,16 +277,15 @@ function BillStep({
         {COVERED_BY.map((coveredBy) => {
           const selected = answer.coveredBy === coveredBy;
           return (
-            <button
+            <ChoiceCard
               key={coveredBy}
-              type="button"
+              state={selected ? "selected" : "default"}
               aria-pressed={selected}
               onClick={() => onChange({ coveredBy })}
-              className={cn(answerCardClass, "min-h-14 rounded-[18px]")}
+              legacyClassName={legacyCard.whoCovers}
             >
-              <span className="flex-1">{COVERED_BY_LABELS[coveredBy]}</span>
-              <SelectionMark selected={selected} />
-            </button>
+              {COVERED_BY_LABELS[coveredBy]}
+            </ChoiceCard>
           );
         })}
       </div>
@@ -304,11 +304,11 @@ function BillStep({
       ) : null}
       {needsDueDay(bill, answer.coveredBy) ? (
         <TextField
-          label={DUE_DAY_LABEL}
+          label={bill === "groceries" || bill === "car" ? `${DUE_DAY_LABEL} (optional)` : DUE_DAY_LABEL}
           inputMode="numeric"
           autoComplete="off"
           maxLength={2}
-          placeholder="1 to 31"
+          placeholder={bill === "groceries" || bill === "car" ? "Blank if spread through the month" : "1 to 31"}
           value={answer.dueDay}
           onChange={(event) => onChange({ dueDay: event.target.value })}
           error={error?.field === "day" ? error.text : undefined}
