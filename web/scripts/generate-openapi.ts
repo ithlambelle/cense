@@ -34,6 +34,7 @@ import {
   updateReminderSettingsSchema,
 } from "../src/lib/api/reminders";
 import { privacySettingsSchema, updatePrivacySettingsSchema } from "../src/lib/api/privacy";
+import { acceptGoalPlanSchema, removedGoalSchema, savedGoalSchema, saveGoalSchema } from "../src/lib/api/goals";
 import {
   createBankLinkSchema,
   linkTokenSchema,
@@ -196,6 +197,26 @@ registry.registerPath({
   responses: { 204: { description: "Budget marked as checked" }, 404: failure("Profile not found"), ...protectedResponses },
 });
 registry.registerPath({
+  method: "put", path: "/me/goal", operationId: "saveGoal", summary: "Save the student's goal, replacing any they had",
+  description: "The date is optional, from today to 30 years out; left out or null, it is fixed at 6 months from the save. The monthly amount (the amount over the whole months left, rounded up to the cent) is fixed at the save too, and kept when the same amount and date are saved again.",
+  security: [{ studentSession: [] }],
+  request: { body: body(saveGoalSchema) },
+  responses: { 200: ok(savedGoalSchema), 400: failure("Invalid goal"), ...protectedResponses },
+});
+registry.registerPath({
+  method: "post", path: "/me/goal/accept", operationId: "acceptGoalPlan", summary: "Accept the goal's plan: its monthly amount becomes the set-aside",
+  description: "Sends the monthly amount the screen showed. Writes only bank_links.set_aside_cents (through accept_goal_plan()), never the bill answers. 409 plan_changed when the goal was saved again since (the screen reloads the plan), 409 nothing_to_set_aside for a plan that sets nothing aside (Pay off my card), 404 not_found with no goal, 404 not_linked with no bank, 400 too_much past $100,000 a month.",
+  security: [{ studentSession: [] }],
+  request: { body: body(acceptGoalPlanSchema) },
+  responses: { 204: { description: "Plan accepted" }, 400: failure("Invalid amount, or more than a set-aside can be (too_much)"), 404: failure("No goal or no bank linked"), 409: failure("The plan changed, or there is nothing to set aside"), ...protectedResponses },
+});
+registry.registerPath({
+  method: "delete", path: "/me/goal", operationId: "deleteGoal", summary: "Remove the student's goal",
+  description: "Answers 200 whether or not there was one. The set-aside is cleared with it only when it still holds what Accept plan wrote (remove_goal()); one the student changed since stays.",
+  security: [{ studentSession: [] }],
+  responses: { 200: ok(removedGoalSchema), ...protectedResponses },
+});
+registry.registerPath({
   method: "get", path: "/cards", operationId: "listCards", summary: "List curated student cards",
   responses: { 200: ok(z.strictObject({ cards: z.array(cardContract) })), 503: failure("Catalog unavailable") },
 });
@@ -240,6 +261,14 @@ registry.registerPath({
   security: [{ studentSession: [] }],
   request: { params: z.object({ id: z.uuid() }) },
   responses: { 200: ok(applicationDetailContract), 400: failure("Invalid application ID"), 404: failure("Application not found"), ...protectedResponses },
+});
+registry.registerPath({
+  method: "delete", path: "/applications/{id}", operationId: "deleteApplication",
+  summary: "Remove a card the student added themselves, with its reminders and setup steps",
+  description: "Only a card added with I already have a card (source added). Someone else's card answers 404, the same as a missing one. A card applied for through Cense answers 409 not_removable: it is the record of what the issuer decided.",
+  security: [{ studentSession: [] }],
+  request: { params: z.object({ id: z.uuid() }) },
+  responses: { 204: { description: "Removed" }, 400: failure("Invalid application ID"), 404: failure("Application not found"), 409: failure("Applied for through Cense, so not removable"), ...protectedResponses },
 });
 const planStepContract = registry.register("PlanStep", planStepSchema);
 const planParams = z.object({ id: z.uuid(), plan: planNameSchema });
@@ -390,6 +419,15 @@ registry.registerPath({
 // the server; these answers never carry it or any Plaid response.
 const safeToSpendContract = registry.register("SafeToSpend", safeToSpendSchema);
 const safeToSpendResponses = { 503: failure("Data unavailable or safe to spend off"), 401: failure("Sign-in required") };
+registry.registerPath({
+  method: "post", path: "/bank-link/webhook", operationId: "receiveBankWebhook",
+  summary: "Receive a Plaid-signed bank update; no student session",
+  request: { headers: z.object({ "plaid-verification": z.string() }), body: { content: { "application/json": { schema: z.object({
+    webhook_type: z.string(), webhook_code: z.string(), item_id: z.string(), environment: z.enum(["sandbox", "production"]),
+  }).passthrough() } } } },
+  responses: { 200: { description: "Verified update received", content: { "application/json": { schema: z.object({ received: z.literal(true) }) } } },
+    400: { description: "Invalid payload" }, 401: { description: "Invalid Plaid signature" }, 413: { description: "Body too large" }, 503: { description: "Updates unavailable" } },
+});
 registry.registerPath({
   method: "post", path: "/bank-link/link-token", operationId: "createBankLinkToken",
   summary: "Create a Plaid Link token: a new bank, or update mode for one that needs a new sign-in",

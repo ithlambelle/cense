@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { NO_REFERRAL_DISCLOSURE, referralDisclosure } from "../copy/issuer";
 import { evaluateFit } from "../rules/fit-tier";
 import { SECTION_7_CARDS, SECTION_7_STUDENTS } from "../rules/fit-tier.fixtures";
 import { catalogReady, findCard, listCards } from "./catalog";
@@ -24,10 +25,25 @@ describe("card catalog", () => {
     expect(findCard("not-a-card")).toBeUndefined();
   });
 
+  // NO_REFERRAL_DISCLOSURE says no issuer pays Cense. It is only true while no
+  // card carries a disclosure of its own: adding a deal means changing that
+  // line (lib/copy/issuer.ts) and this test together.
+  it("pays Cense for no card, so every card shows the no-deal disclosure", () => {
+    for (const card of listCards()) {
+      expect(card.referralDisclosure).toBeNull();
+      expect(referralDisclosure(card)).toBe(NO_REFERRAL_DISCLOSURE);
+    }
+  });
+
   it("lists only cards with no annual fee that are open to new applicants", () => {
+    // Kept so a student who already has one can still find it; no hand-off.
+    // Chase Slate Edge: its apply link redirects to Chase's home page and Chase
+    // no longer lists it (checked Dec 1, 2026).
+    const closed = ["chase-slate-edge"];
     for (const card of listCards()) {
       expect(card.annualFeeCents).toBe(0);
-      expect(card.openToNewApplicants).toBe(true);
+      expect(card.openToNewApplicants).toBe(!closed.includes(card.id));
+      if (!card.openToNewApplicants) expect(card.catalogRole).toBe("explore");
     }
   });
 

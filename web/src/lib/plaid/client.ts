@@ -113,14 +113,16 @@ async function call<T>(config: PlaidConfig, path: string, body: Record<string, u
 // Transactions is the product requested: budgeting reads it through
 // Transactions Sync (syncTransactionsPage below, US-14), and Link needs one
 // product anyway because Balance alone is not allowed. Its history is set
-// once, when the Item is created, and Plaid cannot change it later: 180 days,
-// the least Plaid recommends for recurring bills (US-09). Liabilities (US-15:
+// once, when the Item is created. Request up to two years (730 days), as
+// agreed for the bank-history window. Liabilities (US-15:
 // a card's statement and due dates) is optional, so a bank without it still
 // links. Only everyday accounts and credit cards can be picked: no loans or
 // investments.
 export async function createLinkToken(config: PlaidConfig, studentId: string, accessToken?: string) {
   const base = {
     client_name: "Cense",
+    ...(config.redirectUri ? { redirect_uri: config.redirectUri } : {}),
+    ...(config.webhookUrl ? { webhook: config.webhookUrl } : {}),
     language: "en",
     country_codes: ["US"],
     // The student's pseudonymous id: no name, email or phone goes to Plaid.
@@ -131,7 +133,7 @@ export async function createLinkToken(config: PlaidConfig, studentId: string, ac
     : {
         ...base,
         products: ["transactions"],
-        transactions: { days_requested: 180 },
+        transactions: { days_requested: 730 },
         optional_products: ["liabilities"],
         account_filters: {
           depository: { account_subtypes: ["all"] },
@@ -198,8 +200,8 @@ export function needsReconnect(failure: PlaidFailure): boolean {
 
 // One page of Transactions Sync (US-14): what was added, changed or removed
 // since the cursor (none: from the start of the Item's history). Only the
-// fields Cense keeps are read; descriptions, locations, counterparties and
-// payment details are dropped here. https://plaid.com/docs/api/products/transactions/#transactionssync
+// fields Cense keeps are read; location is limited to city and region.
+// Extra response fields are stripped by the schema. https://plaid.com/docs/api/products/transactions/#transactionssync
 const syncTransactionSchema = z.object({
   transaction_id: z.string().min(1).max(200),
   account_id: z.string().min(1).max(200),
@@ -216,6 +218,10 @@ const syncTransactionSchema = z.object({
     .array(z.object({ name: z.string().nullable().optional(), type: z.string().nullable().optional() }))
     .nullable()
     .optional(),
+  location: z.object({
+    city: z.string().nullable().optional(),
+    region: z.string().nullable().optional(),
+  }).nullable().optional(),
   personal_finance_category: z.object({ primary: z.string(), detailed: z.string() }).nullable().optional(),
 });
 
@@ -258,4 +264,18 @@ export type PlaidCreditLiability = NonNullable<z.infer<typeof liabilitiesSchema>
 
 export async function getLiabilities(config: PlaidConfig, accessToken: string) {
   return call(config, "/liabilities/get", { access_token: accessToken }, liabilitiesSchema);
+}
+
+// Plaid alone supplies the key: a JWT header never selects a remote URL.
+export function webhookVerificationKey(config: PlaidConfig, keyId: string) {
+  return call(config, "/webhook_verification_key/get", { key_id: keyId }, z.object({ key: z.object({
+    alg: z.literal("ES256"), kid: z.string(), kty: z.literal("EC"), crv: z.literal("P-256"),
+    use: z.literal("sig"), x: z.string(), y: z.string(), expired_at: z.number().nullable(),
+  }) }));
+}
+
+// Existing Items also need their webhook URL registered; Link's creation
+// settings alone do not update a bank linked before this feature existed.
+export function updateItemWebhook(config: PlaidConfig, accessToken: string, webhookUrl: string) {
+  return call(config, "/item/webhook/update", { access_token: accessToken, webhook: webhookUrl }, z.object({}));
 }
