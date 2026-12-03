@@ -108,26 +108,21 @@ test("the plan opened from Home's “See my plan” goes back to Home, not Denia
   await expect(page).toHaveURL(/\/home$/);
 });
 
-test("Profile's back returns to the screen Profile was opened from", async ({ page }) => {
+// Profile is a tab, so it has no back arrow and Home has no avatar (Dec 2):
+// the bar opens it and leaves it, and its own screens still come back to it.
+test("Profile is a tab: the bar opens it, it has no back arrow, and its screens come back to it", async ({ page }) => {
   await signUp(page, uniqueEmail("back-g1-profile"), async () => {});
   await track(page, "approved");
-  // From Learn.
-  await page.goto("/learn");
-  await page.goto("/settings");
-  await page.getByRole("link", { name: "Back to Learn" }).click();
-  await expect(page).toHaveURL(/\/learn$/);
-  // From Home's avatar.
   await page.goto("/home");
-  await page.getByRole("link", { name: "Profile" }).click();
+  await expect(page.getByRole("banner").getByRole("link", { name: "Profile" })).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Profile" }).click();
   await expect(page).toHaveURL(/\/settings$/);
-  await page.getByRole("link", { name: "Back to Home" }).click();
-  await expect(page).toHaveURL(/\/home$/);
-  // Into Reminder settings and back, then back again to Home.
-  await page.getByRole("link", { name: "Profile" }).click();
+  await expect(page.getByRole("link", { name: /^Back to/ })).toHaveCount(0);
+  // Into Reminder settings and back, then Home from the bar.
   await page.getByRole("link", { name: "Reminder settings" }).click();
   await page.getByRole("link", { name: "Back to Your account" }).click();
   await expect(page).toHaveURL(/\/settings$/);
-  await page.getByRole("link", { name: "Back to Home" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/home$/);
 });
 
@@ -144,9 +139,9 @@ test("with no Cense screen behind (a link from an email, a new tab), Back goes t
   );
   expect(entries).toEqual(["/home"]);
 
-  // Profile typed into a new tab: its parent, Home.
+  // Reminder settings typed into a new tab: its parent, Your account.
   const settings = await context.newPage();
-  await settings.goto("/settings");
-  await settings.getByRole("link", { name: "Back to Home" }).click();
-  await expect(settings).toHaveURL(/\/home$/);
+  await settings.goto("/settings/reminders");
+  await settings.getByRole("link", { name: "Back to Your account" }).click();
+  await expect(settings).toHaveURL(/\/settings$/);
 });

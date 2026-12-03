@@ -77,6 +77,13 @@ export function nextOnDay(day: number, from: string): string {
   return dayInMonth(next.year, next.month, day);
 }
 
+// Every date from `first` to `last` (both included) that falls on a monthly day.
+export function datesOnDay(day: number, first: string, last: string): string[] {
+  const dates: string[] = [];
+  for (let date = nextOnDay(day, first); date <= last; date = nextOnDay(day, addDays(date, 1))) dates.push(date);
+  return dates;
+}
+
 // A reminder about `occurrence`, sent DAYS_BEFORE days earlier. When that day
 // has already passed but the occurrence has not, it goes out today instead:
 // a late heads-up still helps, a skipped one does not.
@@ -118,4 +125,13 @@ export function payDownTargetCents(creditLimitCents: number): number {
     throw new Error(`credit limit must be whole cents, got ${creditLimitCents}`);
   }
   return Math.floor(creditLimitCents * PAY_DOWN_SHARE);
+}
+
+// The pay-down target on Home's Coming up and in Updates: the monthly spend
+// limit the student saved, when there is one (persona walk, Nov 25: a saved
+// $100 showed as "pay down to $300"), else 30% of the credit limit. Null
+// with neither.
+export function payDownTargetFor(creditLimitCents: number | null, spendLimitCents: number | null): number | null {
+  if (spendLimitCents !== null && Number.isInteger(spendLimitCents) && spendLimitCents > 0) return spendLimitCents;
+  return creditLimitCents && creditLimitCents > 0 ? payDownTargetCents(creditLimitCents) : null;
 }

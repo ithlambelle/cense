@@ -4,6 +4,8 @@ import type { ReactElement, ReactNode } from "react";
 
 import { CardArt } from "@/components/cards/card-art";
 import { IssuerActions } from "@/components/cards/issuer-actions";
+import { RemoveCard } from "@/components/cards/remove-card";
+import { SecuredNote } from "@/components/cards/secured-note";
 import { Accordion, AccordionSection } from "@/components/ui/accordion";
 import { AppHeader } from "@/components/ui/app-header";
 import { BottomNav } from "@/components/ui/bottom-nav";
@@ -37,6 +39,7 @@ import {
   autopayStepsPath,
   cardBackLink,
   cardOrigin,
+  cardPath,
   paymentRemindersPath,
   spendLimitPath,
   type CardOrigin,
@@ -69,6 +72,7 @@ export function CardDetailView({
   rewards = null,
   estimate = null,
   fit = null,
+  removable = false,
 }: {
   card: Card;
   signedIn: boolean;
@@ -87,6 +91,8 @@ export function CardDetailView({
   // How the card fits the signed-in student's quiz answers (lib/rules), the
   // same tier and reasons Your match shows. Null without a finished quiz.
   fit?: CardFit | null;
+  // The student added this card themselves, so they can remove it here.
+  removable?: boolean;
 }) {
   const back = cardBackLink(from);
   const yours = signedIn ? tracked : null;
@@ -101,6 +107,9 @@ export function CardDetailView({
           <h1 key="name" className="font-heading text-h2 font-medium text-navy">
             {cardDisplayName(card)}
           </h1>
+          {/* What "Secured" in the name and the deposit below mean. Ask Penny
+              needs an account, so its link shows only when signed in. */}
+          <SecuredNote key="secured" card={card} from={signedIn ? card.id : null} />
           {yours
             ? [
                 <StatusRow key="status" application={yours} image={rewards?.image ?? null} />,
@@ -117,6 +126,9 @@ export function CardDetailView({
                 <Link key="update" href={applicationPath(yours.id, "card")} className={cn(TEXT_ACTION, "-mx-3 self-start")}>
                   Update status
                 </Link>,
+                removable ? (
+                  <RemoveCard key="remove" applicationId={yours.id} cardName={cardDisplayName(card)} signInNext={cardPath(card.id)} />
+                ) : null,
               ]
             : [
                 signedIn ? <FitRow key="fit" fit={fit} estimate={estimate} /> : null,
@@ -462,7 +474,7 @@ function approvedSections(detail: ApplicationDetail, reminders: ReminderStatus, 
           <Body>
             <Lines lines={spendLimitLines(detail)} />
             <Actions>
-              <Link href={spendLimitPath(detail.id, detail.creditLimitCents, "card", from)} className={TEXT_ACTION}>
+              <Link href={spendLimitPath(detail.id, detail.creditLimitCents, "card", from, detail.spendLimitCents)} className={TEXT_ACTION}>
                 {detail.spendLimitCents === null ? "Set a spend limit" : "Change your limit"}
               </Link>
             </Actions>

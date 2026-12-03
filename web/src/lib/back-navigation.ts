@@ -56,6 +56,7 @@ const SCREEN_NAMES: Record<string, string> = {
   [ROUTES.reminderSettings]: "Reminder settings",
   [ROUTES.privacy]: "Security and privacy",
   [ROUTES.cards]: "Cards",
+  [ROUTES.calendar]: "Calendar",
   [ROUTES.results]: "Your match",
   [ROUTES.quiz]: "the quiz",
   [ROUTES.learn]: "Learn",
@@ -63,12 +64,21 @@ const SCREEN_NAMES: Record<string, string> = {
   [ROUTES.plan]: "your plan",
   [ROUTES.denied]: "Denial options",
   [`${ROUTES.denied}/plan`]: "Plan",
+  [`${ROUTES.denied}/fixable`]: "Contact the issuer",
+  [`${ROUTES.denied}/no-letter`]: "Waiting on your letter",
+  [`${ROUTES.denied}/reminder`]: "Reapply reminder",
+  [`${ROUTES.denied}/reminder/saved`]: "Reminder saved",
+  [`${ROUTES.denied}/second-look`]: "Second look",
+  [ROUTES.safeToSpendConnect]: "Link your bank",
+  [ROUTES.safeToSpendSetup]: "Who covers your bills",
   [ROUTES.addCard]: "Add a card",
   [ROUTES.safeToSpend]: "Your money",
   [ROUTES.accounts]: "Accounts",
   [ROUTES.updates]: "Updates",
   [ROUTES.startLinkBank]: "Link your bank",
   [ROUTES.startNextStep]: "Your next step",
+  [ROUTES.startGoal]: "Pick a goal",
+  [ROUTES.startPlan]: "Your plan",
 };
 
 // One approved card's setup screens (US-10), by the names their own back
@@ -88,6 +98,10 @@ export function screenName(url: URL): string | null {
   if (known) return known;
   if (/^\/cards\/[^/]+$/.test(url.pathname)) return "Card details";
   if (/^\/applications\/[^/]+$/.test(url.pathname)) return "Mark result";
+  if (/^\/applications\/[^/]+\/reminders$/.test(url.pathname)) return "Payment reminders";
+  if (/^\/applications\/[^/]+\/waiting$/.test(url.pathname)) return "Waiting to hear";
+  if (/^\/updates\/[^/]+$/.test(url.pathname)) return "Update";
+  if (/^\/updates\/[^/]+\/snoozed$/.test(url.pathname)) return "Snoozed";
   const setup = /^\/applications\/[^/]+\/setup((?:\/[a-z-]+)*)$/.exec(url.pathname)?.[1];
   if (setup !== undefined && SETUP_SCREEN_NAMES[setup]) return SETUP_SCREEN_NAMES[setup];
   // A Learn topic by its slug's words, as its heading says ("student-loans" is
@@ -110,6 +124,15 @@ export function browserNavigation(): NavigationLike | null {
   if (typeof window === "undefined") return null;
   const navigation = (window as unknown as { navigation?: NavigationLike }).navigation;
   return navigation && typeof navigation.entries === "function" ? navigation : null;
+}
+
+// Welcome is the signed-out front door: for a signed-in student it only sends
+// them on to Home, so "Back to Welcome" opened Home (persona walk, Nov 25,
+// from Your money). It is a back target only for a screen whose own parent is
+// Welcome, the signed-out ones (sign in, sign up, the card list).
+export function backTarget(previous: URL | null, parentHref: string): URL | null {
+  if (previous?.pathname === ROUTES.welcome && parentHref !== ROUTES.welcome) return null;
+  return previous;
 }
 
 // The previous Cense screen in this tab right now, or null.

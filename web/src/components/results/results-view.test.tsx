@@ -8,9 +8,14 @@ import {
   APPROVAL_LINES,
   cardDisplayName,
   ESTIMATE_DISCLAIMER,
+  NO_CARD_FALLBACK,
   NOT_YET_NEXT_STEPS,
+  OWNS_EVERY_FIT,
   RESULT_DISCLAIMER,
   RESULT_HEADLINES,
+  SECURED_LINE,
+  SECURED_LINK,
+  SECURED_NO_DEPOSIT_LINE,
   SEE_DETAILS,
   TIER_LABELS,
   WHY_TITLE,
@@ -67,6 +72,16 @@ describe("ResultsView", () => {
     expect(within(screen.getByRole("region", { name: NOT_YET_NEXT_STEPS.title })).getAllByRole("listitem")).toHaveLength(1);
   });
 
+  it("tells a student who has every card that fits just that, with no not-yet advice", () => {
+    render(<ResultsView view={{ kind: "no_card", ruleId: null, reason: OWNS_EVERY_FIT.body, ownsEveryFit: true }} />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(OWNS_EVERY_FIT.title);
+    expect(screen.getByText(OWNS_EVERY_FIT.body)).toBeTruthy();
+    expect(screen.queryByText(RESULT_HEADLINES.not_yet)).toBeNull();
+    expect(screen.queryByText(NO_CARD_FALLBACK)).toBeNull();
+    expect(screen.queryByRole("region", { name: NOT_YET_NEXT_STEPS.title })).toBeNull();
+    expect(screen.queryByText(NOT_YET_NEXT_STEPS.authorizedUser)).toBeNull();
+  });
+
   it("goes back Home, never into the finished quiz", () => {
     render(<ResultsView view={{ kind: "no_card", ruleId: null, reason: null }} />);
     const back = screen.getByRole("link", { name: "Back to Home" });
@@ -74,6 +89,27 @@ describe("ResultsView", () => {
     // G6: the arrow alone on screen; the destination is for screen readers only.
     expect(back.textContent).toBe("");
     expect(screen.queryByRole("link", { name: "Back to the questions" })).toBeNull();
+  });
+
+  it("says what a secured card is beside each one, with Penny's answer one tap away, and Back returns here", () => {
+    // Case 6 (no history, turned down): the secured cards come first (rules v1.4).
+    const view = match({ ...ALL_SIX, recentDenial: true });
+    render(<ResultsView view={view} />);
+    const secured = view.options.filter((option) => option.card.secured && option.card.depositMinCents > 0);
+    expect(secured.length).toBeGreaterThan(0);
+    expect(screen.getAllByText(SECURED_LINE, { exact: false })).toHaveLength(secured.length);
+    for (const link of screen.getAllByRole("link", { name: SECURED_LINK.label })) {
+      expect(link.getAttribute("href")).toBe("/learn/penny?answer=secured-card&from=results");
+    }
+    // The Chime Card (secured, no deposit) is among them, with its own line.
+    expect(view.options.map((option) => option.card.id)).toContain("chime-card");
+    expect(screen.getAllByText(SECURED_NO_DEPOSIT_LINE)).toHaveLength(1);
+  });
+
+  it("leaves the secured line off a result with no secured card", () => {
+    render(<ResultsView view={match(ALL_SIX)} />);
+    expect(match(ALL_SIX).options.some((option) => option.card.secured && option.card.depositMinCents > 0)).toBe(false);
+    expect(screen.queryByText(SECURED_LINE, { exact: false })).toBeNull();
   });
 
   it("shows the deposit only for a secured card that asks for one", () => {

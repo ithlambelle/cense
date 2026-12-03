@@ -151,9 +151,11 @@ test("Coming up lists an approved card's dates and the bills the student pays, a
   // are never a Coming up row.
   const groceries = ahead(6);
   await page.goto("/safe-to-spend/connect");
-  // "Connect (Preview)" on main, "Link your bank" once the Link your bank
-  // screen (#127, Flow 5 C1) lands: either name, so this passes in both orders.
-  await page.getByRole("button", { name: /^(Connect \(Preview\)|Link your bank)$/ }).click();
+  await page.getByRole("button", { name: "Link your bank" }).click();
+  // Linking opens step L1, which reads the bank; these bills are set by hand,
+  // so take "Fix something" to the questions.
+  await expect(page).toHaveURL(/\/safe-to-spend\/reading$/);
+  await page.getByRole("link", { name: "Fix something" }).click();
   await expect(page).toHaveURL(/\/safe-to-spend\/setup/);
   await answerWhoCovers(page, { rent: dayOf(rent), phone: dayOf(phone), groceries: dayOf(groceries) });
 
@@ -166,17 +168,17 @@ test("Coming up lists an approved card's dates and the bills the student pays, a
   // Four rows at most, soonest first, and no groceries.
   const expected = [
     [`${monthDay(closes)}  Statement closes`, "Discover · pay down to $150"],
-    [`${monthDay(rent)}  Rent, $650`, "You cover it · you typed this"],
-    [`${monthDay(phone)}  Phone, $40`, "Your share · you typed this"],
+    [`${monthDay(rent)}  Rent, $650`, "You cover it"],
+    [`${monthDay(phone)}  Phone, $40`, "Your share"],
     [`${monthDay(due)}  Payment due`, "Turn on autopay"],
   ];
   await expect(rows(page)).toHaveCount(4);
   expect(await rowTexts(page)).toEqual(expected);
   await expect(comingUp(page)).not.toContainText("Groceries");
   await checkA11y("home: coming up and safe to spend");
-  // Rows with the student's money are masked in session replay; a date alone is not.
+  // Every row names a card, a bill or an amount, so all are masked in session replay.
   const masked = (i: number) => rows(page).nth(i).evaluate((el) => el.closest(".ph-sensitive") !== null);
-  expect([await masked(0), await masked(1), await masked(2), await masked(3)]).toEqual([true, true, true, false]);
+  expect([await masked(0), await masked(1), await masked(2), await masked(3)]).toEqual([true, true, true, true]);
 
   // A reload shows the same.
   await page.reload();
