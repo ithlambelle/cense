@@ -235,7 +235,7 @@ describe("counterparty and coarse location projection", () => {
     const row = toStoredTransaction(txn("party", {
       counterparties: [{ type: "payment_app", name: "Zelle" }, { type: "individual", name: "  " + "😀".repeat(110) }],
       location: { city: "  " + "c".repeat(120), region: "r".repeat(60) },
-    }), OLDEST);
+    }));
     expect(Array.from(row!.counterparty_name!)).toHaveLength(100);
     expect(row?.location_city).toHaveLength(100);
     expect(row?.location_state).toHaveLength(50);
@@ -243,6 +243,6 @@ describe("counterparty and coarse location projection", () => {
     expect(toStoredTransaction(txn("empty", {
       counterparties: [{ type: "financial_institution", name: "Bank" }],
       location: { city: " ", region: null },
-    }), OLDEST)).toMatchObject({ counterparty_name: null, location_city: null, location_state: null });
+    })).toMatchObject({ counterparty_name: null, location_city: null, location_state: null });
   });
 });
