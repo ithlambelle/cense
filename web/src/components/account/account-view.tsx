@@ -21,8 +21,7 @@ import { cn } from "@/lib/utils";
 // Profile (Flow F, F5, Figma 477:2797): Updates (count and the latest one),
 // Your card, the Account rows, then Log out as a full-width outlined button
 // with Switch account under it. Plain List rows, Divider style (371:3100).
-// Profile is a tab, so it shows the bottom bar (the frame does not draw it yet)
-// and keeps its back arrow to the screen that opened it. Accounts opens the linked bank and shows only
+// Profile is a tab, so it shows the bottom bar and has no back arrow (Dec 2). Accounts opens the linked bank and shows only
 // once one is linked (F5 note). Every screen opened from here has a back arrow
 // that returns here (F6 decided).
 export function AccountView({
@@ -43,6 +42,7 @@ export function AccountView({
   bankLinked?: boolean;
 }) {
   const initial = email?.trim()[0]?.toUpperCase() ?? "?";
+  const profileTab = UI_VERSION.nav === "five-tab";
   // With no card tracked: the quiz in Home's words. Unfinished: Start or
   // Continue the quiz. Done: the result first ("See your match", or "See why"
   // when no card fits), and a retake second.
@@ -62,10 +62,11 @@ export function AccountView({
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       <div className="flex w-full max-w-phone flex-col">
-        {/* The back arrow returns to the screen Profile was opened from (G1's
-            back rule), kept now that Profile is also a tab; the bar is below. */}
-        <AppHeader backHref={ROUTES.home} backLabel="Home" />
-        <main className="stagger flex flex-1 flex-col gap-2 px-6 pt-3 pb-6">
+        {/* Profile is a tab, so it has no back arrow (Ben, Dec 2), and starts
+            where the other tabs do (pt-8, as Cards and Calendar). The archived
+            three-tab bar has no Profile tab, so a rollback keeps the arrow. */}
+        {profileTab ? null : <AppHeader backHref={ROUTES.home} backLabel="Home" />}
+        <main className={cn("stagger flex flex-1 flex-col gap-2 px-6 pb-6", profileTab ? "pt-8" : "pt-3")}>
           <div className="flex items-center gap-4">
             {/* Avatar, Profile, Large (371:3342). */}
             <div

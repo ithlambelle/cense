@@ -42,6 +42,7 @@ export async function POST(): Promise<Response> {
   return Response.json(
     {
       linkToken: link.data.link_token,
+      studentId: student.studentId,
       expiration: new Date(link.data.expiration).toISOString(),
       mode: accessToken ? "update" : "create",
     },

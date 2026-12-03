@@ -9,8 +9,10 @@ const catalog = vi.hoisted(() => ({
   catalogReady: () => true,
   findCard: (id: string) =>
     id === "sample-card"
-      ? { id: "sample-card", applyUrl: "https://issuer.example/apply", preapprovalUrl: "https://issuer.example/preapproval" }
-      : undefined,
+      ? { id: "sample-card", applyUrl: "https://issuer.example/apply", preapprovalUrl: "https://issuer.example/preapproval", openToNewApplicants: true }
+      : id === "closed-card"
+        ? { id: "closed-card", applyUrl: "https://issuer.example/", preapprovalUrl: null, openToNewApplicants: false }
+        : undefined,
 }));
 vi.mock("@/lib/cards/catalog", () => catalog);
 
@@ -35,6 +37,13 @@ afterEach(() => {
 });
 
 describe("POST /issuer-clicks", () => {
+  it("answers 409 for a card the issuer no longer opens, with no address", async () => {
+    auth.authenticatedStudent.mockResolvedValue(studentWhoseInsertAnswers({ data: ROW, error: null }));
+    const response = await post({ cardId: "closed-card", kind: "apply" });
+    expect(response.status).toBe(409);
+    expect(JSON.stringify(await response.json())).not.toContain("issuer.example");
+  });
+
   it("records the click and answers 201 with its id and time", async () => {
     auth.authenticatedStudent.mockResolvedValue(studentWhoseInsertAnswers({ data: ROW, error: null }));
     const response = await post({ cardId: "sample-card", kind: "apply" });

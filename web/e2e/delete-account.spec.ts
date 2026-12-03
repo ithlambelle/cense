@@ -15,7 +15,7 @@ import { accessToken, axeChecker, blockExternalRequests, signUp, uniqueEmail } f
 const DISCOVER = { cardId: "discover-it-student-cash-back", cardName: "Discover it Student Cash Back" };
 const CHIME = { cardId: "chime-card", cardName: "Chime Card" };
 const MATCH = { under21: true, incomeBand: "under_5k", student: true, standing: "none", recentDenial: false, canDeposit: true };
-const TABLES = ["card_applications", "profiles", "quiz_drafts", "recommendations", "issuer_clicks", "reminders", "plan_steps"] as const;
+const TABLES = ["card_applications", "profiles", "quiz_drafts", "recommendations", "issuer_clicks", "reminders", "plan_steps", "goals"] as const;
 const SIZES = [
   { width: 320, height: 568 },
   { width: 390, height: 844 },
@@ -54,7 +54,7 @@ async function rowsPerTable(token: string): Promise<Record<string, number>> {
 
 // A student with a row in every table: a saved quiz and its match, an approved
 // card with its days (which schedules reminders) and a first-month step, a
-// denied card with a reapply reminder, and an issuer link opened.
+// denied card with a reapply reminder, an issuer link opened and a goal.
 async function studentWithData(page: Page, journey: string) {
   const email = uniqueEmail(journey);
   await signUp(page, email, async () => {});
@@ -73,6 +73,7 @@ async function studentWithData(page: Page, journey: string) {
   const remindOn = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
   expect((await page.request.post("/api/v1/reminders", { data: { applicationId: rejected, remindOn } })).status()).toBe(201);
   expect((await page.request.post("/api/v1/issuer-clicks", { data: { cardId: DISCOVER.cardId, kind: "apply" } })).status()).toBe(201);
+  expect((await page.request.put("/api/v1/me/goal", { data: { preset: "trip", name: "Trip", amountCents: 60_000, targetDate: null } })).status()).toBe(200);
   const me = (await (await page.request.get("/api/v1/me")).json()) as { id: string };
   return { email, id: me.id };
 }
@@ -86,7 +87,7 @@ async function confirmDelete(page: Page) {
 
 async function openPrivacy(page: Page) {
   await page.goto("/home");
-  await page.getByRole("banner").getByRole("link", { name: "Profile" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Profile" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Your account" })).toBeVisible();
   await page.getByRole("link", { name: "Security and privacy" }).click();
   await expect(page).toHaveURL(/\/settings\/privacy$/);
@@ -157,7 +158,7 @@ test("a student deletes their account: confirm, signed out, and nothing of their
   await page.getByRole("link", { name: "Back to Cense" }).click();
   await expect(page).toHaveURL(/\/$/);
   await signUp(page, email, async () => {});
-  await expect(page.getByRole("heading", { name: /^\d+ questions to your first card$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^\d+ questions to a card that fits$/ })).toBeVisible();
   const again = (await (await page.request.get("/api/v1/me")).json()) as { id: string };
   expect(again.id).not.toBe(id);
   expect(((await (await page.request.get("/api/v1/applications")).json()) as { applications: unknown[] }).applications).toEqual([]);

@@ -38,6 +38,8 @@ const data = vi.hoisted(() => ({
   loadApplicationDetail: vi.fn(),
   loadReminderSettings: vi.fn(),
   loadComingUpCards: vi.fn(),
+  // Next step reads (#152): none here, so Home shows the bank card as before.
+  loadNextStepData: vi.fn(async () => null),
 }));
 vi.mock("@/lib/student-data", () => data);
 

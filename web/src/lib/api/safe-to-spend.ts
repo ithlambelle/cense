@@ -68,6 +68,7 @@ export const createBankLinkSchema = z.strictObject({
 export const linkTokenSchema = z
   .strictObject({
     linkToken: z.string(),
+    studentId: z.uuid(),
     expiration: z.iso.datetime({ offset: true }),
     // create: a new bank. update: the same bank, signing in again.
     mode: z.enum(["create", "update"]),
@@ -97,6 +98,7 @@ export const safeToSpendSchema = z
     refreshedAt: z.iso.datetime({ offset: true }).nullable(),
     // False until the student has said who covers their bills.
     answered: z.boolean(),
+    bankUpdateAt: z.iso.datetime({ offset: true }).nullable().optional(),
     accounts: z.array(bankAccountSchema),
     bills: z.array(billAnswerSchema),
     setAsideCents: z.int(),
@@ -147,7 +149,7 @@ export type BankFindings = z.infer<typeof bankFindingsSchema>;
 
 export type BillAnswerBody = z.infer<typeof billAnswerSchema>;
 
-export const BANK_LINK_FIELDS = "institution_name, status, linked_at, refreshed_at, set_aside_cents, answered_at";
+export const BANK_LINK_FIELDS = "institution_name, status, linked_at, refreshed_at, set_aside_cents, answered_at, bank_update_at";
 export const BANK_BALANCE_FIELDS = "position, name, mask, kind, balance_cents";
 export const BILL_COVERAGE_FIELDS = "bill, covered_by, monthly_cents, due_day";
 
@@ -158,6 +160,7 @@ export type BankLinkRow = {
   refreshed_at: string | null;
   set_aside_cents: number | string;
   answered_at: string | null;
+  bank_update_at?: string | null;
 };
 export type BankBalanceRow = { position: number; name: string; mask: string | null; kind: string; balance_cents: number | string };
 export type BillCoverageRow = { bill: string; covered_by: string; monthly_cents: number | string | null; due_day: number | null };
@@ -196,6 +199,7 @@ export function safeToSpendFromRows(
     linkedAt: link.linked_at,
     refreshedAt: link.refreshed_at ? iso(link.refreshed_at) : null,
     answered: link.answered_at !== null,
+    ...(link.bank_update_at !== undefined ? { bankUpdateAt: link.bank_update_at } : {}),
     accounts,
     bills,
     ...computeSafeToSpend({ accounts, bills, setAsideCents, today }),

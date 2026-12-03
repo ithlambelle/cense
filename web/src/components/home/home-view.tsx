@@ -12,6 +12,7 @@ import { CardArt } from "@/components/cards/card-art";
 import { ApprovalHeading, ApprovedCard, StarConfetti } from "@/components/home/approved-card";
 import { ComingUp } from "@/components/home/coming-up";
 import { DeniedCard } from "@/components/home/denied-card";
+import { NextStepCard } from "@/components/home/next-step-card";
 import { ReminderArrival } from "@/components/home/reminder-arrival";
 import { Greeting } from "@/components/home/greeting";
 import { UpdatedLine } from "@/components/home/updated-line";
@@ -28,11 +29,13 @@ import { SENSITIVE } from "@/lib/analytics";
 import type { Application } from "@/lib/api/application";
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import type { ComingUpRow } from "@/lib/home/coming-up";
-import { ALL_REMINDERS_ON, celebrating, paymentReminderOn, type CardDetail, type HomeState, type StarSettings } from "@/lib/home/state";
+import type { NextStep as PriorityStep } from "@/lib/home/next-step";
+import { ALL_REMINDERS_ON, celebrating, nextStatementLabel, paymentReminderOn, type CardDetail, type HomeState, type StarSettings } from "@/lib/home/state";
 import { moneyAmount } from "@/lib/money";
 import { quizProgress } from "@/lib/quiz/progress";
 import { QUIZ_STEP_COUNT } from "@/lib/quiz/spending";
-import { applicationPath, cardPath, deniedPath, planPath, ROUTES, type ReminderKind } from "@/lib/routes";
+import { applicationPath, cardPath, cardSetupPath, deniedPath, ROUTES, type ReminderKind } from "@/lib/routes";
+import { UI_VERSION } from "@/lib/ui-version";
 import { cn } from "@/lib/utils";
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -53,6 +56,15 @@ type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 // link one. `bankSandbox` is true on Plaid's test banks, which the invitation
 // says. `comingUp` is Coming up's
 // rows (D1): the dates ahead, shown under the card module when there are any.
+// `today` is the student's calendar date (YYYY-MM-DD), for when a set-up
+// card's next statement closes; null when it could not be read.
+// `waitingOnLetter` are the ids of denied cards still waiting on the issuer's
+// letter: among "Your other cards" they open the denial options, every other
+// denied card its plan.
+// `nextStep` is the one next step from the priority rules, right under safe
+// to spend; null leaves it out. It stands in for what it repeats: the bank
+// invite (Link your bank), the "Finish safe to spend" prompt (Check your
+// budget before the bank is read) and the quiz prompt (Find a card that fits).
 export function HomeView({
   state,
   initial,
@@ -60,10 +72,13 @@ export function HomeView({
   reminderSettings = ALL_REMINDERS_ON,
   celebrateId = null,
   fromReminder = null,
+  nextStep = null,
   sampleStars,
   safeToSpend,
   bankSandbox = true,
   comingUp = [],
+  today = null,
+  waitingOnLetter = [],
 }: {
   state: HomeState;
   initial: string;
@@ -71,27 +86,37 @@ export function HomeView({
   reminderSettings?: StarSettings;
   celebrateId?: string | null;
   fromReminder?: ReminderKind | null;
+  nextStep?: PriorityStep | null;
   sampleStars?: number;
   safeToSpend?: SafeToSpend | null;
   bankSandbox?: boolean;
   comingUp?: ComingUpRow[];
+  today?: string | null;
+  waitingOnLetter?: readonly string[];
 }) {
   const celebrate = celebrating(state, celebrateId);
+  const repeatsMoneyCard = nextStep?.id === "link_bank" || (nextStep?.id === "check_budget" && safeToSpend?.answered === false);
+  const money = safeToSpend !== undefined && !repeatsMoneyCard ? <SafeToSpendHome safeToSpend={safeToSpend} preview={!celebrate} sandbox={bankSandbox} /> : null;
+  const profileTab = UI_VERSION.nav === "five-tab";
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       {/* No overflow clip on this column: Safari clips a fixed child to it, so
           the bottom bar stopped at the column's 390px on wider phones (Ben,
           2026-11-09). Home's content is clipped by its main instead. */}
       <div className="relative flex w-full max-w-phone flex-col">
-        <header className="box-content flex h-11 items-center justify-between px-6 pt-[42px] pb-0.5">
-          {/* The initial in a circle replaces the labeled Profile button (Flow 1 frames). */}
-          <Link
-            href={ROUTES.settings}
-            aria-label="Profile"
-            className="flex size-11 items-center justify-center rounded-pill border border-track bg-off-white font-heading text-[17px] font-medium text-navy transition-colors hover:bg-selected-outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <Image src="/mascot/astro-pig/avatar.png" alt={initial} width={40} height={40} className="rounded-input" />
-          </Link>
+        <header className={cn("box-content flex h-11 items-center px-6 pt-[42px] pb-0.5", profileTab ? "justify-end" : "justify-between")}>
+          {/* Profile is a tab in the bottom bar, so the avatar that also opened it
+              is gone (Katie and Ben, Dec 2: one way in, less confusion). The
+              archived three-tab bar has no Profile tab, so a rollback keeps it. */}
+          {profileTab ? null : (
+            <Link
+              href={ROUTES.settings}
+              aria-label="Profile"
+              className="flex size-11 items-center justify-center rounded-pill border border-track bg-off-white font-heading text-[17px] font-medium text-navy transition-colors hover:bg-selected-outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Image src="/mascot/astro-pig/avatar.png" alt={initial} width={40} height={40} className="rounded-input" />
+            </Link>
+          )}
           {/* The bell from the Greeting header (Figma 273:2216) opens Updates (US-08). */}
           <Link
             href={ROUTES.updates}
@@ -110,8 +135,16 @@ export function HomeView({
             reminderSettings={reminderSettings}
             celebrate={celebrate}
             sampleStars={sampleStars}
-            top={safeToSpend !== undefined ? <SafeToSpendHome safeToSpend={safeToSpend} preview={!celebrate} sandbox={bankSandbox} /> : null}
+            today={today}
+            waitingOnLetter={waitingOnLetter}
+            top={
+              <>
+                {money}
+                {nextStep ? <NextStepCard step={nextStep} /> : null}
+              </>
+            }
             ahead={<ComingUp rows={comingUp} />}
+            quizPrompt={nextStep?.id !== "find_a_card"}
           />
         </main>
         {celebrate ? <StarConfetti /> : null}
@@ -130,29 +163,36 @@ function HomeContent({
   reminderSettings,
   celebrate,
   sampleStars,
+  today,
+  waitingOnLetter,
   top,
   ahead,
+  quizPrompt,
 }: {
   state: HomeState;
   detail: CardDetail | null;
   reminderSettings: StarSettings;
   celebrate: boolean;
   sampleStars?: number;
+  today: string | null;
+  waitingOnLetter: readonly string[];
   // Safe to spend, shown right after the greeting.
   top: ReactNode;
   // Coming up: right after the leading card's module (safe to spend stays
   // first, above the card module: Ben, Nov 15), before any other cards.
   ahead: ReactNode;
+  // False when the next step is Find a card that fits, which says the same.
+  quizPrompt: boolean;
 }) {
   if (state.kind === "no_quiz") {
     return (
       <>
         <div className="flex items-end justify-between gap-3">
-          <Greeting subtitle="Let’s find your first card." />
+          <Greeting subtitle="Let’s find a card that fits." />
           <MascotStill pose="idle" size={72} className="shrink-0" />
         </div>
         {top}
-        <QuizPrompt answered={state.answered} />
+        {quizPrompt ? <QuizPrompt answered={state.answered} /> : null}
         <Link
           href={ROUTES.addCard}
           className="min-h-11 content-center self-center text-body-s text-violet underline underline-offset-2 hover:text-violet-deep focus-visible:outline-2 focus-visible:outline-ring"
@@ -233,12 +273,14 @@ function HomeContent({
           autopayOn={detail?.autopayStatus === "on"}
           autopayPaymentType={detail?.autopayPaymentType ?? null}
           spendLimitSet={detail?.spendLimitCents != null}
+          spendLimitCents={detail?.spendLimitCents ?? null}
+          nextStatement={nextStatementLabel(detail?.statementClosingDay ?? null, today)}
           paymentReminderOn={paymentReminderOn(detail, reminderSettings)}
           celebrate={celebrate}
           sampleStars={sampleStars}
         />
         {ahead}
-        {others.length > 0 ? <OtherCards applications={others} /> : null}
+        {others.length > 0 ? <OtherCards applications={others} waitingOnLetter={waitingOnLetter} /> : null}
       </>
     );
   }
@@ -253,18 +295,18 @@ function HomeContent({
           sampleStars={sampleStars}
         />
         {ahead}
-        {others.length > 0 ? <OtherCards applications={others} /> : null}
+        {others.length > 0 ? <OtherCards applications={others} waitingOnLetter={waitingOnLetter} /> : null}
       </>
     );
   }
   return (
     <>
-      <Greeting subtitle="Here’s the latest on your first card application." />
+      <Greeting subtitle="Here’s the latest on your card application." />
       {top}
       <TrackedCard application={primary} />
       <TrackedNextStep application={primary} />
       {ahead}
-      {others.length > 0 ? <OtherCards applications={others} /> : null}
+      {others.length > 0 ? <OtherCards applications={others} waitingOnLetter={waitingOnLetter} /> : null}
     </>
   );
 }
@@ -285,7 +327,8 @@ function TrackedCard({ application }: { application: Application }) {
       title={application.cardName}
       art={card ? (cardRewards(card.id)?.image ?? null) : null}
       line={<AppliedLine application={application} />}
-      fact={{ label: "Decision", value: "Waiting to hear back" }}
+      // "Status", not "Decision" (Katie, Dec 2): nothing is decided yet.
+      fact={{ label: "Status", value: "Waiting to hear back" }}
       // A tracked card opens its card page (back returns Home). A card added
       // by hand that is not in the catalog has no page; its next step below
       // is the one action.
@@ -404,16 +447,18 @@ function NextStep({
   );
 }
 
-// "N questions to your first card" (Figma 407:442, drawn as a pop-up over the
+// "N questions to a card that fits" (Figma 407:442, drawn as a pop-up over the
 // MVP2 home). Shown inline on the MVP1 home with the system's type. The count
 // and the stars are the quiz's own (QUIZ_STEP_COUNT): the frame's 6 predates
 // the spending question, and the quiz says "Question 1 of 7". Once started it
 // counts what is left, as the quiz reopens on "Question 3 of 7" after two
 // answers ("5 more questions"), and one star is lit per answer; before that,
 // the first star is lit, as drawn. Words from quizProgress, as on Results.
+// Not "your first card", as drawn: it may not be the student's first
+// (Mikhaela, 2026-11-09), and Home cannot know before the quiz.
 function QuizPrompt({ answered }: { answered: number }) {
   const progress = quizProgress(answered);
-  const heading = `${progress.questions} to your first card`;
+  const heading = `${progress.questions} to a card that fits`;
   const lit = (index: number) => (answered === 0 ? index === 0 : index < answered);
   return (
     <section aria-labelledby="quiz-prompt" className="flex flex-col rounded-card bg-off-white p-5">
@@ -443,7 +488,20 @@ function QuizPrompt({ answered }: { answered: number }) {
   );
 }
 
-function OtherCards({ applications }: { applications: Application[] }) {
+// Each card opens where its next step is: an applied card Mark result, a
+// denied card its five-step plan (or the denial options while it waits on the
+// letter), as Home's own denied card does, and an approved card its setup
+// list, as Home's approved card does (persona walk, Nov 25: a second card
+// opened the old first-month plan, and a denied one the reason question again).
+export function otherCardHref(application: Application, waitingOnLetter: readonly string[]): string {
+  if (application.status === "applied") return applicationPath(application.id);
+  if (application.status === "rejected") {
+    return deniedPath(waitingOnLetter.includes(application.id) ? "options" : "plan", application.id);
+  }
+  return cardSetupPath(application.id);
+}
+
+function OtherCards({ applications, waitingOnLetter }: { applications: Application[]; waitingOnLetter: readonly string[] }) {
   return (
     <section aria-labelledby="other-cards" className="flex flex-col gap-3">
       <h2 id="other-cards" className="font-heading text-h6 font-medium text-indigo-black">
@@ -453,17 +511,7 @@ function OtherCards({ applications }: { applications: Application[] }) {
         {applications.map((application) => (
           <li key={application.id}>
             <Link
-              href={
-                application.status === "applied"
-                  ? applicationPath(application.id)
-                  : application.status === "rejected"
-                    ? deniedPath("options", application.id)
-                    : // An approved card opens its own page (status and Update
-                      // status). The old first-month page could not save autopay.
-                      application.cardId
-                      ? cardPath(application.cardId, "home")
-                      : planPath(application.id)
-              }
+              href={otherCardHref(application, waitingOnLetter)}
               className="flex items-center justify-between gap-3 rounded-card border border-hairline bg-white px-5 py-4 hover:bg-off-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <span className="min-w-0 truncate font-heading text-h6 font-medium text-navy">{application.cardName}</span>
