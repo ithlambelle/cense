@@ -3,7 +3,7 @@
 -- 20261106210000_plaid_transactions.sql and
 -- 20261113000000_plaid_transactions_item_binding.sql): who can touch
 -- plaid.transactions and its functions, that rows of any age are kept, what counts as
--- spending, the cap of 10,000 rows per student, that a sync only lands on the
+-- spending, the cap of 100,000 rows per student (20261203120000), that a sync only lands on the
 -- Item and cursor it was read from, and what deletes the rows.
 -- Run with `npx supabase test db` on the local stack (CI does this in the e2e
 -- job). One transaction, rolled back at the end.
@@ -152,22 +152,22 @@ select throws_ok($$select public.apply_plaid_transactions_sync('item-none', null
   'a session with no student is refused');
 reset role;
 
--- the cap: 10,000 rows per student
+-- the cap: 100,000 rows per student, an abuse guard far past any real student
 insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents)
 select 'd0000000-0000-4000-8000-000000000003', 'cap-' || g, 'acc-1', current_date - 1, 100
-from generate_series(1, 9999) g;
+from generate_series(1, 99999) g;
 set local role authenticated;
 set local "request.jwt.claims" to '{"sub": "d0000000-0000-4000-8000-000000000003", "role": "authenticated"}';
-select is(public.apply_plaid_transactions_sync('item-cap', null, jsonb_build_array(pg_temp.txn('cap-10000', 1, 100)), '[]', '[]', 'k1'), true,
-  'a sync that reaches exactly 10,000 rows is saved');
+select is(public.apply_plaid_transactions_sync('item-cap', null, jsonb_build_array(pg_temp.txn('cap-100000', 1, 100)), '[]', '[]', 'k1'), true,
+  'a sync that reaches exactly 100,000 rows is saved');
 select is(public.apply_plaid_transactions_sync('item-cap', 'k1',
   jsonb_build_array(pg_temp.txn('cap-1', 1, 100), pg_temp.txn('cap-2', 1, 100)),
   jsonb_build_array(pg_temp.txn('cap-3', 1, 250)), '[]', 'k2'), true,
   'sending rows already kept again at the cap still works');
-select throws_ok($$select public.apply_plaid_transactions_sync('item-cap', 'k2', jsonb_build_array(pg_temp.txn('cap-10001', 1, 100)), '[]', '[]', 'k3')$$,
-  '54000', null, 'one row past 10,000 is refused');
+select throws_ok($$select public.apply_plaid_transactions_sync('item-cap', 'k2', jsonb_build_array(pg_temp.txn('cap-100001', 1, 100)), '[]', '[]', 'k3')$$,
+  '54000', null, 'one row past 100,000 is refused');
 select is(public.plaid_transactions_cursor('item-cap'), 'k2', 'and the refused sync saves nothing, not even its cursor');
-select is(public.apply_plaid_transactions_sync('item-cap', 'k2', jsonb_build_array(pg_temp.txn('cap-10001', 1, 100)), '[]', '["cap-4"]', 'k4'), true,
+select is(public.apply_plaid_transactions_sync('item-cap', 'k2', jsonb_build_array(pg_temp.txn('cap-100001', 1, 100)), '[]', '["cap-4"]', 'k4'), true,
   'a sync that removes as many as it adds still fits');
 reset role;
 
