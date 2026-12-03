@@ -289,7 +289,7 @@ test("a student still waiting on the issuer sees what to expect, and nothing cha
   await page.goto(`/applications/${id}/waiting`);
   await page.getByRole("link", { name: "Go to Home" }).click();
   await expect(page).toHaveURL(/\/home$/);
-  await expect(page.getByRole("region", { name: DISCOVER.cardName }).getByText("APPLIED", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: DISCOVER.cardName }).getByText("Waiting to hear back", { exact: true })).toBeVisible();
 
   // Another student, or a made-up id: not found.
   const other = await (await browser.newContext({ baseURL: test.info().project.use.baseURL, reducedMotion: "reduce" })).newPage();

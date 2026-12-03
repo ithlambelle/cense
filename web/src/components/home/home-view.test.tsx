@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UI_VERSION } from "@/lib/ui-version";
 import { listCards } from "@/lib/cards/catalog";
-import { RESULT_HEADLINES } from "@/lib/copy/results";
+import { cardDisplayName, RESULT_HEADLINES } from "@/lib/copy/results";
 import type { Application } from "@/lib/api/application";
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import { comingUpRows } from "@/lib/home/coming-up";
@@ -93,9 +93,35 @@ describe("HomeView", () => {
   });
 
   it("asks an applied student what the issuer decided", () => {
-    render(<HomeView state={homeState([app("applied")], NONE, 1)} initial="M" />);
-    expect(screen.getByText("APPLIED")).toBeTruthy();
+    render(<HomeView state={homeState([app("applied", { appliedAt: "2026-11-28T15:00:00.000Z" })], NONE, 1)} initial="M" />);
+    const card = screen.getByRole("region", { name: "Student Cash Card" });
+    expect(within(card).getByText("Applied Nov 28")).toBeTruthy();
+    expect(within(card).getByText("Decision")).toBeTruthy();
+    expect(within(card).getByText("Waiting to hear back")).toBeTruthy();
     expect(link("Update my status")).toBe(`/applications/${ID}`);
+  });
+
+  it("draws the applied and match cards as the approved card is: a violet border, no glow, the issuer's art", () => {
+    const applied = { cardId: "discover-it-student-cash-back", appliedAt: "2026-11-28T15:00:00.000Z" };
+    const { unmount } = render(<HomeView state={homeState([app("applied", applied)], NONE, 1)} initial="M" />);
+    const card = screen.getByRole("region", { name: "Student Cash Card" });
+    expect(card.className).toContain("border-violet");
+    expect(card.className).not.toContain("shadow-glow");
+    expect(card.querySelector("img")?.getAttribute("src")).toContain("discover-it-student-cash-back");
+    unmount();
+    const state = homeState([], computeResult(ALL_SIX, cards), 1);
+    if (state.kind !== "matched") throw new Error("expected a match");
+    render(<HomeView state={state} initial="M" />);
+    const match = screen.getByRole("region", { name: cardDisplayName(state.result.card) });
+    expect(match.className).not.toContain("shadow-glow");
+    expect(within(match).getByText("Annual fee")).toBeTruthy();
+    expect(within(match).getByText("$0")).toBeTruthy();
+    expect(within(match).queryByText("STUDENT")).toBeNull();
+  });
+
+  it("says how long since an update when a tracked card has no application date", () => {
+    render(<HomeView state={homeState([app("applied")], NONE, 1)} initial="M" />);
+    expect(screen.getByText("Application updated today")).toBeTruthy();
   });
 
   it("makes a catalog card on Home one link to its card page, and leaves a hand-added card to its next step", () => {
@@ -257,7 +283,7 @@ describe("HomeView", () => {
     const list = screen.getByRole("list", { name: "Coming up" });
     expect(within(list).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Nov 13  Statement closesDiscover · pay down to $150", `/applications/${ID}/reminders`],
-      ["Nov 15  Rent, $650You cover it · you typed this", "/safe-to-spend"],
+      ["Nov 15  Rent, $650You cover it", "/safe-to-spend"],
       ["Dec 6  Payment dueAutopay is off. Set it up", `/applications/${ID}/setup/autopay`],
     ]);
     // After the approved card's module.

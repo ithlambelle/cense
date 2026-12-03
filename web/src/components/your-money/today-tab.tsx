@@ -6,6 +6,7 @@
 // the page and saved as the same answers Change your answers saves
 // (PUT /safe-to-spend/answers). Disconnect lives on Accounts (E4), not here.
 import Link from "next/link";
+import { BankUpdateNotice } from "@/components/safe-to-spend/bank-update-notice";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -38,7 +39,11 @@ function paidBills(bills: BillAnswer[]): BillAnswer[] {
 // due day (tuition) has no line, or just "Your share".
 function billLine(answer: BillAnswer, today: string): string | null {
   const share = answer.coveredBy === "split" ? "Your share" : null;
-  if (answer.dueDay === null) return share;
+  if (answer.dueDay === null) return answer.bill === "groceries" || answer.bill === "car"
+    ? (share ? `${share} · through the month` : "Through the month") : share;
+  // Groceries have no due day: Penny's reading keeps them reserved all month
+  // with day 31 (lib/safe-to-spend/infer.ts), which is not a date to show.
+  if (answer.bill === "groceries" && answer.dueDay === 31) return share ? `${share} · through the month` : "Through the month";
   const day = ordinalDay(answer.dueDay);
   const times = billTimesDue(answer, today);
   const note = times === 0 ? ", after these 30 days" : times > 1 ? ", twice in these 30 days" : "";
@@ -169,6 +174,7 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
 
   return (
     <>
+      {broken ? null : <BankUpdateNotice updatedAt={data.bankUpdateAt} />}
       <MoneyHero
         label={YOUR_MONEY_COPY.todayLabel}
         amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(sum.dailyCents)}

@@ -50,7 +50,8 @@ const needsDueDay = (bill: Bill, coveredBy: CoveredBy | null) => paysPart(covere
 function problem(bill: Bill, { coveredBy, amount, dueDay }: BillDraft): "pick" | "amount" | "day" | null {
   if (coveredBy === null) return "pick";
   if (paysPart(coveredBy) && parseAmount(amount) === null) return "amount";
-  if (needsDueDay(bill, coveredBy) && parseDay(dueDay) === null) return "day";
+  const optional = bill === "groceries" || bill === "car";
+  if (needsDueDay(bill, coveredBy) && (!optional || dueDay.trim() !== "") && parseDay(dueDay) === null) return "day";
   return null;
 }
 
@@ -303,11 +304,11 @@ function BillStep({
       ) : null}
       {needsDueDay(bill, answer.coveredBy) ? (
         <TextField
-          label={DUE_DAY_LABEL}
+          label={bill === "groceries" || bill === "car" ? `${DUE_DAY_LABEL} (optional)` : DUE_DAY_LABEL}
           inputMode="numeric"
           autoComplete="off"
           maxLength={2}
-          placeholder="1 to 31"
+          placeholder={bill === "groceries" || bill === "car" ? "Blank if spread through the month" : "1 to 31"}
           value={answer.dueDay}
           onChange={(event) => onChange({ dueDay: event.target.value })}
           error={error?.field === "day" ? error.text : undefined}

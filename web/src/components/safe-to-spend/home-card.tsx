@@ -1,5 +1,6 @@
 import Wallet from "@gravity-ui/icons/Wallet";
 import Link from "next/link";
+import { BankUpdateNotice } from "./bank-update-notice";
 
 import { RefreshWhenStale } from "@/components/safe-to-spend/refresh-when-stale";
 import { PreviewLabel } from "@/components/safe-to-spend/parts";
@@ -8,7 +9,7 @@ import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { MoneyHero } from "@/components/your-money/parts";
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import { moneyAmount } from "@/lib/money";
-import { ROUTES, safeToSpendSetupPath } from "@/lib/routes";
+import { ROUTES } from "@/lib/routes";
 import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 
 // The link under a broken bank's notice: 44px tall to tap.
@@ -41,16 +42,6 @@ export function SafeToSpendHome({
       />
     );
   }
-  if (!safeToSpend.answered) {
-    return (
-      <QuietCard
-        title="Finish safe to spend"
-        body="Say who covers your bills, then see your number."
-        action={{ href: safeToSpendSetupPath(), label: "Continue" }}
-        preview={preview}
-      />
-    );
-  }
   // A broken link shows what to do, never the last number as if current, the
   // way Your money's hero says it.
   if (safeToSpend.status !== "active") {
@@ -69,12 +60,27 @@ export function SafeToSpendHome({
       />
     );
   }
+  if (!safeToSpend.answered) {
+    return (
+      <>
+      <BankUpdateNotice updatedAt={safeToSpend.bankUpdateAt} />
+      <QuietCard
+        title="Finish safe to spend"
+        body="Penny reads your bank, then you see your number."
+        action={{ href: ROUTES.safeToSpendReading, label: "Continue" }}
+        preview={preview}
+      />
+      </>
+    );
+  }
   // The designers' hero, as D1 draws it (709:1470): the number in Unbounded
   // Bold 44, "For the next 30 days" and when the bank was last read. The whole
   // card opens Your money (D1 decided: tapping the card opens D2, no separate
   // button). No Preview label on the number (Ben, 2026-11-14); the invite and
   // setup cards keep it.
   return (
+    <>
+    <BankUpdateNotice updatedAt={safeToSpend.bankUpdateAt} />
     <MoneyHero
       ariaLabel="Safe to spend"
       label="Safe to spend today:"
@@ -86,6 +92,7 @@ export function SafeToSpendHome({
     >
       <RefreshWhenStale refreshedAt={safeToSpend.refreshedAt} />
     </MoneyHero>
+    </>
   );
 }
 
