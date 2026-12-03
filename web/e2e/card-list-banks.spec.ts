@@ -8,7 +8,8 @@ import { listCards } from "../src/lib/cards/catalog";
 
 import { axeChecker, blockExternalRequests, signUp, uniqueEmail } from "./helpers";
 
-const CATALOG = listCards();
+// Browsing lists only cards still open to applicants (Slate Edge closed Dec 1).
+const CATALOG = listCards().filter((card) => card.openToNewApplicants);
 
 test.beforeEach(async ({ context }) => {
   await blockExternalRequests(context);
