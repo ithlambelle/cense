@@ -143,7 +143,8 @@ function aboutDollars(cents: number): string {
 }
 
 // The value line alone, for the card page.
-export function valueLine(estimate: YearOneEstimate | null): WhyLine | null {
+// pointName: what the issuer calls its points ("miles" on VentureOne).
+export function valueLine(estimate: YearOneEstimate | null, pointName = "points"): WhyLine | null {
   if (!estimate) return null;
   const areas = estimate.drivers.map((id) => AREA_WORDS[id]);
   const from = areas.length > 0 ? `From your ${areas.join(" and ")}` : "On everything you buy";
@@ -155,7 +156,7 @@ export function valueLine(estimate: YearOneEstimate | null): WhyLine | null {
     return { id: "value", mark: "check", text: `About ${amount} in your first year`, amount, detail };
   }
   if (estimate.points !== null && estimate.points > 0) {
-    const amount = `${estimate.points.toLocaleString("en-US")} points`;
+    const amount = `${estimate.points.toLocaleString("en-US")} ${pointName}`;
     return { id: "value", mark: "check", text: `About ${amount} in your first year`, amount, detail: from };
   }
   return null;
@@ -174,7 +175,7 @@ function bonusLine(rewards: CardRewards | null, estimate: YearOneEstimate | null
   const { valueCents, spendCents, withinDays } = bonus;
   if (valueCents !== null && spendCents !== null && withinDays !== null) {
     const amount = moneyAmount(valueCents);
-    return { id: "bonus", mark, text: `${amount} sign-up bonus after ${moneyAmount(spendCents)} in ${withinDays} days`, amount, detail };
+    return { id: "bonus", mark, text: `${amount} sign-up bonus after ${moneyAmount(spendCents)} in ${bonus.window ?? `${withinDays} days`}`, amount, detail };
   }
   // Not a simple spend target (Chase's autopay credit): a short line, with
   // the issuer's words as the detail so the condition is never hidden.
@@ -196,7 +197,7 @@ export function whyLines(option: { fit: CardFit; rewards: CardRewards | null; es
     amount: null,
     detail: fit.reasons[0] ?? null,
   };
-  return [approval, valueLine(estimate), bonusLine(rewards, estimate)].filter((line): line is WhyLine => line !== null);
+  return [approval, valueLine(estimate, rewards?.pointName), bonusLine(rewards, estimate)].filter((line): line is WhyLine => line !== null);
 }
 
 // A rate as the card page lists it: "3%" cash back, "3x" points per $1.

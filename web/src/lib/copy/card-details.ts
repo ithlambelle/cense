@@ -31,8 +31,8 @@ function asSummary(text: string): string {
 }
 
 // The fit row beside the signal bars (K2): "$48 year one, est.". Null without an estimate.
-export function estimateShort(estimate: YearOneEstimate | null): string | null {
-  const line = valueLine(estimate);
+export function estimateShort(estimate: YearOneEstimate | null, pointName?: string): string | null {
+  const line = valueLine(estimate, pointName);
   return line?.amount ? `${line.amount} year one, est.` : null;
 }
 
@@ -61,8 +61,8 @@ export function issuerRulesSummary(brand: string): string {
   return `From ${brand}’s own rules`;
 }
 
-function rateWithUnit(rate: Pick<RewardRate, "amount" | "unit">): string {
-  return rate.unit === "percent" ? `${rateAmount(rate)} back` : `${rateAmount(rate)} points`;
+function rateWithUnit(rate: Pick<RewardRate, "amount" | "unit">, pointName: string): string {
+  return rate.unit === "percent" ? `${rateAmount(rate)} back` : `${rateAmount(rate)} ${pointName}`;
 }
 
 // "Rewards", closed: the top rate and the rate on everything else, as
@@ -70,11 +70,12 @@ function rateWithUnit(rate: Pick<RewardRate, "amount" | "unit">): string {
 // first of the highest, in the issuer's order.
 export function rewardsSummary(rewards: CardRewards | null): string {
   if (!rewards || rewards.rates.length === 0) return "No rewards on purchases";
+  const pointName = rewards.pointName ?? "points";
   const base = rewards.rates.find((rate) => rate.earnsOn === "all") ?? null;
   const others = rewards.rates.filter((rate) => rate !== base);
   const top = others.reduce<RewardRate | null>((best, rate) => (best === null || rate.amount > best.amount ? rate : best), null);
-  if (!top || (base && top.amount <= base.amount)) return base ? `${rateWithUnit(base)} on everything` : "No rewards on purchases";
-  const lead = top.rotating ? `${rateAmount(top)} in rotating categories` : `Up to ${rateWithUnit(top)}`;
+  if (!top || (base && top.amount <= base.amount)) return base ? `${rateWithUnit(base, pointName)} on everything` : "No rewards on purchases";
+  const lead = top.rotating ? `${rateAmount(top)} in rotating categories` : `Up to ${rateWithUnit(top, pointName)}`;
   return base ? `${lead}, ${rateAmount(base)} on the rest` : lead;
 }
 
