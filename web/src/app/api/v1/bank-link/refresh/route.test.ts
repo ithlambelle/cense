@@ -26,7 +26,7 @@ const TOKEN = { ok: true, value: { kind: "token", itemId: "item-1", accessToken:
 
 beforeEach(() => {
   auth.authenticatedStudent.mockResolvedValue({ supabase: {}, studentId: "student-1", email: null });
-  config.plaidConfig.mockReturnValue({ clientId: "c", secret: "s", baseUrl: "https://sandbox.plaid.com", tokenKey: Buffer.alloc(32) });
+  config.plaidConfig.mockReturnValue({ clientId: "c", secret: "s", baseUrl: "https://sandbox.plaid.com", environment: "sandbox" as const, tokenKey: Buffer.alloc(32) });
   store.readAccessToken.mockResolvedValue(TOKEN);
   store.saveBalances.mockResolvedValue({ ok: true, value: true });
   store.markLinkStatus.mockResolvedValue({ ok: true, value: null });
@@ -89,10 +89,34 @@ describe("POST /bank-link/refresh", () => {
     expect(store.saveBalances).not.toHaveBeenCalled();
   });
 
+  it("saves that the link must be made again when its token is from the other Plaid environment", async () => {
+    plaid.getAccounts.mockResolvedValue({ ok: false, kind: "wrong_environment" });
+    expect((await (await POST()).json()).error.code).toBe("relink_needed");
+    expect(store.markLinkStatus).toHaveBeenCalledWith(expect.anything(), "relink_needed");
+  });
+
   it("keeps the old numbers when the bank is down", async () => {
     plaid.getAccounts.mockResolvedValue({ ok: false, kind: "plaid", code: "INSTITUTION_DOWN" });
     expect((await POST()).status).toBe(502);
     expect(store.saveBalances).not.toHaveBeenCalled();
+  });
+
+  it("clears only the observed update notice after a successful transaction sync", async () => {
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    auth.authenticatedStudent.mockResolvedValue({ studentId: "student-1", email: null, supabase: { rpc } });
+    store.loadSafeToSpend.mockResolvedValueOnce({ ok: true, value: { dailyCents: 633, bankUpdateAt: "2026-11-30T10:00:00Z" } });
+    expect((await POST()).status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("clear_bank_update_notice", { p_seen_at: "2026-11-30T10:00:00Z" });
+  });
+
+  it("retains the update notice when transaction sync fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const rpc = vi.fn();
+    auth.authenticatedStudent.mockResolvedValue({ studentId: "student-1", email: null, supabase: { rpc } });
+    store.loadSafeToSpend.mockResolvedValue({ ok: true, value: { dailyCents: 633, bankUpdateAt: "2026-11-30T10:00:00Z" } });
+    transactions.syncStudentTransactions.mockResolvedValue({ kind: "plaid", failure: { ok: false, kind: "network" } });
+    expect((await POST()).status).toBe(200);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("answers 404 when there is no bank, or it was disconnected meanwhile", async () => {

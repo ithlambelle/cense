@@ -7,13 +7,14 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AuthLayout, BackButton, BackLinkHome } from "@/components/auth/auth-layout";
 import { GoogleButton } from "@/components/auth/google-button";
 import { Button } from "@/components/ui/button";
-import { CODE_LENGTH, CodeInput } from "@/components/ui/code-input";
+import { CodeInput } from "@/components/ui/code-input";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { PasswordField } from "@/components/ui/password-field";
 import { TextField } from "@/components/ui/text-field";
 import { SENSITIVE } from "@/lib/analytics";
 import { apiRequest, failureMessage } from "@/lib/api-client/client";
-import { looksLikeEmail, passwordProblem } from "@/lib/auth/password";
+import { isEmailCode } from "@/lib/auth/email-code";
+import { looksLikeEmail, passwordFeedback, passwordProblem } from "@/lib/auth/password";
 import { googleSignInPath, ROUTES, signInPath, signUpPath } from "@/lib/routes";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { cn } from "@/lib/utils";
@@ -122,8 +123,8 @@ export function SignInFlow({ mode, next, initialError }: SignInFlowProps) {
   async function submitCode(event: FormEvent) {
     event.preventDefault();
     if (pending) return;
-    if (code.length !== CODE_LENGTH) {
-      setError(`Enter the ${CODE_LENGTH}-digit code from the email.`);
+    if (!isEmailCode(code)) {
+      setError("Enter the whole code from the email.");
       return;
     }
     setPending(true);
@@ -181,7 +182,7 @@ export function SignInFlow({ mode, next, initialError }: SignInFlowProps) {
         initialEmail={email}
         onDone={leave}
         onConfirmEmail={(address, password) => {
-          // Supabase emails a 6-digit code to confirm the new account (the same
+          // Supabase emails a code to confirm the new account (the same
           // template as code sign-in). The code step sends it with the chosen
           // password to the confirm route, which confirms the account, sets
           // that password and signs the student in. The email was just sent,
@@ -235,8 +236,8 @@ export function SignInFlow({ mode, next, initialError }: SignInFlowProps) {
         {/* The email is the student's own: masked in session replay. */}
         <p className={cn("text-body-s text-indigo-black/70", SENSITIVE)}>
           {confirming
-            ? `We sent a ${CODE_LENGTH}-digit code to ${email.trim()} to confirm your account.`
-            : `We sent a ${CODE_LENGTH}-digit code to ${email.trim()}.`}
+            ? `We sent a code to ${email.trim()} to confirm your account.`
+            : `We sent a code to ${email.trim()}.`}
         </p>
         {confirming ? (
           // Sign-up with an email that already has an account sends a sign-in
@@ -320,7 +321,12 @@ function PasswordStep({ mode, title, initialEmail, onDone, onConfirmEmail, onUnc
   const [repeat, setRepeat] = useState("");
   const [errors, setErrors] = useState<{ email?: string; password?: string; repeat?: string; form?: string }>({});
   const [pending, setPending] = useState(false);
+  // True once Sign up has been tapped: the password rule then shows as an error.
+  const [submitted, setSubmitted] = useState(false);
   const signUp = mode === "sign-up";
+  // On sign-up the rule follows the password as it is typed, so a fixed
+  // password never keeps an old error.
+  const rule = signUp ? passwordFeedback(password, submitted) : {};
   const isMounted = useIsMounted();
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -338,6 +344,7 @@ function PasswordStep({ mode, title, initialEmail, onDone, onConfirmEmail, onUnc
     const next: typeof errors = {};
     if (!looksLikeEmail(email)) next.email = "That email doesn’t look quite right.";
     if (signUp) {
+      setSubmitted(true);
       const problem = passwordProblem(password);
       if (problem) next.password = problem;
       else if (repeat !== password) next.repeat = "Let’s make those passwords match.";
@@ -404,7 +411,8 @@ function PasswordStep({ mode, title, initialEmail, onDone, onConfirmEmail, onUnc
           ref={passwordRef}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          error={errors.password}
+          hint={rule.hint}
+          error={signUp ? rule.error : errors.password}
           disabled={pending}
         />
         {signUp ? (

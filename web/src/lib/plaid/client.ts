@@ -20,7 +20,9 @@ export type PlaidFailure =
   // No answer: offline, timed out, refused.
   | { ok: false; kind: "network" }
   // An answer that is not the shape Plaid documents.
-  | { ok: false; kind: "unexpected" };
+  | { ok: false; kind: "unexpected" }
+  // Never sent: the access token belongs to the other Plaid environment.
+  | { ok: false; kind: "wrong_environment" };
 
 export type PlaidResult<T> = { ok: true; data: T } | PlaidFailure;
 
@@ -30,7 +32,24 @@ const errorSchema = z.object({
   request_id: z.string().optional(),
 });
 
+// Plaid's access tokens name their environment (access-sandbox-...,
+// access-production-...). A token from the other one is never sent: Plaid
+// would answer INVALID_ACCESS_TOKEN, which reads as "already gone", so
+// Disconnect and the cleanup queue would drop a real Item without removing it
+// at Plaid, and a sandbox link would pass for a real bank. Instead the call
+// fails, Disconnect queues the Item, and the cleanup retries it until the app
+// is back in the token's environment (README, "Production pilot").
+export function tokenEnvironment(accessToken: string): "sandbox" | "production" | null {
+  const match = /^access-(sandbox|production)-/.exec(accessToken);
+  return match ? (match[1] as "sandbox" | "production") : null;
+}
+
 async function call<T>(config: PlaidConfig, path: string, body: Record<string, unknown>, schema: z.ZodType<T>): Promise<PlaidResult<T>> {
+  const token = typeof body.access_token === "string" ? tokenEnvironment(body.access_token) : null;
+  if (token !== null && token !== config.environment) {
+    console.error(JSON.stringify({ event: "plaid_token_wrong_environment", path, token, app: config.environment }));
+    return { ok: false, kind: "wrong_environment" };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
@@ -102,6 +121,8 @@ async function call<T>(config: PlaidConfig, path: string, body: Record<string, u
 export async function createLinkToken(config: PlaidConfig, studentId: string, accessToken?: string) {
   const base = {
     client_name: "Cense",
+    ...(config.redirectUri ? { redirect_uri: config.redirectUri } : {}),
+    ...(config.webhookUrl ? { webhook: config.webhookUrl } : {}),
     language: "en",
     country_codes: ["US"],
     // The student's pseudonymous id: no name, email or phone goes to Plaid.
@@ -239,4 +260,18 @@ export type PlaidCreditLiability = NonNullable<z.infer<typeof liabilitiesSchema>
 
 export async function getLiabilities(config: PlaidConfig, accessToken: string) {
   return call(config, "/liabilities/get", { access_token: accessToken }, liabilitiesSchema);
+}
+
+// Plaid alone supplies the key: a JWT header never selects a remote URL.
+export function webhookVerificationKey(config: PlaidConfig, keyId: string) {
+  return call(config, "/webhook_verification_key/get", { key_id: keyId }, z.object({ key: z.object({
+    alg: z.literal("ES256"), kid: z.string(), kty: z.literal("EC"), crv: z.literal("P-256"),
+    use: z.literal("sig"), x: z.string(), y: z.string(), expired_at: z.number().nullable(),
+  }) }));
+}
+
+// Existing Items also need their webhook URL registered; Link's creation
+// settings alone do not update a bank linked before this feature existed.
+export function updateItemWebhook(config: PlaidConfig, accessToken: string, webhookUrl: string) {
+  return call(config, "/item/webhook/update", { access_token: accessToken, webhook: webhookUrl }, z.object({}));
 }

@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a six-digit email code */
+        /** Send an email code (6 digits, or 8 if Supabase is set to 8) */
         post: operations["sendEmailCode"];
         delete?: never;
         options?: never;
@@ -290,6 +290,26 @@ export interface paths {
          * @description Saves when the student tapped Let's go on the welcome (profiles.welcomed_at), so sign-in never shows it again. Keeps the first time; a repeat changes nothing.
          */
         put: operations["markWelcomed"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/budget-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark last month's budget as checked
+         * @description Saves when the student tapped Looks right after Penny read their bank (profiles.budget_checked_at), for Home's next step. Each tap saves the latest time.
+         */
+        put: operations["markBudgetChecked"];
         post?: never;
         delete?: never;
         options?: never;
@@ -620,6 +640,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bank-link/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receive a Plaid-signed bank update; no student session */
+        post: operations["receiveBankWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bank-link/link-token": {
         parameters: {
             query?: never;
@@ -629,7 +666,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a Plaid Link token: a new bank, or update mode for one that needs a new sign-in */
+        /**
+         * Create a Plaid Link token: a new bank, or update mode for one that needs a new sign-in
+         * @description With PLAID_ENV production, only pilot students get one (403 pilot_only), and a new bank only while their allowance and the pilot's Item budget have room (503 bank_link_full).
+         */
         post: operations["createBankLinkToken"];
         delete?: never;
         options?: never;
@@ -646,7 +686,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Link a bank: exchange Link's public token on the server and read the balances once */
+        /**
+         * Link a bank: exchange Link's public token on the server and read the balances once
+         * @description With PLAID_ENV production, only pilot students may link (403 pilot_only), and each exchange first takes one slot of their allowance and of the pilot's Item budget, never given back (503 bank_link_full when none is left; the public token is not exchanged). A failed exchange after the slot was taken answers 502 pilot_link_failed, since trying again would only meet bank_link_full.
+         */
         post: operations["createBankLink"];
         /** Disconnect: delete the token, balances, transactions and answers now; an Item Plaid did not remove is queued and removed at Plaid later */
         delete: operations["deleteBankLink"];
@@ -666,6 +709,23 @@ export interface paths {
         put?: never;
         /** Read the balances from Plaid again */
         post: operations["refreshBankLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bank-link/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What the linked bank already shows: pay, family money and bills, filling the setup answers the first time, and last month's budget */
+        post: operations["readBankFindings"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1008,6 +1068,8 @@ export interface components {
             /** Format: date-time */
             refreshedAt: string | null;
             answered: boolean;
+            /** Format: date-time */
+            bankUpdateAt?: string | null;
             accounts: components["schemas"]["BankAccount"][];
             bills: {
                 /** @enum {string} */
@@ -1015,6 +1077,7 @@ export interface components {
                 /** @enum {string} */
                 coveredBy: "me" | "family" | "split" | "none";
                 monthlyCents: number | null;
+                /** @description Monthly payment day; null for tuition, continuous groceries/car spending, or bills the student does not pay. */
                 dueDay: number | null;
             }[];
             setAsideCents: number;
@@ -1035,6 +1098,8 @@ export interface components {
         };
         LinkToken: {
             linkToken: string;
+            /** Format: uuid */
+            studentId: string;
             /** Format: date-time */
             expiration: string;
             /** @enum {string} */
@@ -1060,8 +1125,30 @@ export interface components {
             amountCents: number;
             bankCents: number | null;
             typed: boolean;
+            answers: {
+                /** @enum {string} */
+                bill: "rent" | "phone" | "tuition" | "groceries" | "car";
+                amountCents: number;
+                seenCents: number;
+                sentCents: number;
+            }[];
             /** @enum {string|null} */
             recurrence: "recurring" | "variable" | null;
+        };
+        BankFindings: {
+            findings: components["schemas"]["BankFinding"][];
+            answeredFromBank: boolean;
+            enoughHistory: boolean;
+            safeToSpend: components["schemas"]["SafeToSpend"];
+            lastMonth: components["schemas"]["Budget"] | null;
+        };
+        BankFinding: {
+            key: string;
+            /** @enum {string} */
+            kind: "income" | "family" | "rent" | "phone" | "tuition" | "groceries" | "car";
+            title: string;
+            detail: string;
+            found: boolean;
         };
     };
     responses: never;
@@ -1201,7 +1288,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Wrong or expired code */
+            /** @description Wrong or expired code (invalid_code), or 5 tries on this code since it was sent (code_used_up: send a new code) */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1210,7 +1297,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Too many code checks (rate_limited) */
+            /** @description Too many code checks, or too many wrong codes from this address (rate_limited) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1337,7 +1424,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Wrong or expired code */
+            /** @description Wrong or expired code (invalid_code), or 5 tries on this code since it was sent (code_used_up: send a new code) */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1346,7 +1433,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Too many code checks (rate_limited) */
+            /** @description Too many code checks, or too many wrong codes from this address (rate_limited) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1985,6 +2072,51 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Welcome marked as seen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    markBudgetChecked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Budget marked as checked */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3427,6 +3559,71 @@ export interface operations {
             };
         };
     };
+    receiveBankWebhook: {
+        parameters: {
+            query?: never;
+            header: {
+                "plaid-verification": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    webhook_type: string;
+                    webhook_code: string;
+                    item_id: string;
+                    /** @enum {string} */
+                    environment: "sandbox" | "production";
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Verified update received */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        received: true;
+                    };
+                };
+            };
+            /** @description Invalid payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid Plaid signature */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Updates unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     createBankLinkToken: {
         parameters: {
             query?: never;
@@ -3454,6 +3651,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Not in the pilot */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Already linked, or link again */
             409: {
                 headers: {
@@ -3463,7 +3669,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Plaid unreachable */
+            /** @description Plaid unreachable, or the pilot exchange failed (pilot_link_failed) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -3472,7 +3678,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Data unavailable or safe to spend off */
+            /** @description Data unavailable, safe to spend off, or no room for a new bank */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3525,6 +3731,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Not in the pilot */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Already linked */
             409: {
                 headers: {
@@ -3534,7 +3749,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Plaid unreachable */
+            /** @description Plaid unreachable, or the pilot exchange failed (pilot_link_failed) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -3543,7 +3758,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Data unavailable or safe to spend off */
+            /** @description Data unavailable, safe to spend off, or no room for a new bank */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3682,6 +3897,53 @@ export interface operations {
             };
         };
     };
+    readBankFindings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankFindings"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No bank linked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     getSafeToSpend: {
         parameters: {
             query?: never;
@@ -3745,6 +4007,7 @@ export interface operations {
                         /** @enum {string} */
                         coveredBy: "me" | "family" | "split" | "none";
                         monthlyCents: number | null;
+                        /** @description Monthly payment day; null for tuition, continuous groceries/car spending, or bills the student does not pay. */
                         dueDay: number | null;
                     }[];
                     setAsideCents: number;

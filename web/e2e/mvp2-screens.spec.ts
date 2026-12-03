@@ -165,7 +165,7 @@ test("your account shows the student's card and email, every link opens its scre
   await track(page, DISCOVER, "approved", 50000);
 
   await page.goto("/home");
-  await page.getByRole("link", { name: "Profile" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "Profile" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("heading", { level: 1, name: "Your account" })).toBeVisible();
   // The email is shown to the student and masked in session replay.
@@ -185,7 +185,8 @@ test("your account shows the student's card and email, every link opens its scre
     ["Security and privacy", /\/settings\/privacy$/],
   ] as const) {
     await page.goto("/settings");
-    await page.getByRole("link", { name, exact: typeof name === "string" }).click();
+    // In the page, not the bottom bar, which has a Cards tab too.
+    await page.getByRole("main").getByRole("link", { name, exact: typeof name === "string" }).click();
     await expect(page, String(name)).toHaveURL(path);
   }
 
@@ -319,7 +320,7 @@ test("a student still waiting on the issuer sees what to expect, and nothing cha
   await page.goto(`/applications/${id}/waiting`);
   await page.getByRole("link", { name: "Go to Home" }).click();
   await expect(page).toHaveURL(/\/home$/);
-  await expect(page.getByRole("region", { name: DISCOVER.cardName }).getByText("APPLIED", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: DISCOVER.cardName }).getByText("Waiting to hear back", { exact: true })).toBeVisible();
 
   // Another student, or a made-up id: not found.
   const other = await (await browser.newContext({ baseURL: test.info().project.use.baseURL, reducedMotion: "reduce" })).newPage();

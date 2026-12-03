@@ -830,6 +830,11 @@ components:
           format: date-time
         answered:
           type: boolean
+        bankUpdateAt:
+          type:
+            - string
+            - "null"
+          format: date-time
         accounts:
           type: array
           items:
@@ -866,6 +871,8 @@ components:
                   - "null"
                 minimum: 1
                 maximum: 31
+                description: Monthly payment day; null for tuition, continuous groceries/car
+                  spending, or bills the student does not pay.
             required:
               - bill
               - coveredBy
@@ -932,6 +939,9 @@ components:
       properties:
         linkToken:
           type: string
+        studentId:
+          type: string
+          format: uuid
         expiration:
           type: string
           format: date-time
@@ -942,6 +952,7 @@ components:
             - update
       required:
         - linkToken
+        - studentId
         - expiration
         - mode
       additionalProperties: false
@@ -1004,6 +1015,31 @@ components:
             - "null"
         typed:
           type: boolean
+        answers:
+          type: array
+          items:
+            type: object
+            properties:
+              bill:
+                type: string
+                enum:
+                  - rent
+                  - phone
+                  - tuition
+                  - groceries
+                  - car
+              amountCents:
+                type: integer
+              seenCents:
+                type: integer
+              sentCents:
+                type: integer
+            required:
+              - bill
+              - amountCents
+              - seenCents
+              - sentCents
+            additionalProperties: false
         recurrence:
           type:
             - string
@@ -1019,7 +1055,60 @@ components:
         - amountCents
         - bankCents
         - typed
+        - answers
         - recurrence
+      additionalProperties: false
+    BankFindings:
+      type: object
+      properties:
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/BankFinding"
+        answeredFromBank:
+          type: boolean
+        enoughHistory:
+          type: boolean
+        safeToSpend:
+          $ref: "#/components/schemas/SafeToSpend"
+        lastMonth:
+          anyOf:
+            - $ref: "#/components/schemas/Budget"
+            - type: "null"
+      required:
+        - findings
+        - answeredFromBank
+        - enoughHistory
+        - safeToSpend
+        - lastMonth
+      additionalProperties: false
+    BankFinding:
+      type: object
+      properties:
+        key:
+          type: string
+        kind:
+          type: string
+          enum:
+            - income
+            - family
+            - rent
+            - phone
+            - tuition
+            - groceries
+            - car
+        title:
+          type: string
+        detail:
+          type: string
+        found:
+          type: boolean
+      required:
+        - key
+        - kind
+        - title
+        - detail
+        - found
       additionalProperties: false
   parameters: {}
   securitySchemes:
@@ -1062,7 +1151,7 @@ paths:
   /auth/email:
     post:
       operationId: sendEmailCode
-      summary: Send a six-digit email code
+      summary: Send an email code (6 digits, or 8 if Supabase is set to 8)
       requestBody:
         content:
           application/json:
@@ -1125,7 +1214,7 @@ paths:
                   format: email
                 code:
                   type: string
-                  pattern: ^\d{6}$
+                  pattern: ^(?:\d{6}|\d{8})$
               required:
                 - email
                 - code
@@ -1152,13 +1241,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "401":
-          description: Wrong or expired code
+          description: "Wrong or expired code (invalid_code), or 5 tries on this code
+            since it was sent (code_used_up: send a new code)"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "429":
-          description: Too many code checks (rate_limited)
+          description: Too many code checks, or too many wrong codes from this address
+            (rate_limited)
           content:
             application/json:
               schema:
@@ -1250,7 +1341,7 @@ paths:
                   format: email
                 code:
                   type: string
-                  pattern: ^\d{6}$
+                  pattern: ^(?:\d{6}|\d{8})$
                 password:
                   type: string
                   minLength: 8
@@ -1285,13 +1376,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "401":
-          description: Wrong or expired code
+          description: "Wrong or expired code (invalid_code), or 5 tries on this code
+            since it was sent (code_used_up: send a new code)"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "429":
-          description: Too many code checks (rate_limited)
+          description: Too many code checks, or too many wrong codes from this address
+            (rate_limited)
           content:
             application/json:
               schema:
@@ -1835,6 +1928,36 @@ paths:
       responses:
         "204":
           description: Welcome marked as seen
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Profile not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /me/budget-check:
+    put:
+      operationId: markBudgetChecked
+      summary: Mark last month's budget as checked
+      description: Saves when the student tapped Looks right after Penny read their
+        bank (profiles.budget_checked_at), for Home's next step. Each tap saves
+        the latest time.
+      security:
+        - studentSession: []
+      responses:
+        "204":
+          description: Budget marked as checked
         "401":
           description: Sign-in required
           content:
@@ -3123,11 +3246,69 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /bank-link/webhook:
+    post:
+      operationId: receiveBankWebhook
+      summary: Receive a Plaid-signed bank update; no student session
+      parameters:
+        - schema:
+            type: string
+          required: true
+          name: plaid-verification
+          in: header
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                webhook_type:
+                  type: string
+                webhook_code:
+                  type: string
+                item_id:
+                  type: string
+                environment:
+                  type: string
+                  enum:
+                    - sandbox
+                    - production
+              required:
+                - webhook_type
+                - webhook_code
+                - item_id
+                - environment
+              additionalProperties: {}
+      responses:
+        "200":
+          description: Verified update received
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received:
+                    type: boolean
+                    enum:
+                      - true
+                required:
+                  - received
+        "400":
+          description: Invalid payload
+        "401":
+          description: Invalid Plaid signature
+        "413":
+          description: Body too large
+        "503":
+          description: Updates unavailable
   /bank-link/link-token:
     post:
       operationId: createBankLinkToken
       summary: "Create a Plaid Link token: a new bank, or update mode for one that
         needs a new sign-in"
+      description: With PLAID_ENV production, only pilot students get one (403
+        pilot_only), and a new bank only while their allowance and the pilot's
+        Item budget have room (503 bank_link_full).
       security:
         - studentSession: []
       responses:
@@ -3143,6 +3324,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Not in the pilot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "409":
           description: Already linked, or link again
           content:
@@ -3150,13 +3337,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "502":
-          description: Plaid unreachable
+          description: Plaid unreachable, or the pilot exchange failed (pilot_link_failed)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "503":
-          description: Data unavailable or safe to spend off
+          description: Data unavailable, safe to spend off, or no room for a new bank
           content:
             application/json:
               schema:
@@ -3166,6 +3353,12 @@ paths:
       operationId: createBankLink
       summary: "Link a bank: exchange Link's public token on the server and read the
         balances once"
+      description: With PLAID_ENV production, only pilot students may link (403
+        pilot_only), and each exchange first takes one slot of their allowance
+        and of the pilot's Item budget, never given back (503 bank_link_full
+        when none is left; the public token is not exchanged). A failed exchange
+        after the slot was taken answers 502 pilot_link_failed, since trying
+        again would only meet bank_link_full.
       security:
         - studentSession: []
       requestBody:
@@ -3200,6 +3393,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Not in the pilot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "409":
           description: Already linked
           content:
@@ -3207,13 +3406,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "502":
-          description: Plaid unreachable
+          description: Plaid unreachable, or the pilot exchange failed (pilot_link_failed)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "503":
-          description: Data unavailable or safe to spend off
+          description: Data unavailable, safe to spend off, or no room for a new bank
           content:
             application/json:
               schema:
@@ -3302,6 +3501,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /bank-link/findings:
+    post:
+      operationId: readBankFindings
+      summary: "What the linked bank already shows: pay, family money and bills,
+        filling the setup answers the first time, and last month's budget"
+      security:
+        - studentSession: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankFindings"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /safe-to-spend:
     get:
       operationId: getSafeToSpend
@@ -3378,6 +3609,8 @@ paths:
                           - "null"
                         minimum: 1
                         maximum: 31
+                        description: Monthly payment day; null for tuition, continuous groceries/car
+                          spending, or bills the student does not pay.
                     required:
                       - bill
                       - coveredBy

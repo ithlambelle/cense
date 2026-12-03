@@ -32,12 +32,13 @@ export const ROUTES = {
   // one in), then Set a new password.
   resetPasswordConfirm: "/reset-password/confirm",
   resetPassword: "/reset-password",
-  // Safe to spend on a Plaid sandbox bank (US-12): Your money (Today and This
+  // Safe to spend on a linked bank, sandbox or the production pilot (US-12): Your money (Today and This
   // month tabs, Figma 709:1520 and 709:1769), the consent screen before Link,
   // and who covers which bills.
   safeToSpend: "/safe-to-spend",
   safeToSpendConnect: "/safe-to-spend/connect",
   safeToSpendSetup: "/safe-to-spend/setup",
+  safeToSpendReading: "/safe-to-spend/reading",
   // Security and privacy (the "Soon" row of Profile, Figma 222:2282): the
   // Analytics switch and Delete my account.
   privacy: "/settings/privacy",
@@ -55,6 +56,8 @@ export const ROUTES = {
   // Penny's starters, the topics and Ask Penny (Flow 5).
   learn: "/learn",
   penny: "/learn/penny",
+  // Every date that matters this month: card dates, bills and pay (Figma C1).
+  calendar: "/calendar",
 } as const;
 
 // Your money's tabs: Today (how safe to spend adds up) or This month (the budget).
@@ -372,12 +375,14 @@ const NEXT_ALLOW_LIST: readonly string[] = [
   ROUTES.safeToSpend,
   ROUTES.safeToSpendConnect,
   ROUTES.safeToSpendSetup,
+  ROUTES.safeToSpendReading,
   ROUTES.settings,
   ROUTES.reminderSettings,
   ROUTES.accounts,
   ROUTES.learn,
   ROUTES.penny,
   ROUTES.updates,
+  ROUTES.calendar,
   // An old reminder email's button (before Updates), still counted on Home.
   ...REMINDER_KINDS.map((kind) => `${ROUTES.home}?${REMINDER_PARAM}=${kind}`),
   // A reminder email's button, opened while signed out: Home still counts the visit.
