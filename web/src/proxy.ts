@@ -36,6 +36,7 @@ export async function proxy(request: NextRequest) {
   }
   // CSP reports: no session work for them, so a burst of reports costs no
   // Supabase calls.
+  if (pathname === "/api/v1/bank-link/webhook") return NextResponse.next();
   if (pathname === CSP_REPORT_PATH) return NextResponse.next();
   // API routes answer JSON, or set their own CSP (the unsubscribe page's is
   // stricter), so the page policy is not added there.

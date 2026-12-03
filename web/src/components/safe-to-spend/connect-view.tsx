@@ -58,7 +58,7 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
       return done({ kind: "error", text: token.message });
     }
 
-    const outcome = await openLink(token.data.linkToken);
+    const outcome = await openLink(token.data.linkToken, { mode: token.data.mode, studentId: token.data.studentId, expiration: token.data.expiration });
     if (outcome.kind === "cancelled") return done({ kind: "info", text: "No bank connected. Try again when you’re ready." });
     if (outcome.kind === "failed") return done({ kind: "error", text: FAILED });
     if (outcome.kind === "unavailable") return done({ kind: "error", text: UNAVAILABLE });
