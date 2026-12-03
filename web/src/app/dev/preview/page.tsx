@@ -15,6 +15,7 @@ import { ReminderSetup } from "@/components/denied/reminder-setup";
 import { SecondLook } from "@/components/denied/second-look";
 import { AddCardScreen } from "@/components/home/add-card-form";
 import { findCard, listCards } from "@/lib/cards/catalog";
+import { cardDisplayName } from "@/lib/copy/results";
 import { localDevOnly } from "@/lib/dev-only";
 
 import { PaymentRemindersPreview } from "./payment-reminders-preview";
@@ -99,7 +100,7 @@ const SCREENS = {
   "second-look-approved": () => <SecondLook applicationId={SAMPLE_ID} initialView="approved" />,
   "second-look-not-approved": () => <SecondLook applicationId={SAMPLE_ID} initialView="not-approved" />,
   account: () => <AccountView email="student@example.edu" card={{ ...SAMPLE_APPLICATION, status: "approved", creditLimitCents: 50000 }} />,
-  "add-card": () => <AddCardScreen />,
+  "add-card": () => <AddCardScreen catalog={listCards().map((card) => ({ id: card.id, name: cardDisplayName(card) }))} />,
   // Sample answers held in the browser; saving never calls the API.
   "payment-reminders": () => <PaymentRemindersPreview outcome="saves" />,
   "payment-reminders-error": () => <PaymentRemindersPreview outcome="fails" />,

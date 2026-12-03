@@ -7,7 +7,8 @@ import Link from "next/link";
 
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import type { SetupProgress } from "@/lib/setup/progress";
-import { autopayOnPath, autopayStepsPath, cardPath, paymentRemindersPath, ROUTES, spendLimitPath } from "@/lib/routes";
+import { RemoveCard } from "@/components/cards/remove-card";
+import { autopayOnPath, autopayStepsPath, cardPath, cardSetupPath, paymentRemindersPath, ROUTES, spendLimitPath } from "@/lib/routes";
 
 import { SetupHeading, SetupScreen, Spacer, StarRow, UpNextRow } from "./setup-parts";
 
@@ -19,6 +20,7 @@ export function CardSetupList({
   creditLimitCents,
   spendLimitCents = null,
   progress,
+  removable = false,
 }: {
   applicationId: string;
   cardName: string;
@@ -32,6 +34,8 @@ export function CardSetupList({
   // status); null for a card added from outside the catalog, which has none.
   cardId?: string | null;
   progress: SetupProgress;
+  // A card the student added themselves, which they can remove from here.
+  removable?: boolean;
 }) {
   const reminders = paymentRemindersPath(applicationId, "setup");
   return (
@@ -91,6 +95,8 @@ export function CardSetupList({
           <StarRow title="Choose your reminders" subtitle="One email before each date" done={progress.reminders} href={reminders} />
         </li>
       </ul>
+
+      {removable ? <RemoveCard applicationId={applicationId} cardName={cardName} signInNext={cardSetupPath(applicationId)} /> : null}
 
       <Spacer />
       {progress.autopay ? (
