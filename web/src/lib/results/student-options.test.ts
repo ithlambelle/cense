@@ -32,8 +32,8 @@ describe("student options with the real catalog", () => {
     expect(shown.every(o => o.fit.tier === "likely_fit" && !o.card.secured)).toBe(true);
   });
 
-  it("prefers less required history after a recent denial", () => {
-    const shown = options(computeResult({ ...base, recentDenial: true, spendingCategories: ["food_and_dining"], spendingBand: "200_to_500" }, cards));
+  it.each(["limited", "established"] as const)("prefers less required history after a recent denial (%s)", (standing) => {
+    const shown = options(computeResult({ ...base, standing, recentDenial: true, spendingCategories: ["food_and_dining"], spendingBand: "200_to_500" }, cards));
     expect(shown[0].card.id).toBe("discover-it-student-chrome");
   });
 

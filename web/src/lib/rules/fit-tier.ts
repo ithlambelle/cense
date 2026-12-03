@@ -4,9 +4,10 @@ import type { cardSchema, quizAnswersSchema, recommendationSchema } from "../api
 import { moneyAmount } from "../money";
 
 // Fit Tier Rules. Gates, cautions and reasons retain the team's v1.4 rules.
-// v1.5 changes the pick order: compare goal, fees, security and spending
-// value before the lowest-history fallback, except after a recent denial. A lower history requirement is
-// not evidence of higher approval odds. See docs/student-card-matching.md.
+// v1.5 changes the pick order: after goal, fees and security, a higher
+// estimated year-one value (only when the student answered spending) comes
+// before less required history. After a recent denial, less required history
+// still comes before value, as in v1.4. See docs/student-card-matching.md.
 // Always bump RULES_VERSION when changing these rules.
 //
 // v1.4 (Ben, 2026-11-26) changes one step of the v1.3 pick order (section 6,
