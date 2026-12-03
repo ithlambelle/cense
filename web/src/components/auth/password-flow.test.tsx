@@ -34,11 +34,38 @@ afterEach(() => {
 });
 
 describe("password sign-up and log-in", () => {
+  it("shows the password rule for the password as typed, never an old one (testathon)", () => {
+    server(200, { status: "signed_in" });
+    openPassword(SIGN_UP);
+    const field = screen.getByLabelText("Password");
+    const shown = () => ({
+      hint: field.getAttribute("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join(" | ") ?? null,
+      invalid: field.getAttribute("aria-invalid") === "true",
+    });
+    // Nothing before the student types.
+    expect(shown()).toEqual({ hint: null, invalid: false });
+    fill("Password", "abc");
+    expect(shown()).toEqual({ hint: "Use at least 8 characters.", invalid: false });
+    fill("Password", "x".repeat(10));
+    expect(shown()).toEqual({ hint: null, invalid: false });
+
+    // After Sign up, the rule is an error, and it still follows the typing.
+    fill("Password", "x".repeat(5));
+    fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+    expect(shown()).toEqual({ hint: "Use at least 8 characters.", invalid: true });
+    fill("Password", "x".repeat(14));
+    expect(shown()).toEqual({ hint: null, invalid: false });
+    fill("Password", "x".repeat(73));
+    expect(shown()).toEqual({ hint: "Use 72 characters or fewer.", invalid: true });
+    fill("Password", "x".repeat(72));
+    expect(shown()).toEqual({ hint: null, invalid: false });
+  });
+
   it("asks for 8 characters with no number rule, then for matching passwords", () => {
     const fetchFn = server(200, { status: "signed_in" });
     openPassword(SIGN_UP);
     fill("Email", "alex@email.com");
-    fill("Password", "short");
+    fill("Password", "x".repeat(5));
     fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
     expect(screen.getByText("Use at least 8 characters.")).toBeTruthy();
     fill("Password", "correcthorse");
@@ -67,8 +94,8 @@ describe("password sign-up and log-in", () => {
     fill("Password", "correcthorse");
     fill("Repeat password", "correcthorse");
     fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
-    // The confirmation email carries a 6-digit code, so the code step opens.
-    expect(await screen.findByText("We sent a 6-digit code to alex@email.com to confirm your account.")).toBeTruthy();
+    // The confirmation email carries a code, so the code step opens.
+    expect(await screen.findByText("We sent a code to alex@email.com to confirm your account.")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Resend email in \d+s/ })).toBeTruthy();
     // An email that already has an account gets the same answer and a sign-in code.
     expect(screen.getByText("Already have an account? This code signs you in.")).toBeTruthy();
@@ -156,7 +183,7 @@ describe("password sign-up and log-in", () => {
     fireEvent.click(screen.getByRole("button", { name: /Log in/ }));
     expect(fetchFn).toHaveBeenCalledTimes(2);
     sendCode(Response.json({ status: "code_sent" }, { status: 200 }));
-    expect(await screen.findByText("We sent a 6-digit code to alex@email.com to confirm your account.")).toBeTruthy();
+    expect(await screen.findByText("We sent a code to alex@email.com to confirm your account.")).toBeTruthy();
     expect(fetchFn.mock.calls[1][0]).toBe("/api/v1/auth/email");
     expect(JSON.parse(String(fetchFn.mock.calls[1][1]?.body))).toEqual({ email: "alex@email.com" });
     // The code confirms the account and signs the student in.

@@ -1,5 +1,6 @@
 import Wallet from "@gravity-ui/icons/Wallet";
 import Link from "next/link";
+import { BankUpdateNotice } from "./bank-update-notice";
 
 import { RefreshWhenStale } from "@/components/safe-to-spend/refresh-when-stale";
 import { PreviewLabel } from "@/components/safe-to-spend/parts";
@@ -8,7 +9,7 @@ import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { MoneyHero } from "@/components/your-money/parts";
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import { moneyAmount } from "@/lib/money";
-import { ROUTES, safeToSpendSetupPath } from "@/lib/routes";
+import { ROUTES } from "@/lib/routes";
 import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 
 // The link under a broken bank's notice: 44px tall to tap.
@@ -18,27 +19,25 @@ const NAVY_LINK =
 // Safe to spend on Home (US-12). Linked and answered: the designers' navy
 // hero as D1 draws it (Figma 709:1470), the same hero as Your money. Linked
 // but not answered: a prompt to finish. Not linked: an invitation to try the
-// sandbox preview.
+// preview, which says it is a sandbox bank when `sandbox` (PLAID_ENV sandbox).
 // Nothing at all when safe to spend is off (no Plaid settings).
 // `preview` false drops the Preview label from the invite and setup cards:
 // Home's approval celebration never says "Preview" (Ben, 2026-11-08).
-export function SafeToSpendHome({ safeToSpend, preview = true }: { safeToSpend: SafeToSpend | null; preview?: boolean }) {
+export function SafeToSpendHome({
+  safeToSpend,
+  preview = true,
+  sandbox = true,
+}: {
+  safeToSpend: SafeToSpend | null;
+  preview?: boolean;
+  sandbox?: boolean;
+}) {
   if (safeToSpend === null) {
     return (
       <QuietCard
         title={SAFE_TO_SPEND_COPY.inviteTitle}
-        body={SAFE_TO_SPEND_COPY.inviteBody}
+        body={sandbox ? SAFE_TO_SPEND_COPY.inviteBody : SAFE_TO_SPEND_COPY.inviteBodyLive}
         action={{ href: ROUTES.safeToSpendConnect, label: "Try it" }}
-        preview={preview}
-      />
-    );
-  }
-  if (!safeToSpend.answered) {
-    return (
-      <QuietCard
-        title="Finish safe to spend"
-        body="Say who covers your bills, then see your number."
-        action={{ href: safeToSpendSetupPath(), label: "Continue" }}
         preview={preview}
       />
     );
@@ -61,12 +60,27 @@ export function SafeToSpendHome({ safeToSpend, preview = true }: { safeToSpend: 
       />
     );
   }
+  if (!safeToSpend.answered) {
+    return (
+      <>
+      <BankUpdateNotice updatedAt={safeToSpend.bankUpdateAt} />
+      <QuietCard
+        title="Finish safe to spend"
+        body="Penny reads your bank, then you see your number."
+        action={{ href: ROUTES.safeToSpendReading, label: "Continue" }}
+        preview={preview}
+      />
+      </>
+    );
+  }
   // The designers' hero, as D1 draws it (709:1470): the number in Unbounded
   // Bold 44, "For the next 30 days" and when the bank was last read. The whole
   // card opens Your money (D1 decided: tapping the card opens D2, no separate
   // button). No Preview label on the number (Ben, 2026-11-14); the invite and
   // setup cards keep it.
   return (
+    <>
+    <BankUpdateNotice updatedAt={safeToSpend.bankUpdateAt} />
     <MoneyHero
       ariaLabel="Safe to spend"
       label="Safe to spend today:"
@@ -78,6 +92,7 @@ export function SafeToSpendHome({ safeToSpend, preview = true }: { safeToSpend: 
     >
       <RefreshWhenStale refreshedAt={safeToSpend.refreshedAt} />
     </MoneyHero>
+    </>
   );
 }
 

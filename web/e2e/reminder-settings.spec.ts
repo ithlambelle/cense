@@ -71,7 +71,7 @@ test("Reminder settings: open from Your account, each toggle saves, all off and 
   await expect(card.getByRole("link", { name: REMINDER_DONE })).toBeVisible();
 
   // Your account has the row; it opens the screen.
-  await page.getByRole("link", { name: "Profile" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Profile" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await page.getByRole("link", { name: "Reminder settings" }).click();
   await expect(page).toHaveURL(/\/settings\/reminders$/);
@@ -88,10 +88,10 @@ test("Reminder settings: open from Your account, each toggle saves, all off and 
   await expect(page.getByRole("switch", { name: "Payment due" })).toHaveAttribute("aria-checked", "false");
   expect(await settings(page)).toMatchObject({ emailsOn: true, paymentDue: false });
 
-  // Back, Back: Your account, then Home, where the star is out (it was lit).
+  // Back to Your account, then Home from the bar, where the star is out (it was lit).
   await page.getByRole("link", { name: "Back to Your account" }).click();
   await expect(page).toHaveURL(/\/settings$/);
-  await page.getByRole("link", { name: "Back to Home" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/home$/);
   await expect(card.getByText("0 of 3 lit")).toBeVisible();
   await expect(card.getByRole("link", { name: REMINDER })).not.toHaveAccessibleName(/done/);
@@ -171,10 +171,16 @@ test("a second approved card reaches its reminders from its own page, and Back a
   const discover = await track(page, DISCOVER);
   await track(page, CHIME);
   await page.goto("/home");
-  // Chime leads Home; Discover is under Your other cards and opens its page.
+  // Chime leads Home; Discover is under Your other cards, which opens its
+  // setup list, and its page is the setup list's Card details.
   await expect(page.getByRole("region", { name: CHIME.name })).toBeVisible();
-  await page.getByRole("link", { name: new RegExp(`^${DISCOVER.name}`) }).click();
-  await expect(page).toHaveURL(new RegExp(`/cards/${DISCOVER.id}\\?from=home$`));
+  const openCardPage = async () => {
+    await page.getByRole("region", { name: "Your other cards" }).getByRole("link", { name: new RegExp(`^${DISCOVER.name}`) }).click();
+    await expect(page).toHaveURL(new RegExp(`/applications/${discover}/setup$`));
+    await page.getByRole("link", { name: "Card details" }).click();
+    await expect(page).toHaveURL(new RegExp(`/cards/${DISCOVER.id}$`));
+  };
+  await openCardPage();
 
   // K1 (Figma 821:8748): the reminders are in Autopay and reminders, the days in Your dates.
   const section = page.getByRole("button", { name: /^Autopay and reminders/ });
@@ -183,21 +189,22 @@ test("a second approved card reaches its reminders from its own page, and Back a
   await checkA11y("card page: reminders not set");
   await section.click();
   await page.getByRole("link", { name: "Choose your reminders" }).click();
-  await expect(page).toHaveURL(new RegExp(`/applications/${discover}/reminders\\?from=card&card_from=home$`));
+  await expect(page).toHaveURL(new RegExp(`/applications/${discover}/reminders\\?from=card$`));
 
-  // Back returns to the card's page as it was opened from Home, so its own
-  // Back still goes Home (not to the card list).
+  // Back returns to the card's page, and its own Back to the setup list it
+  // was opened from, then Home.
   await page.getByRole("link", { name: "Back to Card details" }).click();
-  await expect(page).toHaveURL(new RegExp(`/cards/${DISCOVER.id}\\?from=home$`));
+  await expect(page).toHaveURL(new RegExp(`/cards/${DISCOVER.id}$`));
+  await page.getByRole("link", { name: "Back to Card setup" }).click();
+  await expect(page).toHaveURL(new RegExp(`/applications/${discover}/setup$`));
   await page.getByRole("link", { name: "Back to Home" }).click();
   await expect(page).toHaveURL(/\/home$/);
-  await page.getByRole("link", { name: new RegExp(`^${DISCOVER.name}`) }).click();
+  await openCardPage();
 
   // Saving from Your dates returns there too, now on, and it survives a reload.
   await page.getByRole("region", { name: "Your dates" }).getByRole("link", { name: "Add your dates" }).click();
   await saveDays(page, "20", "15");
-  await expect(page).toHaveURL(new RegExp(`/cards/${DISCOVER.id}\\?from=home$`));
-  await page.getByRole("link", { name: "Back to Home" }).waitFor();
+  await expect(page).toHaveURL(new RegExp(`/cards/${DISCOVER.id}$`));
   for (const pass of ["after saving", "after a reload"]) {
     await expect(page.getByRole("button", { name: /^Your dates/ }), pass).toContainText("Statement closes day 20 · due day 15");
     await expect(section, pass).toContainText("reminders on");
