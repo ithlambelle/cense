@@ -243,6 +243,6 @@ describe("counterparty and coarse location projection", () => {
     expect(toStoredTransaction(txn("empty", {
       counterparties: [{ type: "financial_institution", name: "Bank" }],
       location: { city: " ", region: null },
-    })).toMatchObject({ counterparty_name: null, location_city: null, location_state: null });
+    }))).toMatchObject({ counterparty_name: null, location_city: null, location_state: null });
   });
 });
