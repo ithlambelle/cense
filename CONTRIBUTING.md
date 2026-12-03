@@ -70,4 +70,5 @@ Agents follow the same list. An agent never reports a screen as working because 
 | --- | --- |
 | User stories, sub-tasks, sprints, status | Notion backlog |
 | Code, pull requests, one issue per story | This repository |
-| Architecture and accounts | [README.md](README.md) |
+| Architecture and setup | [README.md](README.md) |
+| Feature configuration, operations and accounts | [docs/operations.md](docs/operations.md) |

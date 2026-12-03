@@ -13,7 +13,7 @@ name: Penny eval
 # A new push makes a new run that needs a new approval. Without the secret
 # (fork pull requests get none) the script says so and passes. GitHub creates
 # a missing environment on first use with no reviewer, so the owner sets it up
-# (README, "Ask Penny") and deletes the old repository secret before this
+# (docs/operations.md, "Ask Penny") and deletes the old repository secret before this
 # change merges.
 on:
   pull_request:
