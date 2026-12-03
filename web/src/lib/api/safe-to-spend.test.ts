@@ -63,10 +63,31 @@ describe("safeToSpendFromRows", () => {
         { position: 0, name: "Plaid Checking", mask: "0000", kind: "cash", balance_cents: 124000 },
       ],
       BILLS.map((b) => ({ bill: b.bill, covered_by: b.coveredBy, monthly_cents: b.monthlyCents === null ? null : String(b.monthlyCents), due_day: b.dueDay })),
+      "2026-10-25",
     );
     expect(result.accounts.map((a) => a.name)).toEqual(["Plaid Checking", "Plaid Credit Card"]);
     expect(result).toMatchObject({ answered: true, cashCents: 124_000, cardCents: 31_000, billsCents: 69_000, setAsideCents: 5_000, dailyCents: 633 });
     expect(result.refreshedAt).toBe("2026-10-25T16:00:01.000Z");
+    expect(safeToSpendSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("preserves database timestamp precision for clearing a bank notice", () => {
+    const timestamp = "2026-10-25T16:00:00.123456+00:00";
+    const result = safeToSpendFromRows(
+      { institution_name: "Bank", status: "active", linked_at: timestamp, refreshed_at: null, set_aside_cents: 0, answered_at: null, bank_update_at: timestamp },
+      [], [],
+    );
+    expect(result.bankUpdateAt).toBe(timestamp);
+  });
+
+  it("preserves microseconds in the link generation used by atomic inference", () => {
+    const linkedAt = "2026-11-30T14:00:00.123456+00:00";
+    const result = safeToSpendFromRows(
+      { institution_name: "Bank", status: "active", linked_at: linkedAt, refreshed_at: null, set_aside_cents: 0, answered_at: null }, [], [],
+    );
+    // initialize_safe_to_spend_answers compares this to PostgreSQL's stored
+    // generation. Millisecond rounding makes every fresh link look stale.
+    expect(result.linkedAt).toBe(linkedAt);
     expect(safeToSpendSchema.safeParse(result).success).toBe(true);
   });
 

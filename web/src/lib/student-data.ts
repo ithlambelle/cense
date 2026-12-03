@@ -12,6 +12,7 @@ import {
 } from "@/lib/api/application";
 import { validAnswers } from "@/lib/api/quiz-answers";
 import { quizAnswersSchema } from "@/lib/api/schemas";
+import type { QuizAnswers } from "@/lib/quiz/questions";
 import {
   calendarDate,
   REMINDER_SETTINGS_FIELDS,
@@ -20,13 +21,18 @@ import {
   type ReminderSettings,
   type ReminderSettingsRow,
 } from "@/lib/api/reminders";
+import type { Budget } from "@/lib/api/budget";
+import type { Goal } from "@/lib/api/goals";
+import { coversMonth } from "@/lib/budget/lines";
+import { loadBudget } from "@/lib/budget/store";
 import type { Card } from "@/lib/cards/catalog";
+import { loadGoal } from "@/lib/goals/store";
 import type { Student } from "@/lib/api/auth";
 import { findCard, listCards } from "@/lib/cards/catalog";
 import { comingUpCardNames, type ComingUpCard } from "@/lib/home/coming-up";
 import { firstStatementEmailUpcoming } from "@/lib/home/state";
 import { answeredCount } from "@/lib/quiz/progress";
-import { computeResult, type ResultView } from "@/lib/results/compute";
+import { computeOfferedResult, type ResultView } from "@/lib/results/compute";
 import { spendingProfile, type SpendingProfile } from "@/lib/results/value";
 import { evaluateFit, type CardFit } from "@/lib/rules/fit-tier";
 
@@ -45,7 +51,8 @@ export async function loadStudentSnapshot(student: Student): Promise<StudentSnap
   const [applications, answers] = await Promise.all([loadApplications(student), readQuizAnswers(student, "snapshot_read")]);
   return {
     applications,
-    quiz: computeResult(answers, listCards()),
+    // Never a card the student already has.
+    quiz: computeOfferedResult(answers, listCards(), applications),
     quizAnswered: answeredCount(answers),
   };
 }
@@ -65,7 +72,8 @@ export async function loadApplications(student: Student): Promise<Application[]>
 // Only the quiz result, for screens that show the match but not the tracked
 // cards (the Cards tab).
 export async function loadQuizResult(student: Student): Promise<ResultView> {
-  return computeResult(await readQuizAnswers(student, "result_read"), listCards());
+  const [applications, answers] = await Promise.all([loadApplications(student), readQuizAnswers(student, "result_read")]);
+  return computeOfferedResult(answers, listCards(), applications);
 }
 
 // What a card's page needs from the student's quiz, from one read: how that
@@ -79,6 +87,13 @@ export async function loadCardQuiz(student: Student, card: Card): Promise<{ fit:
   const result = parsed.success ? evaluateFit(parsed.data, [card]) : null;
   const fit = result?.status === "complete" ? (result.cards.find((entry) => entry.cardId === card.id) ?? null) : null;
   return { fit, profile: spendingProfile(answers) };
+}
+
+// The student's answer to "Do you have credit in your own name?", or null
+// before they give one (the denial plan words its first option by it).
+export async function loadQuizStanding(student: Student): Promise<NonNullable<QuizAnswers["standing"]> | null> {
+  const parsed = quizAnswersSchema.safeParse(await readQuizAnswers(student, "standing_read"));
+  return parsed.success ? (parsed.data.standing ?? null) : null;
 }
 
 // Read the same way as GET /quiz: a draft the schema now rejects (an old
@@ -102,6 +117,20 @@ export async function loadApplication(student: Student, applicationId: string): 
     .maybeSingle();
   if (error) throw new Error("Could not read the student's card.");
   return data ? applicationFromRow(data as ApplicationRow) : null;
+}
+
+// Whether the student added this card themselves ("I already have a card").
+// Only those can be removed (DELETE /applications/{id}); a card applied for
+// through Cense is the record of what the issuer decided.
+export async function addedByHand(student: Student, applicationId: string): Promise<boolean> {
+  const { data, error } = await student.supabase
+    .from("card_applications")
+    .select("source")
+    .eq("id", applicationId)
+    .eq("student_id", student.studentId)
+    .maybeSingle();
+  if (error) throw new Error("Could not read the student's card.");
+  return (data as { source: string } | null)?.source === "added";
 }
 
 // One tracked card with its denial reason and note, autopay and closing and
@@ -131,6 +160,23 @@ export async function loadReminderSettings(student: Student): Promise<ReminderSe
   return data
     ? reminderSettingsFromRow(data as ReminderSettingsRow)
     : { emailsOn: true, statementClosing: true, paymentDue: true, checkAutopay: true };
+}
+
+// The ids of the student's denied cards still waiting on the issuer's letter
+// (denial_reason no_letter_yet), so Home's "Your other cards" opens their
+// denial options rather than their plan. Null when the read fails.
+export async function loadWaitingOnLetter(student: Student): Promise<string[] | null> {
+  const { data, error } = await student.supabase
+    .from("card_applications")
+    .select("id")
+    .eq("student_id", student.studentId)
+    .eq("status", "rejected")
+    .eq("denial_reason", "no_letter_yet");
+  if (error) {
+    console.warn(JSON.stringify({ event: "waiting_on_letter_read_failed" }));
+    return null;
+  }
+  return (data as { id: string }[]).map((row) => row.id);
 }
 
 // What Home's Coming up needs besides the bills (D1): every approved card with
@@ -169,6 +215,7 @@ export async function loadComingUpCards(student: Student): Promise<{ cards: Comi
       applicationId: row.id,
       name: names.get(row.id) ?? row.cardName,
       creditLimitCents: row.creditLimitCents,
+      spendLimitCents: row.spendLimitCents,
       statementClosingDay: row.statementClosingDay,
       paymentDueDay: row.paymentDueDay,
       autopayStatus: row.autopayStatus === "on" || row.autopayStatus === "off" ? row.autopayStatus : "unknown",
@@ -224,5 +271,37 @@ export async function loadReminderSetup(
       scheduled: email && { occurrence: email.occurrence, sentAt: email.sent_at, attempts: email.attempts },
       today: calendarDate(new Date().toISOString(), timeZone),
     }),
+  };
+}
+
+// How far back the oldest transaction is looked for, as the post-link reading
+// reads (bank-link/findings, READ_DAYS): far enough to reach the start of the
+// last full month.
+const HISTORY_DAYS = 124;
+
+// What Home's next step needs besides safe to spend, the cards and the quiz
+// (lib/home/next-step.ts): whether the student confirmed last month (Looks
+// right), last month's budget only when the bank's history covers the whole
+// month, and their goal. Read together, alongside Home's other reads. Null
+// when any read fails, so Home leaves the step out rather than guess it.
+export async function loadNextStepData(student: Student): Promise<{ budgetChecked: boolean; lastMonth: Budget | null; goal: Goal | null } | null> {
+  const { supabase, studentId } = student;
+  const [profile, budget, oldest, goal] = await Promise.all([
+    supabase.from("profiles").select("budget_checked_at").eq("student_id", studentId).maybeSingle(),
+    // The set-aside is not read here: the step compares money in and out only.
+    loadBudget(student, 0),
+    // Only the oldest date, so one row comes back.
+    supabase.rpc("my_recent_transactions", { p_days: HISTORY_DAYS }).select("posted_on").order("posted_on", { ascending: true }).limit(1),
+    loadGoal(student),
+  ]);
+  if (profile.error || !budget.ok || oldest.error || !goal.ok) {
+    console.warn(JSON.stringify({ event: "next_step_read_failed" }));
+    return null;
+  }
+  const first = ((oldest.data ?? []) as { posted_on: string }[])[0]?.posted_on ?? null;
+  return {
+    budgetChecked: (profile.data as { budget_checked_at: string | null } | null)?.budget_checked_at != null,
+    lastMonth: coversMonth(budget.value.month, first) ? budget.value : null,
+    goal: goal.value,
   };
 }
