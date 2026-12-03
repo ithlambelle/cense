@@ -71,7 +71,7 @@ test("Reminder settings: open from Your account, each toggle saves, all off and 
   await expect(card.getByRole("link", { name: REMINDER_DONE })).toBeVisible();
 
   // Your account has the row; it opens the screen.
-  await page.getByRole("banner").getByRole("link", { name: "Profile" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Profile" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await page.getByRole("link", { name: "Reminder settings" }).click();
   await expect(page).toHaveURL(/\/settings\/reminders$/);
@@ -88,10 +88,10 @@ test("Reminder settings: open from Your account, each toggle saves, all off and 
   await expect(page.getByRole("switch", { name: "Payment due" })).toHaveAttribute("aria-checked", "false");
   expect(await settings(page)).toMatchObject({ emailsOn: true, paymentDue: false });
 
-  // Back, Back: Your account, then Home, where the star is out (it was lit).
+  // Back to Your account, then Home from the bar, where the star is out (it was lit).
   await page.getByRole("link", { name: "Back to Your account" }).click();
   await expect(page).toHaveURL(/\/settings$/);
-  await page.getByRole("link", { name: "Back to Home" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/home$/);
   await expect(card.getByText("0 of 3 lit")).toBeVisible();
   await expect(card.getByRole("link", { name: REMINDER })).not.toHaveAccessibleName(/done/);
