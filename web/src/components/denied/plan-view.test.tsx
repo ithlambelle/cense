@@ -155,6 +155,26 @@ describe("DeniedPlanView", () => {
     }
   });
 
+  it("keeps a step opened while the plan loads open when the saved steps arrive", async () => {
+    let answer: (value: Response) => void = () => {};
+    vi.stubGlobal("fetch", ((url: string) =>
+      url === PLAN_URL
+        ? new Promise<Response>((resolve) => {
+            answer = resolve;
+          })
+        : url === APPLICATION_URL
+          ? Promise.resolve(Response.json(application(null).body))
+          : Promise.resolve(Response.json({ reminders: [] }))) as typeof fetch);
+    render(<DeniedPlanView applicationId={ID} />);
+    const row = () => screen.getByRole("button", { name: /^Build credit another way/ });
+    fireEvent.click(row());
+    expect(row().getAttribute("aria-expanded")).toBe("true");
+    answer(Response.json(plan("read_letter")));
+    await screen.findByText("1 of 5 done");
+    expect(row().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("When you\u2019re ready, no rush:")).toBeTruthy();
+  });
+
   it("tapping a row opens its detail, without marking it", async () => {
     const fetchFn = server([{ status: 200, body: plan() }]);
     render(<DeniedPlanView applicationId={ID} />);
