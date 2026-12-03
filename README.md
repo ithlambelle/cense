@@ -2,6 +2,15 @@
 
 CENSE helps students choose a first credit card with clear, personalized guidance and build healthy credit habits afterward.
 
+<p>
+  <img src="docs/screenshots/start.png" width="190" alt="Start screen">
+  <img src="docs/screenshots/card-match.png" width="190" alt="Card match after the quiz">
+  <img src="docs/screenshots/home.png" width="190" alt="Home with safe to spend">
+  <img src="docs/screenshots/your-money.png" width="190" alt="Your money, Today">
+</p>
+
+Start, the card match after the quiz, Home with safe to spend, and Your money. Taken on Dec 3 from the local stack at 390 x 844, as a test student linked to the Plaid stand-in bank.
+
 ## Repository layout
 
 - `web/` — Next.js 16, TypeScript, Tailwind CSS, shadcn/ui, Zod, and Supabase
@@ -15,7 +24,7 @@ CENSE helps students choose a first credit card with clear, personalized guidanc
 
 | Layer | Choice |
 | --- | --- |
-| Frontend | Next.js 16 and TypeScript, styled with Tailwind CSS. Mobile-first web app that can be installed to the Home Screen. A native SwiftUI app follows in MVP2 and calls the same API. |
+| Frontend | Next.js 16 and TypeScript, styled with Tailwind CSS. Mobile-first web app that can be installed to the Home Screen. A native SwiftUI app follows after Demo Day and calls the same API. |
 | Backend | TypeScript on Node.js. Next.js route handlers under `/api/v1`, described by `api/openapi.yaml`. Business rules run on the server only. The reminder job runs once a day on Vercel Cron (see Reminder emails below). |
 | Database | Supabase Postgres. Schema changes only through SQL migrations in this repo. Row level security on every table that holds user data. |
 | Auth | Supabase Auth with Google and an emailed sign-in code (6 digits, or 8 once the hosted setting is raised), plus optional password sign-in. Sign in with Apple is added later. |
@@ -26,7 +35,7 @@ CENSE helps students choose a first credit card with clear, personalized guidanc
 
 ### Diagram
 
-Solid boxes ship in MVP1 (Oct 26). Dashed boxes come in MVP2 (Nov 9) or by Demo Day (Dec 11).
+Solid boxes are built and running. Dashed boxes come after Demo Day (Dec 11).
 
 ```mermaid
 %%{init: {"flowchart": {"nodeSpacing": 80, "rankSpacing": 60}}}%%
@@ -35,7 +44,7 @@ flowchart TB
 
     subgraph FE["1. Frontend"]
         web["Web app<br/>Next.js + TypeScript<br/>mobile first, installable to Home Screen"]
-        ios["iOS app, MVP2<br/>Swift and SwiftUI<br/>calls the same API"]
+        ios["iOS app, after Demo Day<br/>Swift and SwiftUI<br/>calls the same API"]
     end
 
     subgraph BE["2. Backend: Next.js route handlers on Vercel"]
@@ -43,7 +52,7 @@ flowchart TB
         authz["Authorization<br/>checked in server code on every request"]
         rules["Rules engine<br/>eligibility, ranking and fit tiers<br/>runs on the server only"]
         remind["Reminder jobs<br/>each reminder sent once"]
-        notify["notify()<br/>email now, push at MVP2"]
+        notify["notify()<br/>email now, push after Demo Day"]
         cron["Vercel Cron, once a day"]
     end
 
@@ -57,9 +66,9 @@ flowchart TB
         resend["Resend<br/>sign-in codes and reminder emails"]
         posthog["PostHog<br/>product analytics and error tracking"]
         issuers["Card issuers<br/>preapproval check and application"]
-        plaid["Plaid, MVP2<br/>linked bank data"]
-        apns["Apple Push, MVP2<br/>iOS notifications"]
-        ai["AI model, Dec 11<br/>question router over vetted content"]
+        plaid["Plaid<br/>linked bank data"]
+        apns["Apple Push, after Demo Day<br/>iOS notifications"]
+        ai["Claude (Anthropic)<br/>picks a checked answer for Ask Penny"]
     end
 
     subgraph OPS["Build and operations"]
@@ -85,12 +94,12 @@ flowchart TB
     notify -.->|"push"| apns
     api -->|"links out"| issuers
     api -->|"copies of events"| posthog
-    api -.-> plaid
-    api -.-> ai
+    api --> plaid
+    api --> ai
     github --> BE
 
     classDef later stroke-dasharray: 6 4
-    class ios,plaid,apns,ai later
+    class ios,apns later
 ```
 
 ### External services
@@ -104,17 +113,17 @@ flowchart TB
 | Google OAuth | "Sign in with Google" through Supabase Auth | MVP1 |
 | Card issuer websites | Links out to each issuer's own preapproval check and application. No API; Cense never submits an application. | MVP1 |
 | GitHub Actions | CI checks on every pull request | MVP1 |
-| Plaid | Linked bank balances for safe to spend, sandbox only (no real bank data) | MVP2 |
-| Apple Push Notification service | iOS notifications | MVP2 |
-| An AI model (provider not chosen) | Routing questions to vetted content. It never makes the recommendation. | By Dec 11 |
+| Plaid | Linked bank balances and transactions for safe to spend and Your money. Sandbox on previews; real banks only for students on the pilot list (Production pilot, below) | MVP2 |
+| Apple Push Notification service | iOS notifications | After Demo Day |
+| Anthropic (Claude) | Ask Penny's typed questions: picks a checked answer or declines. It never makes the recommendation. | MVP2 |
 
 ### Environments
 
 | Environment | Where it runs | Database |
 | --- | --- | --- |
-| Local | Your laptop, `npm run dev` | Supabase dev project |
-| Preview | Vercel, one per pull request | Supabase dev project |
-| Production | Vercel, from `main` | Supabase production project (created before the first real student uses the app) |
+| Local | Your laptop, `npm run dev:local` | Local Supabase stack in Docker (`npx supabase start`) |
+| Preview | Vercel, one per pull request | cense-preview Supabase project |
+| Production | Vercel, from `main`, at censefinance.com | Supabase production project |
 
 ### Technical risks and mitigations
 
@@ -142,12 +151,12 @@ Comments from our mentors on Oct 5, 2026, and what we did with each.
 cd web
 cp .env.example .env.local
 npm install
-npm run dev
+npm run dev:local
 ```
 
-The starter intentionally runs without credentials. Add the Supabase values when the development project is available.
+The app needs `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env.local`; without them every page fails to load. Copy them from the local stack (next section), never from a hosted project. No bank login is needed to run it: students link a bank through Plaid, and the journey tests use a Plaid stand-in (Safe to spend, below).
 
-Setup verified from a fresh clone by a second teammate: verified by Yunho on 2026-10-04 (macOS, Node v25.1.0).
+Use Node 24 (`.nvmrc`), the version CI and Vercel run. Some dependencies do not support Node 25. Setup was verified from a fresh clone by Yunho on 2026-10-04 (macOS, Node v25.1.0), before Node was pinned, and rechecked with Node v24.23.0 on 2026-12-03.
 
 ### Run the app and journey tests locally
 
@@ -293,9 +302,9 @@ Before typed questions work in production:
 
 ## Safe to spend (Plaid)
 
-A preview for MVP2 (US-12): a student links a bank through Plaid Link in Plaid's sandbox, says who covers rent, phone, tuition, groceries and car (me, family, split, not applicable) and how much to keep aside, and Home shows one number: (cash in checking - card balances - bills they pay - set aside) / 30 days. Tapping it opens Your money (`/safe-to-spend`): Today shows each step, with the student's own amounts editable in place; This month (`?tab=month`) is the budget from their last full month of transactions (income, needs, wants, saving, left over or short), every number editable. The bank's Refresh now, Change your answers and Disconnect bank live on Accounts (`/settings/accounts`), from Profile. `PLAID_ENV=sandbox` is Plaid's test banks, open to every student; `PLAID_ENV=production` is real banks for a hand-picked pilot only (Production pilot, below); any other value turns the feature off.
+Built in MVP2 (US-12): a student links a bank through Plaid Link, says who covers rent, phone, tuition, groceries and car (me, family, split, not applicable) and how much to keep aside, and Home shows one number: (cash in checking - card balances - bills they pay - set aside) / 30 days. Tapping it opens Your money (`/safe-to-spend`): Today shows each step, with the student's own amounts editable in place; This month (`?tab=month`) is the budget from their last full month of transactions (income, needs, wants, saving, left over or short), every number editable. The bank's Refresh now, Change your answers and Disconnect bank live on Accounts (`/settings/accounts`), from Profile. `PLAID_ENV=sandbox` is Plaid's test banks, open to every student; `PLAID_ENV=production` is real banks for a hand-picked pilot only (Production pilot, below); any other value turns the feature off.
 
-What is kept: the access token, encrypted with AES-256-GCM in the app before it is stored (key in `PLAID_TOKEN_KEY`, never in the database), in the `plaid` schema the Data API does not serve; each account's name, last 4 digits and balance; the student's answers; and transactions for as long as the bank stays linked (Plaid sends up to 2 years at link; id, account id, date, amount, pending, category, merchant name, the bank's description, the payment app, the other party's name, and the city and state, in the private `plaid` schema, read by students only as monthly totals; deleted with the bank link). Never account or routing numbers, street addresses or coordinates, or a Plaid response. The browser never receives the access token. Disconnecting asks Plaid to remove the Item (waiting up to Plaid's 10-second timeout), then deletes all of it at once, even when Plaid is down or never answers: an Item Plaid did not confirm removed is queued, with its encrypted token, in the same private `plaid.account_cleanup` queue account deletion uses, and the daily reminders job removes it at Plaid (Figma E3, Ben, Nov 18; `20261118200000_disconnect_never_blocked.sql`). So that queue is filled by Disconnect as well as by account deletion, and its retry and give-up rules (`plaid.account_cleanup` in `api/data-contract.md`) apply to both. A student with 3 rows already waiting there cannot queue another: that Disconnect changes nothing and asks them to try again tomorrow (429). Schema: `supabase/migrations/20261025210000_bank_link_safe_to_spend.sql`.
+Students sign in to their bank inside Plaid Link, so Cense never sees or stores their bank username or password. What is kept: the access token, encrypted with AES-256-GCM in the app before it is stored (key in `PLAID_TOKEN_KEY`, never in the database), in the `plaid` schema the Data API does not serve; each account's name, last 4 digits and balance; the student's answers; and transactions for as long as the bank stays linked (Plaid sends up to 2 years at link; id, account id, date, amount, pending, category, merchant name, the bank's description, the payment app, the other party's name, and the city and state, in the private `plaid` schema, read by students only as monthly totals; deleted with the bank link). Never account or routing numbers, street addresses or coordinates, or a Plaid response. The browser never receives the access token. Disconnecting asks Plaid to remove the Item (waiting up to Plaid's 10-second timeout), then deletes all of it at once, even when Plaid is down or never answers: an Item Plaid did not confirm removed is queued, with its encrypted token, in the same private `plaid.account_cleanup` queue account deletion uses, and the daily reminders job removes it at Plaid (Figma E3, Ben, Nov 18; `20261118200000_disconnect_never_blocked.sql`). So that queue is filled by Disconnect as well as by account deletion, and its retry and give-up rules (`plaid.account_cleanup` in `api/data-contract.md`) apply to both. A student with 3 rows already waiting there cannot queue another: that Disconnect changes nothing and asks them to try again tomorrow (429). Schema: `supabase/migrations/20261025210000_bank_link_safe_to_spend.sql`.
 
 Before it can run:
 
@@ -314,7 +323,7 @@ Before it can run:
 
 To try it: Home, "See what's safe to spend", Try it, Link your bank. In Plaid's sandbox Link: Continue without phone number, search for First Platypus Bank and pick the plain "First Platypus Bank" (not the OAuth ones, which need a redirect URI we have not set up), sign in with `user_good` / `pass_good`, then Continue, Share data and Finish without saving. That user's checking and cash management accounts count as cash (about $12,160), its two cards are subtracted (about $5,430), and savings, CD, money market and HSA show as not counted; loans and investments are never read (checked against the sandbox on Oct 27).
 
-New sandbox connections ask Link for 180 days of transaction history and add Liabilities as an optional product (US-15). Plaid fixes an Item's history when the Item is created, and Liabilities is available in Sandbox without extra product permissions. To get both on an existing sandbox connection, disconnect it (Profile, Accounts, Disconnect bank) and link it again with the test user above, selecting the credit card as well as checking; the normal reconnect flow only repairs an existing Item. Reading Liabilities (`/liabilities/get`), filling in statement dates and balances, and the Liabilities tables are follow-up work.
+New connections ask Link for two years (730 days) of transaction history and add Liabilities as an optional product (US-15). Plaid fixes an Item's history when the Item is created, and Liabilities is available in Sandbox without extra product permissions. To get both on an existing sandbox connection, disconnect it (Profile, Accounts, Disconnect bank) and link it again with the test user above, selecting the credit card as well as checking; the normal reconnect flow only repairs an existing Item. Reading Liabilities (`/liabilities/get`), filling in statement dates and balances, and the Liabilities tables are follow-up work.
 
 Locally and in CI the journey tests (`web/e2e/safe-to-spend.spec.ts`) never call Plaid: they start a stand-in on :3597 (`web/e2e/support/fake-plaid.ts`) and answer Link's script in the browser. Start the app for them with `PLAID_CLIENT_ID=e2e-client PLAID_SECRET=e2e-placeholder PLAID_ENV=sandbox PLAID_BASE_URL=http://127.0.0.1:3597` and a `PLAID_TOKEN_KEY` in `web/.env.local`, as the `e2e` job does.
 
@@ -386,17 +395,18 @@ Icons come from `@gravity-ui/icons`. `web/components.json` still says `"iconLibr
 
 Who holds each account. Key values are never stored in this repo or sent over Slack. They live in Vercel's environment variables and in the Supabase dashboard; `web/.env.example` lists the variable names.
 
-| Account | Held by | Status (Oct 4) |
+| Account | Held by | Status (Dec 3) |
 | --- | --- | --- |
 | GitHub repository | Mabelle (owner) | Active |
-| Vercel | Mabelle | Connected to this repo on Oct 4; `main` deploys to production |
-| Supabase, dev project | Ben (organization owner); Mabelle and Yunho as admins | Created |
-| Supabase, production project | Ben | Not created yet; needed before real students use the app |
-| Resend | Ben | Being set up |
-| PostHog | Not assigned yet | Not created yet |
-| Anthropic API (Ask Penny) | Ben | Key requested (S34); goes in Vercel only |
-| Google OAuth client | Yunho, with the sign-in work | Not created yet |
-| Domain | Ben | Not purchased yet |
+| Vercel | Mabelle | `main` deploys to production at censefinance.com; every pull request gets a preview |
+| Supabase, cense-preview project | Ben (organization owner); Mabelle and Yunho as admins | Used by previews; every migration is pasted here first |
+| Supabase, production project | Ben | Live |
+| Resend | Ben | Sends sign-in codes and reminders from `send.censefinance.com` |
+| PostHog | Ben | Analytics and error tracking on Production only |
+| Anthropic API (Ask Penny) | Ben | Key on Vercel Production |
+| Plaid | Ben | Sandbox on previews; production access for the pilot (Trial plan, 10 Items) |
+| Google OAuth client | Mabelle | Google sign-in through Supabase; the censefinance.com flow is not turned on yet |
+| Domain | Ben | censefinance.com, on Vercel |
 
 ## How we work
 
