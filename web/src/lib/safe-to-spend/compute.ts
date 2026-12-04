@@ -41,6 +41,9 @@ export type AccountKind = "cash" | "card" | "other";
 
 export const SPREAD_DAYS = 30;
 
+// The most banks one student may link (save_bank_link, 20261204150000).
+export const MAX_BANKS = 10;
+
 // The largest monthly amount a student can enter for one bill or the set-aside.
 export const MAX_MONTHLY_CENTS = 10_000_000;
 

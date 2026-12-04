@@ -23,6 +23,7 @@ import { SENSITIVE } from "@/lib/analytics";
 import { createLinkToken, disconnectBank, linkBank, refreshBank, type SafeToSpendData } from "@/lib/api-client/safe-to-spend";
 import { openLink } from "@/lib/plaid/link";
 import { ROUTES, safeToSpendSetupPath, signInPath } from "@/lib/routes";
+import { MAX_BANKS } from "@/lib/safe-to-spend/compute";
 import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useNow } from "@/lib/use-now";
@@ -219,7 +220,9 @@ export function AccountsView({ data, canLink = true, canUpdate = true, sandbox =
             );
           })}
           <ul aria-label="Bank settings" className="flex flex-col">
-            {canLink ? (
+            {/* At the limit every new bank is refused; Connect again still
+                works, since it disconnects first. */}
+            {canLink && data.banks.length < MAX_BANKS ? (
               <li>
                 <button type="button" className={ROW_ACTION} disabled={busy !== null} aria-busy={busy?.action === "add" || undefined} onClick={addAnother}>
                   <RowCopy title={busy?.action === "add" ? "Adding…" : "Add another bank"} />
