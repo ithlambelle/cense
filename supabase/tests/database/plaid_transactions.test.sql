@@ -15,7 +15,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(69);
+select plan(68);
 
 -- ana and ben have a linked bank, cap fills up to the limit, nobank has none,
 -- and relink disconnects and links a new bank while a sync is in flight.
