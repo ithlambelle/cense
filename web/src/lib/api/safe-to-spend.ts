@@ -14,7 +14,7 @@ import {
   type Bill,
   type CoveredBy,
 } from "@/lib/safe-to-spend/compute";
-import { planSafeToSpend, type FoundBill, type IncomeStream, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
+import { planSafeToSpend, type FoundBill, type IncomeStream, type Payment, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 
 extendZodWithOpenApi(z);
 
@@ -186,6 +186,8 @@ export const safeToSpendPlanSchema = z
       .discriminatedUnion("kind", [
         z.strictObject({ kind: z.literal("bill"), bill: billSchema, amountCents: z.int(), date: isoDate }),
         z.strictObject({ kind: z.literal("found"), name: z.string(), amountCents: z.int(), date: isoDate }),
+        // Cash that must last until money comes in on `date`.
+        z.strictObject({ kind: z.literal("payday"), date: isoDate }),
         z.strictObject({ kind: z.literal("cards"), amountCents: z.int() }),
         z.strictObject({ kind: z.literal("overdrawn"), amountCents: z.int() }),
         z.strictObject({ kind: z.literal("savings"), amountCents: z.int() }),
@@ -328,7 +330,13 @@ export function safeToSpendFromRows(
   today: string = todayDate(),
   // Safe to spend v2's extra inputs, read only when it is on and the student
   // has answered (loadSafeToSpend). Left out: today's model.
-  v2?: { income: IncomeStream[]; foundBills?: FoundBill[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null },
+  v2?: {
+    income: IncomeStream[];
+    foundBills?: FoundBill[];
+    payments?: Payment[];
+    incomeRead: "ok" | "failed" | "too_new";
+    spentThisMonthCents: number | null;
+  },
 ): SafeToSpend {
   const banks = [...bankRows]
     .sort((a, b) => Date.parse(a.linked_at) - Date.parse(b.linked_at) || a.id.localeCompare(b.id))

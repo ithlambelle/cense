@@ -16,7 +16,11 @@ describe("planHeadline", () => {
     expect(planHeadline(plan({ accounts: [cash(-2_000)] }))).toBe("Your balance is below $0");
   });
   it("names the savings goal when it is what holds the number down", () => {
-    expect(planHeadline(plan({ accounts: [cash(2_000)], savingsMonthlyCents: 5_000, income: [job("2026-12-14")] }))).toBe("Keeping $50 for your savings goal");
+    // Pace (100,000 − 5,000) ÷ 30.4 = 3,125¢; $320 over 10 days is 3,200¢ before the goal, 3,035¢ after.
+    expect(planHeadline(plan({ accounts: [cash(32_000)], savingsMonthlyCents: 5_000, income: [job("2026-12-14")] }))).toBe("Keeping $50 for your savings goal");
+  });
+  it("names a short gap to payday as that, never the savings goal", () => {
+    expect(planHeadline(plan({ accounts: [cash(2_000)], savingsMonthlyCents: 5_000, income: [job("2026-12-14")] }))).toBe("Making your cash last until money comes in on Dec 14");
   });
   it("says when bills and savings are more than pay", () => {
     const result = plan({ accounts: [cash(500_000)], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 120_000, dueDay: 1 }], income: [job("2026-12-11")] });

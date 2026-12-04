@@ -129,7 +129,8 @@ export function perDayLine(days: number): string {
   return `Left ÷ ${days} days`;
 }
 
-// "Keeping $650 for rent on Jan 1", or null when nothing is being kept.
+// "Keeping $650 for rent on Jan 1", or null when nothing is being kept. A
+// short gap to payday says so, never the savings goal.
 export function protectingLine(plan: SafeToSpendPlan): string | null {
   const kept = plan.protecting;
   if (kept === null) return null;
@@ -144,6 +145,8 @@ export function protectingLine(plan: SafeToSpendPlan): string | null {
       return `Keeping ${moneyAmount(kept.amountCents)} a month for ${BILL_COPY[kept.bill].label.toLowerCase()}`;
     case "found":
       return `Keeping ${moneyAmount(kept.amountCents)} for ${kept.name === GENERIC_FOUND ? "a payment" : kept.name} on ${shortDate(kept.date)}`;
+    case "payday":
+      return `Making your cash last until money comes in on ${shortDate(kept.date)}`;
     default:
       return `Keeping ${moneyAmount(kept.amountCents)} for ${BILL_COPY[kept.bill].label.toLowerCase()} on ${shortDate(kept.date)}`;
   }

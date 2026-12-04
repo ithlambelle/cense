@@ -17,7 +17,7 @@ import {
 import type { RecurringTransaction } from "@/lib/budget/recurring";
 import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
 import { safeToSpendModel } from "@/lib/safe-to-spend/model";
-import { spentThisMonth, type FoundBill, type IncomeStream } from "@/lib/safe-to-spend/plan";
+import { spentThisMonth, type FoundBill, type IncomeStream, type Payment } from "@/lib/safe-to-spend/plan";
 import { incomeFromTransactions, monthTransactions, type MyTransactionRow } from "@/lib/safe-to-spend/plan-inputs";
 
 import type { PlaidConfig } from "./config";
@@ -61,8 +61,9 @@ export async function loadSafeToSpend(student: Student): Promise<StoreResult<Saf
 const V2_READ_DAYS = 124;
 
 // What safe to spend v2 needs beyond the stored balances and answers: the
-// income streams the detector finds in the student's own transactions, and
-// spending since the 1st by This month's rule (my_transactions()). A failed
+// income streams and monthly bills the detector finds in the student's own
+// transactions, their payments from the last few days (a bill already paid),
+// and spending since the 1st by This month's rule (my_transactions()). A failed
 // transactions read is income unknown ("We couldn't read your latest pay"),
 // never a fall back to today's model, which counts savings. A failed
 // spending read only leaves out the over-pace line.
@@ -70,14 +71,14 @@ async function planInputs(
   student: Student,
   today: string,
   bills: BillAnswer[],
-): Promise<{ income: IncomeStream[]; foundBills: FoundBill[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null }> {
+): Promise<{ income: IncomeStream[]; foundBills: FoundBill[]; payments: Payment[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null }> {
   const [rows, month] = await Promise.all([
     recentTransactions(student, V2_READ_DAYS),
     student.supabase.rpc("my_transactions", { p_month: `${today.slice(0, 7)}-01` }),
   ]);
   if (!rows.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "transactions" }));
   if (month.error) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "month" }));
-  const income = rows.ok ? incomeFromTransactions(rows.value, today) : { income: [], foundBills: [], incomeRead: "failed" as const };
+  const income = rows.ok ? incomeFromTransactions(rows.value, today) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
   return {
     ...income,
     spentThisMonthCents: month.error ? null : spentThisMonth(monthTransactions((month.data ?? []) as MyTransactionRow[]), bills, income.foundBills),

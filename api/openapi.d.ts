@@ -1281,6 +1281,11 @@ export interface components {
                 date: string;
             } | {
                 /** @enum {string} */
+                kind: "payday";
+                /** Format: date */
+                date: string;
+            } | {
+                /** @enum {string} */
                 kind: "cards";
                 amountCents: number;
             } | {

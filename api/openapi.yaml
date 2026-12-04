@@ -1164,6 +1164,19 @@ components:
                 kind:
                   type: string
                   enum:
+                    - payday
+                date:
+                  type: string
+                  format: date
+              required:
+                - kind
+                - date
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
                     - cards
                 amountCents:
                   type: integer
