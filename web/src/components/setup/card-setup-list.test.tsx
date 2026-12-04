@@ -18,11 +18,14 @@ describe("CardSetupList", () => {
     expect(screen.queryByText("Three steps")).toBeNull();
     expect(screen.queryByText("Your first month")).toBeNull();
     expect(screen.getByRole("link", { name: "Card details" }).getAttribute("href")).toBe("/cards/discover-it-student-cash-back");
+    // The card's own art, not a drawn card.
+    expect(decodeURIComponent(document.querySelector("img")?.getAttribute("src") ?? "")).toContain("/cards/discover-it-student-cash-back.png");
   });
 
   it("has no card page link for a card added from outside the catalog", () => {
     render(<CardSetupList applicationId={ID} cardName="Credit Union Card" brand={null} creditLimitCents={null} progress={NONE} />);
     expect(screen.queryByRole("link", { name: "Card details" })).toBeNull();
+    expect(document.querySelector('[data-testid="card-art-fallback"]')).not.toBeNull();
   });
 
   it("reopens a saved limit of the student's own on Pick your limit", () => {
