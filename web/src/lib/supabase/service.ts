@@ -24,6 +24,9 @@ import { supabaseConfig } from "./config";
 //   in the verified session.
 // - verified Plaid webhooks: apply_plaid_bank_notice resolves a signed Item
 //   to its owner and changes only link status / an update notice timestamp.
+// - saving transactions after a bank link or refresh (lib/plaid/transactions.ts):
+//   apply_plaid_transactions_sync_as, with the id of the student in the
+//   verified session, so only the server writes transactions.
 // Every other student route uses createStudentClient instead.
 // "server-only" stops this file, and the key, from reaching the browser.
 export function createServiceClient(serviceRoleKey: string) {
