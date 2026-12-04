@@ -105,18 +105,6 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
             ))}
           </ul>
           <div className="flex-1" />
-          {/* Who takes the bank sign-in, right above the button that opens it (Ben, Dec 4). */}
-          <p className="text-body-s text-indigo-black/70">
-            {SAFE_TO_SPEND_COPY.connectTrust}{" "}
-            <a
-              href={PLAID_END_USER_PRIVACY_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              {SAFE_TO_SPEND_COPY.plaidPrivacy}
-            </a>
-          </p>
           {note?.kind === "error" ? <ErrorMessage>{note.text}</ErrorMessage> : null}
           {note?.kind === "info" ? (
             <p role="status" className="text-body-s text-indigo-black">
@@ -145,6 +133,21 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
               type, so the rest of the frame is as drawn. */}
           <div className="flex flex-col text-[13px] leading-[18px] text-indigo-black/70">
             <p>{SAFE_TO_SPEND_COPY.securedBy}</p>
+            {/* Who takes the bank sign-in (Ben, Dec 4), and Plaid's End User
+                Privacy Policy in the frame's Privacy Policy slot (Plaid's launch
+                checklist). Here, under the button, so Link your bank still fits
+                a 320x568 screen. */}
+            <p>{SAFE_TO_SPEND_COPY.connectTrust}</p>
+            <p>
+              <a
+                href={PLAID_END_USER_PRIVACY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {SAFE_TO_SPEND_COPY.plaidPrivacy}
+              </a>
+            </p>
             <p className="flex items-center gap-2">
               <PreviewLabel className="leading-[18px]" />
               {sandbox ? <span>{SAFE_TO_SPEND_COPY.sandboxNote}</span> : null}

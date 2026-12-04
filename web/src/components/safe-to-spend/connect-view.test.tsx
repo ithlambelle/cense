@@ -34,11 +34,10 @@ describe("ConnectView", () => {
     ]);
   });
 
-  it("says the bank sign-in goes through Plaid, right above the button (Ben, Dec 4)", () => {
+  it("says the bank sign-in goes through Plaid, under the button with Secured by Plaid, so the button fits a small phone (Ben, Dec 4)", () => {
     render(<ConnectView sandbox={false} />);
-    const trust = screen.getByText((_, element) => element?.tagName === "P" && element.textContent?.startsWith("Your bank sign-in goes through Plaid, not Cense.") === true);
-    const button = screen.getByRole("button", { name: "Link your bank" });
-    expect(trust.nextElementSibling).toBe(button);
+    const trust = screen.getByText("Your bank sign-in goes through Plaid, not Cense.");
+    expect(trust.previousElementSibling?.textContent).toBe("Secured by Plaid.");
   });
 
   it("links Plaid's End User Privacy Policy before Link opens, in a new tab", () => {
