@@ -238,7 +238,78 @@ begin
   return v_items + v_links > 0;
 end;
 $$;
+-- delete_bank_link() as it was (20261025210000), before disconnect_items goes.
+create or replace function public.delete_bank_link()
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_student uuid := auth.uid();
+  v_items int;
+  v_links int;
+begin
+  if v_student is null then
+    raise exception 'not signed in' using errcode = '28000';
+  end if;
+  delete from plaid.items where student_id = v_student;
+  get diagnostics v_items = row_count;
+  delete from public.bank_links where student_id = v_student;
+  get diagnostics v_links = row_count;
+  return v_items + v_links > 0;
+end;
+$$;
 drop function if exists plaid.disconnect_items(uuid, text[], text[]);
+
+-- Linking is the student's again (save_bank_link above), and the pilot's
+-- claim and access as they were (20261125120000).
+drop function if exists public.save_bank_link_as(uuid, text, text, text, text);
+create or replace function public.claim_plaid_item_slot()
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_student uuid := (select auth.uid());
+  v_budget pilot.plaid_item_budget%rowtype;
+  v_pilot pilot.plaid_students%rowtype;
+begin
+  if v_student is null then
+    return false;
+  end if;
+  select * into v_budget from pilot.plaid_item_budget where id = 1 for update;
+  select * into v_pilot from pilot.plaid_students where student_id = v_student for update;
+  if v_pilot.student_id is null or v_budget.id is null then
+    return false;
+  end if;
+  if v_pilot.claimed >= v_pilot.allowance or v_budget.used >= v_budget.budget then
+    return false;
+  end if;
+  update pilot.plaid_item_budget set used = used + 1 where id = 1;
+  update pilot.plaid_students set claimed = claimed + 1 where student_id = v_student;
+  return true;
+end;
+$$;
+create or replace function public.plaid_pilot_access()
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when s.student_id is null then 'none'
+    when s.claimed < s.allowance and b.used < b.budget then 'open'
+    else 'full'
+  end
+  from pilot.plaid_item_budget b
+  left join pilot.plaid_students s on s.student_id = (select auth.uid())
+  where b.id = 1;
+$$;
+drop function if exists public.claim_plaid_bank_slot(text);
+drop table if exists pilot.plaid_pending_banks;
 
 create or replace function public.apply_plaid_bank_notice(p_item_id text, p_notice text)
 returns void language plpgsql security definer set search_path = '' as $$

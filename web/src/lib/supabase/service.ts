@@ -27,6 +27,9 @@ import { supabaseConfig } from "./config";
 // - saving transactions after a bank link or refresh (lib/plaid/transactions.ts):
 //   apply_plaid_transactions_sync_as, with the id of the student in the
 //   verified session, so only the server writes transactions.
+// - saving a new bank link after Plaid's exchange (lib/plaid/store.ts):
+//   save_bank_link_as, with the id of the student in the verified session,
+//   so only the server makes a student's Items.
 // Every other student route uses createStudentClient instead.
 // "server-only" stops this file, and the key, from reaching the browser.
 export function createServiceClient(serviceRoleKey: string) {

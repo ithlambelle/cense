@@ -10,7 +10,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(72);
+select plan(95);
 
 -- ana links two banks; bo is another student with one.
 insert into auth.users (id, email) values
@@ -40,13 +40,31 @@ create function pg_temp.txn(p_id text, p_account text, p_cents bigint) returns j
     'amount_cents', p_cents, 'pending', false, 'category', 'FOOD_AND_DRINK', 'category_detailed', 'FOOD_AND_DRINK_GROCERIES',
     'merchant_name', 'Market')
 $$;
+-- The server's save of a link (service role), for the student whose session
+-- is set, as the app does after Plaid's exchange; the student's role after.
+create function pg_temp.save_link(p_item text, p_token text, p_name text, p_institution text)
+returns uuid language plpgsql as $$
+declare v_student uuid := auth.uid(); v_bank uuid;
+begin
+  set local role service_role;
+  v_bank := public.save_bank_link_as(v_student, p_item, p_token, p_name, p_institution);
+  perform set_config('role', 'authenticated', true);
+  return v_bank;
+end
+$$;
 create function pg_temp.bank_id(p_item text) returns uuid language sql security definer as $$
   select id from public.bank_items where item_id = p_item
 $$;
 
 -- Who may call what ---------------------------------------------------------
 
-select ok(not has_function_privilege('anon', 'public.save_bank_link(text,text,text,text)', 'execute'), 'anon may not link a bank');
+select ok(not has_function_privilege('anon', 'public.save_bank_link_as(uuid,text,text,text,text)', 'execute')
+  and not has_function_privilege('authenticated', 'public.save_bank_link_as(uuid,text,text,text,text)', 'execute')
+  and has_function_privilege('service_role', 'public.save_bank_link_as(uuid,text,text,text,text)', 'execute')
+  and to_regprocedure('public.save_bank_link(text,text,text,text)') is null,
+  'only the server saves a link: no student makes an Item, real or made up');
+select ok(not has_function_privilege('anon', 'public.claim_plaid_bank_slot(text)', 'execute')
+  and has_function_privilege('authenticated', 'public.claim_plaid_bank_slot(text)', 'execute'), 'a student claims a pilot slot only for themselves');
 select ok(not has_function_privilege('anon', 'public.disconnect_bank(uuid,text[])', 'execute'), 'anon may not disconnect a bank');
 select ok(not has_function_privilege('anon', 'public.set_account_counted(text,boolean)', 'execute'), 'anon may not choose what counts');
 select ok(has_function_privilege('authenticated', 'public.disconnect_bank(uuid,text[])', 'execute'), 'a student may disconnect one bank');
@@ -55,7 +73,8 @@ select ok(not has_function_privilege('authenticated', 'plaid.disconnect_items(uu
 select ok(not has_function_privilege('authenticated', 'public.apply_plaid_transactions_sync_as(uuid,text,text,jsonb,jsonb,jsonb,text)', 'execute'),
   'students still cannot save a sync');
 select is((select bool_and(prosecdef and proconfig = array['search_path=""']) from pg_catalog.pg_proc
-    where oid in ('public.save_bank_link(text,text,text,text)'::regprocedure, 'public.save_bank_balances(uuid,jsonb,text)'::regprocedure,
+    where oid in ('public.save_bank_link_as(uuid,text,text,text,text)'::regprocedure, 'public.claim_plaid_bank_slot(text)'::regprocedure,
+      'public.delete_bank_link()'::regprocedure, 'public.apply_plaid_transactions_sync(text,text,jsonb,jsonb,jsonb,text)'::regprocedure, 'public.save_bank_balances(uuid,jsonb,text)'::regprocedure,
       'public.mark_bank_link_status(uuid,text)'::regprocedure, 'public.set_account_counted(text,boolean)'::regprocedure,
       'public.disconnect_bank(uuid,text[])'::regprocedure, 'public.disconnect_bank_link(text[])'::regprocedure,
       'plaid.disconnect_items(uuid,text[],text[])'::regprocedure, 'public.clear_bank_update_notice(uuid,timestamptz)'::regprocedure,
@@ -72,14 +91,14 @@ select ok(not has_table_privilege('anon', 'public.account_choices', 'select') an
 -- Two banks for one student ---------------------------------------------------
 
 select pg_temp.as_student('ab000000-0000-4000-8000-000000000001');
-select isnt(public.save_bank_link('ana-item-1', 'v1.' || repeat('A', 40), 'First Platypus Bank', 'ins_1'), null, 'ana links her first bank');
+select isnt(pg_temp.save_link('ana-item-1', 'v1.' || repeat('A', 40), 'First Platypus Bank', 'ins_1'), null, 'ana links her first bank');
 reset role;
 update public.bank_links set linked_at = '2026-12-01T10:00:00Z', set_aside_cents = 5000
   where student_id = 'ab000000-0000-4000-8000-000000000001';
 insert into public.bill_coverage (student_id, bill, covered_by, monthly_cents, due_day) values
   ('ab000000-0000-4000-8000-000000000001', 'rent', 'me', 65000, 1);
 select pg_temp.as_student('ab000000-0000-4000-8000-000000000001');
-select isnt(public.save_bank_link('ana-item-2', 'v1.' || repeat('B', 40), 'Second Otter Credit Union', 'ins_2'), null, 'and a second bank');
+select isnt(pg_temp.save_link('ana-item-2', 'v1.' || repeat('B', 40), 'Second Otter Credit Union', 'ins_2'), null, 'and a second bank');
 select is((select count(*)::int from public.bank_items), 2, 'she sees two banks');
 select is((select count(*)::int from public.bank_links), 1, 'and one bank link of her own');
 select is((select linked_at from public.bank_links), '2026-12-01T10:00:00Z'::timestamptz, 'a second bank keeps when she first linked');
@@ -87,16 +106,16 @@ select is((select set_aside_cents from public.bank_links), 5000::bigint, 'and he
 select is((select count(*)::int from public.bill_coverage), 1, 'and her bill answers');
 select is((select array_agg(item_id order by item_id) from public.bank_link_secret()), array['ana-item-1', 'ana-item-2'],
   'bank_link_secret returns both of her Items');
-select throws_ok($$select public.save_bank_link('ana-item-3', 'v1.' || repeat('C', 40), 'First Platypus Bank', 'ins_1')$$, '23505', null,
+select throws_ok($$select pg_temp.save_link('ana-item-3', 'v1.' || repeat('C', 40), 'First Platypus Bank', 'ins_1')$$, '23505', null,
   'the same institution twice is refused');
-select throws_ok($$select public.save_bank_link('ana-item-2', 'v1.' || repeat('C', 40), 'Other', 'ins_9')$$, '23505', null,
+select throws_ok($$select pg_temp.save_link('ana-item-2', 'v1.' || repeat('C', 40), 'Other', 'ins_9')$$, '23505', null,
   'and so is the same Item');
 select is((select count(*)::int from public.bank_items), 2, 'neither refused link left a bank behind');
 reset role;
 
 -- bo has one bank
 select pg_temp.as_student('ab000000-0000-4000-8000-000000000002');
-select isnt(public.save_bank_link('bo-item-1', 'v1.' || repeat('D', 40), 'First Platypus Bank', 'ins_1'), null,
+select isnt(pg_temp.save_link('bo-item-1', 'v1.' || repeat('D', 40), 'First Platypus Bank', 'ins_1'), null,
   'another student may link the same institution');
 select is((select count(*)::int from public.bank_items), 1, 'bo sees only his own bank');
 select is((select count(*)::int from public.bank_link_secret()), 1, 'and only his own token');
@@ -215,11 +234,65 @@ select is((select count(*)::int from public.bank_items where student_id = 'ab000
 -- At most 10 banks ----------------------------------------------------------------
 
 select pg_temp.as_student('ab000000-0000-4000-8000-000000000002');
-select lives_ok($$select public.save_bank_link('bo-item-' || g, 'v1.' || repeat('E', 40), 'Bank ' || g, null) from generate_series(2, 10) g$$,
+select lives_ok($$select pg_temp.save_link('bo-item-' || g, 'v1.' || repeat('E', 40), 'Bank ' || g, null) from generate_series(2, 10) g$$,
   'bo links nine more banks, ten in all');
-select throws_ok($$select public.save_bank_link('bo-item-11', 'v1.' || repeat('E', 40), 'Bank 11', null)$$, '54000', null,
+select throws_ok($$select pg_temp.save_link('bo-item-11', 'v1.' || repeat('E', 40), 'Bank 11', null)$$, '54000', null,
   'an eleventh is refused');
+select throws_ok($$select pg_temp.save_link('bo-item-12', 'v1.' || repeat('E', 40), 'Again', 'ins_1')$$, '23505', null,
+  'at ten banks the same bank again is still "already linked", not the limit');
 reset role;
+
+-- The pilot names the bank (claim_plaid_bank_slot) -------------------------------
+
+insert into auth.users (id, email) values ('ab000000-0000-4000-8000-000000000003', 'multi-cy@example.com');
+insert into pilot.plaid_item_budget (id, budget, used) values (1, 100, 0) on conflict (id) do update set budget = 100, used = 0;
+insert into pilot.plaid_students (student_id, allowance, claimed) values
+  ('ab000000-0000-4000-8000-000000000002', 20, 10),
+  ('ab000000-0000-4000-8000-000000000003', 5, 0);
+select pg_temp.as_student('ab000000-0000-4000-8000-000000000002');
+select is(public.plaid_pilot_access(), 'full', 'a student holding ten banks is not offered Link');
+select is(public.claim_plaid_bank_slot('ins_new'), 'bank_limit', 'nor given a slot for an eleventh bank');
+select is(public.claim_plaid_item_slot(), false, 'not by the old claim either');
+reset role;
+select is((select claimed from pilot.plaid_students where student_id = 'ab000000-0000-4000-8000-000000000002'), 10, 'so no slot is lost');
+select pg_temp.as_student('ab000000-0000-4000-8000-000000000003');
+select is(public.claim_plaid_bank_slot(' ins_cy '), 'claimed', 'cy claims a slot for a bank');
+select is(public.claim_plaid_bank_slot('ins_cy'), 'already_linked', 'a second Link session for that bank gets none while the first links it');
+select isnt(pg_temp.save_link('cy-item-1', 'v1.' || repeat('F', 40), 'Cy Bank', 'ins_cy'), null, 'the first session saves the bank');
+reset role;
+select is((select count(*)::int from pilot.plaid_pending_banks where student_id = 'ab000000-0000-4000-8000-000000000003'), 0,
+  'which releases its pending slot');
+select is((select claimed from pilot.plaid_students where student_id = 'ab000000-0000-4000-8000-000000000003'), 1, 'one bank, one slot');
+select pg_temp.as_student('ab000000-0000-4000-8000-000000000003');
+select is(public.claim_plaid_bank_slot('ins_cy'), 'already_linked', 'the same bank once linked gets no slot');
+select throws_ok($$select pg_temp.save_link('cy-item-2', 'v1.' || repeat('F', 40), 'Cy Bank again', ' ins_cy ')$$, '23505', null,
+  'nor is it saved again with spaces around its institution');
+select throws_ok($$select pg_temp.save_link('cy-item-3', 'v1.' || repeat('F', 40), '   ', 'ins_blank')$$, '23514', null,
+  'a bank name of only spaces is refused');
+
+-- What disconnecting leaves --------------------------------------------------------
+
+select isnt(pg_temp.save_link('cy-item-4', 'v1.' || repeat('G', 40), 'Cy Second', 'ins_cy2'), null, 'cy links a second bank');
+select public.save_bank_balances(pg_temp.bank_id('cy-item-4'),
+  '[{"position":0,"account_id":"cy-gone","name":"G","mask":"1","kind":"other","subtype":"savings","balance_cents":1}]');
+select public.set_account_counted('cy-gone', true);
+select public.save_bank_balances(pg_temp.bank_id('cy-item-4'), '[]');
+select is(public.disconnect_bank(pg_temp.bank_id('cy-item-4'), array['cy-item-4']), true, 'and disconnects it after its account left the last read');
+select is((select count(*)::int from public.account_choices), 0, 'its choice goes with it, though another bank stays');
+select is(public.delete_bank_link(), true, 'the old disconnect still removes every bank');
+reset role;
+select is((select array_agg(item_id) from plaid.account_cleanup where student_id = 'ab000000-0000-4000-8000-000000000003'), array['cy-item-1'],
+  'and queues each Item for removal at Plaid, never leaving one live with no token kept');
+
+-- The old student sync (kept for 20261204120000's rollback) saves with its Item.
+select pg_temp.as_student('ab000000-0000-4000-8000-000000000003');
+select isnt(pg_temp.save_link('cy-item-5', 'v1.' || repeat('H', 40), 'Cy Five', 'ins_cy5'), null, 'cy links two banks again');
+select isnt(pg_temp.save_link('cy-item-6', 'v1.' || repeat('H', 40), 'Cy Six', 'ins_cy6'), null, 'the second');
+set local role service_role;
+select is(public.apply_plaid_transactions_sync('cy-item-6', null, jsonb_build_array(pg_temp.txn('t-old', 'cy-acc', 100)), '[]', '[]', 'c1'), true,
+  'the old sync saves for her second bank');
+reset role;
+select is((select item_id from plaid.transactions where transaction_id = 't-old'), 'cy-item-6', 'under that bank''s Item');
 
 select * from finish();
 rollback;

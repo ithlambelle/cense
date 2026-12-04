@@ -103,9 +103,11 @@ export async function POST(request: Request): Promise<Response> {
 
   // Last step before Plaid makes an access token, which counts against the
   // budget. A failed exchange keeps the slot taken (the safe mistake).
-  const slot = await claimItemSlot(student, config);
+  const slot = await claimItemSlot(student, config, parsed.data.institutionId ?? null);
   if (!slot.ok) return databaseError("plaid_item_slot_claim", slot.error);
-  if (!slot.value) return itemBudgetFull();
+  if (slot.value === "already_linked") return alreadyLinked();
+  if (slot.value === "bank_limit") return bankLimit();
+  if (slot.value !== "claimed") return itemBudgetFull();
 
   const exchanged = await exchangePublicToken(config, parsed.data.publicToken);
   if (!exchanged.ok) {

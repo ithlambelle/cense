@@ -219,9 +219,12 @@ set local role authenticated;
 set local "request.jwt.claims" to '{"sub": "d0000000-0000-4000-8000-000000000005", "role": "authenticated"}';
 select is(public.plaid_transactions_cursor('item-old'), null, 'the old Item has no cursor yet');
 select is(public.delete_bank_link(), true, 'the student disconnects while the sync is in flight');
--- save_bank_link takes only a value shaped like a sealed token
--- (20261117110000_security_quotas.sql), so this one is long enough to pass.
-select lives_ok($$select public.save_bank_link('item-new', 'v1.' || repeat('A', 40), 'First Platypus Bank', null)$$, 'and links a new bank');
+-- the server saves a link (save_bank_link_as, 20261204150000), and only a
+-- value shaped like a sealed token (20261117110000_security_quotas.sql), so
+-- this one is long enough to pass.
+set local role service_role;
+select lives_ok($$select public.save_bank_link_as('d0000000-0000-4000-8000-000000000005', 'item-new', 'v1.' || repeat('A', 40), 'First Platypus Bank', null)$$, 'and links a new bank');
+set local role authenticated;
 select is(pg_temp.save('item-old', null, jsonb_build_array(pg_temp.txn('old-row', 1, 700)), '[]', '[]', 'old-c1'), false,
   'the old Item''s batch is refused on the new link');
 select is(public.plaid_transactions_cursor('item-new'), null, 'the new link keeps no cursor from the old Item');

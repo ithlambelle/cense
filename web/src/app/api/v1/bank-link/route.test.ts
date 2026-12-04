@@ -380,10 +380,10 @@ describe("DELETE /bank-link", () => {
 describe("POST /bank-link in production", () => {
   const PRODUCTION = { ...CONFIG, baseUrl: "https://production.plaid.com", environment: "production" as const };
   const rpc = vi.fn();
-  const pilot = (answers: { access?: string; claim?: boolean }) =>
+  const pilot = (answers: { access?: string; claim?: boolean; slot?: string }) =>
     rpc.mockImplementation(async (name: string) => {
       if (name === "plaid_pilot_access") return { data: answers.access ?? "open", error: null };
-      if (name === "claim_plaid_item_slot") return { data: answers.claim ?? true, error: null };
+      if (name === "claim_plaid_bank_slot") return { data: answers.slot ?? (answers.claim === false ? "full" : "claimed"), error: null };
       return { data: null, error: { message: `unexpected ${name}` } };
     });
 
@@ -397,7 +397,7 @@ describe("POST /bank-link in production", () => {
     pilot({ access: "open", claim: true });
     const response = await post({ publicToken: "public-production-1" });
     expect(response.status).toBe(201);
-    expect(rpc).toHaveBeenCalledWith("claim_plaid_item_slot");
+    expect(rpc).toHaveBeenCalledWith("claim_plaid_bank_slot", { p_institution_id: null });
     expect(rpc.mock.invocationCallOrder[1]).toBeLessThan(plaid.exchangePublicToken.mock.invocationCallOrder[0]);
     expect(plaid.exchangePublicToken).toHaveBeenCalledWith(PRODUCTION, "public-production-1");
   });
@@ -407,7 +407,7 @@ describe("POST /bank-link in production", () => {
     const response = await post({ publicToken: "public-production-1" });
     expect(response.status).toBe(403);
     expect((await response.json()).error.code).toBe("pilot_only");
-    expect(rpc).not.toHaveBeenCalledWith("claim_plaid_item_slot");
+    expect(rpc).not.toHaveBeenCalledWith("claim_plaid_bank_slot");
     expect(plaid.exchangePublicToken).not.toHaveBeenCalled();
   });
 
@@ -424,7 +424,20 @@ describe("POST /bank-link in production", () => {
     store.readAccessTokens.mockResolvedValue({ ok: true, value: [LINKED] });
     const response = await post({ publicToken: "public-production-1", institutionId: "ins_1" });
     expect(response.status).toBe(409);
-    expect(rpc).not.toHaveBeenCalledWith("claim_plaid_item_slot");
+    expect(rpc).not.toHaveBeenCalledWith("claim_plaid_bank_slot");
+  });
+
+  it("names the bank to the claim, which refuses one being linked in another tab, or an 11th, taking nothing", async () => {
+    pilot({ access: "open", slot: "already_linked" });
+    let response = await post({ publicToken: "public-production-1", institutionId: "ins_9" });
+    expect(rpc).toHaveBeenCalledWith("claim_plaid_bank_slot", { p_institution_id: "ins_9" });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.code).toBe("already_linked");
+    pilot({ access: "open", slot: "bank_limit" });
+    response = await post({ publicToken: "public-production-1" });
+    expect(rpc).toHaveBeenCalledWith("claim_plaid_bank_slot", { p_institution_id: null });
+    expect((await response.json()).error.code).toBe("bank_limit");
+    expect(plaid.exchangePublicToken).not.toHaveBeenCalled();
   });
 
   it("refuses the same bank as an old one that needs a new sign-in before taking a slot", async () => {
@@ -434,7 +447,7 @@ describe("POST /bank-link in production", () => {
     plaid.getItem.mockResolvedValue({ ok: true, data: { item: { institution_id: "ins_1" } } });
     const response = await post({ publicToken: "public-production-1", institutionId: "ins_1" });
     expect(response.status).toBe(409);
-    expect(rpc).not.toHaveBeenCalledWith("claim_plaid_item_slot");
+    expect(rpc).not.toHaveBeenCalledWith("claim_plaid_bank_slot");
   });
 
   it("refuses before taking a slot while an old bank cannot be named", async () => {
@@ -443,7 +456,7 @@ describe("POST /bank-link in production", () => {
     plaid.getAccounts.mockResolvedValue({ ok: false, kind: "network" });
     plaid.getItem.mockResolvedValue({ ok: false, kind: "network" });
     expect((await post({ publicToken: "public-production-1", institutionId: "ins_1" })).status).toBe(502);
-    expect(rpc).not.toHaveBeenCalledWith("claim_plaid_item_slot");
+    expect(rpc).not.toHaveBeenCalledWith("claim_plaid_bank_slot");
   });
 
   it("keeps the slot taken when the exchange fails, and says so instead of 'try again', which would only meet bank_link_full", async () => {
@@ -457,7 +470,7 @@ describe("POST /bank-link in production", () => {
       expect(body.error.code).toBe("pilot_link_failed");
       expect(body.error.message).not.toMatch(/try again/i);
     }
-    expect(rpc.mock.calls.filter(([name]) => name === "claim_plaid_item_slot")).toHaveLength(2);
+    expect(rpc.mock.calls.filter(([name]) => name === "claim_plaid_bank_slot")).toHaveLength(2);
     expect(error).toHaveBeenCalledWith(expect.stringContaining("plaid_pilot_slot_lost"));
   });
 
