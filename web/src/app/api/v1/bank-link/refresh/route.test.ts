@@ -57,6 +57,13 @@ describe("POST /bank-link/refresh", () => {
     expect(logged).toHaveBeenCalledWith(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: "plaid" }));
   });
 
+  it("logs the database's error code when the sync's save fails", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    transactions.syncStudentTransactions.mockResolvedValue({ kind: "database", code: "42501" });
+    expect((await POST()).status).toBe(200);
+    expect(logged).toHaveBeenCalledWith(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: "database", code: "42501" }));
+  });
+
   it("fills in the card's dates from the bank, and still answers when that fails, logging only the kind and code", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect((await POST()).status).toBe(200);

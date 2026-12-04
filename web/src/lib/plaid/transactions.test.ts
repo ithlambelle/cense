@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 const { reportServerError } = vi.hoisted(() => ({ reportServerError: vi.fn(async () => undefined) }));
@@ -6,6 +6,12 @@ vi.mock("@/lib/server-errors", () => ({ reportServerError }));
 
 const plaid = vi.hoisted(() => ({ syncTransactionsPage: vi.fn() }));
 vi.mock("./client", async (importOriginal) => ({ ...(await importOriginal<object>()), ...plaid }));
+
+// No test here ever builds a real service client, whatever the shell exports
+// (vercel env pull, direnv): the key is blanked for every test, and the
+// client factory is a stub, so a save never reaches a real database.
+const service = vi.hoisted(() => ({ createServiceClient: vi.fn() }));
+vi.mock("@/lib/supabase/service", () => service);
 
 import type { Student } from "@/lib/api/auth";
 
@@ -47,9 +53,16 @@ function student(rpc: (name: string, args?: unknown) => unknown) {
   };
 }
 
+beforeEach(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+
 afterEach(() => {
   plaid.syncTransactionsPage.mockReset();
+  service.createServiceClient.mockReset();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("toStoredTransaction", () => {
@@ -74,15 +87,16 @@ describe("toStoredTransaction", () => {
     expect(toStoredTransaction(txn("t3", { amount: 0.1 + 0.2 }))?.amount_cents).toBe(30);
   });
 
-  it("caps the merchant name at 100 characters and drops a blank one", () => {
-    expect(toStoredTransaction(txn("t1", { merchant_name: "m".repeat(150) }))?.merchant_name).toHaveLength(100);
+  it("caps the merchant name a little past its column and drops a blank one", () => {
+    // a little past the column's 100: the database masks long numbers, then cuts
+    expect(toStoredTransaction(txn("t1", { merchant_name: "m".repeat(150) }))?.merchant_name).toHaveLength(140);
     expect(toStoredTransaction(txn("t1", { merchant_name: "  " }))?.merchant_name).toBeNull();
     expect(toStoredTransaction(txn("t1", { merchant_name: null }))?.merchant_name).toBeNull();
   });
 
   it("never cuts an emoji in half when capping the merchant name", () => {
-    const name = toStoredTransaction(txn("t1", { merchant_name: `${"a".repeat(99)}\u{1F600}b` }))?.merchant_name ?? "";
-    expect(Array.from(name)).toHaveLength(100);
+    const name = toStoredTransaction(txn("t1", { merchant_name: `${"a".repeat(139)}\u{1F600}b` }))?.merchant_name ?? "";
+    expect(Array.from(name)).toHaveLength(140);
     expect(name.endsWith("\u{1F600}")).toBe(true);
     // no lone surrogate: Postgres refuses one and the whole sync would fail
     expect(name.isWellFormed()).toBe(true);
@@ -227,6 +241,54 @@ describe("syncStudentTransactions, only the server saves", () => {
     expect(s.supabase.rpc.mock.calls.filter((call) => call[0] === "apply_plaid_transactions_sync")).toHaveLength(1);
   });
 
+  it("saves through the service client made from the server's key", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", " service-key ");
+    const saver = server({ data: true, error: null });
+    service.createServiceClient.mockReturnValue(saver);
+    plaid.syncTransactionsPage.mockResolvedValueOnce(page({ added: [txn("t1")], next: "c2" }));
+    const s = student((name) => (name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: true, error: null }));
+    expect(await syncStudentTransactions(s, CONFIG, ITEM)).toEqual({ kind: "synced", saved: 1, removed: 0 });
+    expect(service.createServiceClient).toHaveBeenCalledWith("service-key");
+    expect(saver.rpc.mock.calls[0][0]).toBe("apply_plaid_transactions_sync_as");
+  });
+
+  it("says the server is not configured when the key is missing, and returns the database's code", async () => {
+    plaid.syncTransactionsPage.mockResolvedValueOnce(page({ added: [txn("t1")], next: "c2" }));
+    const s = student((name) => (name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: null, error: { code: "42501" } }));
+    expect(await syncStudentTransactions(s, CONFIG, ITEM)).toEqual({ kind: "database", code: "42501" });
+    expect(service.createServiceClient).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(JSON.stringify({ event: "plaid_transactions_not_configured", missing: ["SUPABASE_SERVICE_ROLE_KEY"] }));
+  });
+
+  it("does not say so when the server saves", async () => {
+    plaid.syncTransactionsPage.mockResolvedValueOnce(page({ added: [txn("t1")], next: "c2" }));
+    const s = student((name) => (name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: true, error: null }));
+    await syncStudentTransactions(s, CONFIG, ITEM, server({ data: true, error: null }));
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each(["PGRST301", "PGRST203", "42883", "", "08006"])("never falls back to the student's client on %s", async (code) => {
+    plaid.syncTransactionsPage.mockResolvedValueOnce(page({ added: [txn("t1")], next: "c2" }));
+    const s = student((name) => (name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: true, error: null }));
+    expect((await syncStudentTransactions(s, CONFIG, ITEM, server({ data: null, error: { code } }))).kind).toBe("database");
+    expect(s.supabase.rpc.mock.calls.some((call) => call[0] === "apply_plaid_transactions_sync")).toBe(false);
+  });
+
+  it("a service save that answers false saves nothing and does not retry as the student", async () => {
+    plaid.syncTransactionsPage.mockResolvedValueOnce(page({ added: [txn("t1")], next: "c2" }));
+    const s = student((name) => (name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: true, error: null }));
+    expect(await syncStudentTransactions(s, CONFIG, ITEM, server({ data: false, error: null }))).toEqual({ kind: "not_applied" });
+    expect(s.supabase.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("the fallback sends the old function exactly its old arguments, with no student id", async () => {
+    plaid.syncTransactionsPage.mockResolvedValueOnce(page({ added: [txn("t1")], next: "c2" }));
+    const s = student((name) => (name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: true, error: null }));
+    await syncStudentTransactions(s, CONFIG, ITEM, server({ data: null, error: { code: "PGRST202" } }));
+    const old = s.supabase.rpc.mock.calls.find((call) => call[0] === "apply_plaid_transactions_sync");
+    expect(Object.keys(old![1] as object).sort()).toEqual(["p_added", "p_cursor", "p_item_id", "p_modified", "p_removed", "p_start_cursor"]);
+  });
+
   it("never falls back when the database refuses the save for any other reason", async () => {
     plaid.syncTransactionsPage.mockResolvedValueOnce(page({ added: [txn("t1")], next: "c2" }));
     const s = student((name) => (name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: true, error: null }));
@@ -257,10 +319,10 @@ describe("loadSpending", () => {
 // Ben, Nov 15: the bank's description and the payment app tell a parent's
 // Zelle from a cash-out (20261116000000). Shaped like the sandbox's rows.
 describe("toStoredTransaction, money moved through apps", () => {
-  it("keeps the bank's description, up to 200 characters", () => {
+  it("keeps the bank's description, cut a little past its column's 200 characters", () => {
     const row = toStoredTransaction(txn("t1", { merchant_name: null, name: "ZELLE PAYMENT FROM DAVID ROSS CONF# R82LQ8" }));
     expect(row?.description).toBe("ZELLE PAYMENT FROM DAVID ROSS CONF# R82LQ8");
-    expect(toStoredTransaction(txn("t2", { name: "d".repeat(250) }))?.description).toHaveLength(200);
+    expect(toStoredTransaction(txn("t2", { name: "d".repeat(250) }))?.description).toHaveLength(240);
     expect(toStoredTransaction(txn("t3", { name: "  " }))?.description).toBeNull();
   });
 
@@ -282,10 +344,10 @@ describe("toStoredTransaction, money moved through apps", () => {
 describe("counterparty and coarse location projection", () => {
   it("keeps a clipped person or merchant name and only city and region", () => {
     const row = toStoredTransaction(txn("party", {
-      counterparties: [{ type: "payment_app", name: "Zelle" }, { type: "individual", name: "  " + "😀".repeat(110) }],
+      counterparties: [{ type: "payment_app", name: "Zelle" }, { type: "individual", name: "  " + "😀".repeat(150) }],
       location: { city: "  " + "c".repeat(120), region: "r".repeat(60) },
     }));
-    expect(Array.from(row!.counterparty_name!)).toHaveLength(100);
+    expect(Array.from(row!.counterparty_name!)).toHaveLength(140);
     expect(row?.location_city).toHaveLength(100);
     expect(row?.location_state).toHaveLength(50);
     expect(row).not.toHaveProperty("location");

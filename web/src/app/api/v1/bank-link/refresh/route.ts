@@ -54,7 +54,7 @@ async function refreshBank(student: Student, config: PlaidConfig, item: StoredIt
   const synced = await syncStudentTransactions(student, config, { itemId: item.itemId, accessToken: item.accessToken });
   if (synced.kind !== "synced") {
     // The kind only: never an amount, a merchant or an id.
-    console.error(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: synced.kind }));
+    console.error(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: synced.kind, code: synced.kind === "database" ? synced.code : undefined }));
   }
   const filled = await fillCardDueDays(student, config, {
     accessToken: item.accessToken,
