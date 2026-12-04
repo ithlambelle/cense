@@ -218,7 +218,7 @@ export function AccountsView({ data, canLink = true, canUpdate = true, sandbox =
               </ul>
             );
           })}
-          <ul aria-label="Your banks" className="flex flex-col">
+          <ul aria-label="Bank settings" className="flex flex-col">
             {canLink ? (
               <li>
                 <button type="button" className={ROW_ACTION} disabled={busy !== null} aria-busy={busy?.action === "add" || undefined} onClick={addAnother}>

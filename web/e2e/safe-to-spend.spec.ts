@@ -957,7 +957,7 @@ test("a student adds a second bank, chooses what counts in safe to spend, and di
   await page.goto("/settings/accounts");
   const before = exchanges();
   await page.getByRole("button", { name: "Add another bank" }).click();
-  await expect(page.getByRole("alert")).toContainText("That bank is already connected.");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("That bank is already connected.");
   expect(exchanges()).toBe(before);
 
   // A second bank: its cash management account counts by default.
