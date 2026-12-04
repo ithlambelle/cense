@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Student } from "@/lib/api/auth";
+import { reportServerError } from "@/lib/server-errors";
 
 import { syncTransactionsPage, type PlaidFailure, type PlaidTransaction } from "./client";
 import type { PlaidConfig } from "./config";
@@ -17,10 +18,15 @@ import type { StoreResult } from "./store";
 // description and the payment app tell a person's payment from the student
 // moving their own money (Ben, Nov 15; 20261116000000).
 
-// Sync pages are up to 500 transactions; 20 pages is far more than 2 years
-// of a student's spending. The database refuses a sync that would keep more
-// than 20 x 500 = 10,000 rows for one student (errcode 54000).
-export const MAX_SYNC_PAGES = 20;
+// Abuse guards, not storage limits (Ben, Dec 3). Sync pages are up to 500
+// transactions, and a student makes about 2 to 5 a day, so two years is a few
+// pages and a few thousand rows. 200 pages (100,000 transactions) and the
+// database's 100,000 rows kept per student (errcode 54000,
+// 20261203120000_plaid_transactions_cap_100k.sql) are far past any real
+// student, so a real sync never stops at either. If one ever is reached, the
+// sync saves nothing and the team is told (reportCapReached), never silently.
+export const MAX_SYNC_PAGES = 200;
+const CAP_REACHED = "54000";
 
 const CATEGORY = /^[A-Z_]{1,64}$/;
 const CATEGORY_DETAILED = /^[A-Z_]{1,100}$/;
@@ -109,6 +115,7 @@ export type SyncOutcome =
   | { kind: "not_applied" }
   | { kind: "plaid"; failure: PlaidFailure }
   | { kind: "too_many_pages" }
+  | { kind: "too_many_rows" }
   | { kind: "database"; code: string | null };
 
 const MUTATION = "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION";
@@ -136,7 +143,10 @@ export async function syncStudentTransactions(
     let restart = false;
 
     for (let page = 0; ; page += 1) {
-      if (page === MAX_SYNC_PAGES) return { kind: "too_many_pages" };
+      if (page === MAX_SYNC_PAGES) {
+        await reportCapReached("pages");
+        return { kind: "too_many_pages" };
+      }
       const result = await syncTransactionsPage(config, accessToken, cursor);
       if (!result.ok) {
         if (result.kind === "plaid" && result.code === MUTATION) {
@@ -163,11 +173,23 @@ export async function syncStudentTransactions(
       p_removed: removed,
       p_cursor: cursor ?? "",
     });
+    if (error?.code === CAP_REACHED) {
+      await reportCapReached("rows");
+      return { kind: "too_many_rows" };
+    }
     if (error) return { kind: "database", code: error.code ?? null };
     if (data !== true) return { kind: "not_applied" };
     return { kind: "synced", saved: rows.added.length + rows.modified.length, removed: removed.length };
   }
   return { kind: "plaid", failure: { ok: false, kind: "plaid", code: MUTATION } };
+}
+
+// A cap was reached: no real student should get near one, so it goes to the
+// log and to error tracking, whose alerts reach the team. Which cap only,
+// never the student or the bank.
+async function reportCapReached(cap: "pages" | "rows") {
+  console.error(JSON.stringify({ event: "plaid_transactions_cap_reached", cap }));
+  await reportServerError(new Error(`plaid_transactions_cap_reached: ${cap}`), { where: "plaid_transactions_sync", cap });
 }
 
 export type CategorySpending = { month: string; category: string; spentCents: number; transactionCount: number };
