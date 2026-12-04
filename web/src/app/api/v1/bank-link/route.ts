@@ -15,9 +15,10 @@ import { balanceRows } from "@/lib/safe-to-spend/compute";
 // (TIMEOUT_MS in lib/plaid/client.ts), before it deletes anything, and Link
 // makes three Plaid calls in a row. Without Fluid compute Vercel's default
 // limit can be 10 seconds, which would end a Disconnect while Plaid hangs
-// before the delete runs. 30 is within the 60 Vercel's Hobby plan allows
-// without Fluid compute.
-export const maxDuration = 30;
+// before the delete runs. Link also reads every page of the first
+// transactions sync (up to two years). 60 is the most Vercel's Hobby plan
+// allows without Fluid compute, as for Penny and the daily job.
+export const maxDuration = 60;
 
 // Removes an Item this request made but could not keep, so it is not left
 // at Plaid (outside the sandbox, an Item bills until removed).
