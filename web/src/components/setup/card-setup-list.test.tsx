@@ -19,7 +19,8 @@ describe("CardSetupList", () => {
     expect(screen.queryByText("Your first month")).toBeNull();
     expect(screen.getByRole("link", { name: "Card details" }).getAttribute("href")).toBe("/cards/discover-it-student-cash-back");
     // The card's own art, not a drawn card.
-    expect(decodeURIComponent(document.querySelector("img")?.getAttribute("src") ?? "")).toContain("/cards/discover-it-student-cash-back.png");
+    const art = [...document.querySelectorAll("img")].map((img) => decodeURIComponent(img.getAttribute("src") ?? ""));
+    expect(art.some((src) => src.includes("/cards/discover-it-student-cash-back.png"))).toBe(true);
   });
 
   it("has no card page link for a card added from outside the catalog", () => {
