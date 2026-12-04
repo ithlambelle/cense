@@ -205,6 +205,37 @@ describe("syncStudentTransactions", () => {
   });
 });
 
+describe("syncStudentTransactions, only the server saves", () => {
+  const server = (answer: { data: unknown; error: { code?: string } | null }) => ({ rpc: vi.fn<(name: string, args: Record<string, unknown>) => Promise<typeof answer>>(async () => answer) });
+
+  it("saves with the service role for the student in the session, never with the student's own client", async () => {
+    plaid.syncTransactionsPage.mockResolvedValueOnce(page({ added: [txn("t1")], next: "c2" }));
+    const s = student((name) => (name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: true, error: null }));
+    const saver = server({ data: true, error: null });
+    expect(await syncStudentTransactions(s, CONFIG, ITEM, saver)).toEqual({ kind: "synced", saved: 1, removed: 0 });
+    expect(saver.rpc).toHaveBeenCalledTimes(1);
+    expect(saver.rpc.mock.calls[0][0]).toBe("apply_plaid_transactions_sync_as");
+    expect(saver.rpc.mock.calls[0][1]).toMatchObject({ p_student_id: "student-1", p_item_id: "item-1", p_start_cursor: "c1", p_cursor: "c2" });
+    expect(s.supabase.rpc.mock.calls.some((call) => call[0] === "apply_plaid_transactions_sync")).toBe(false);
+  });
+
+  it("falls back to the old save only while the new function is not in the database yet", async () => {
+    plaid.syncTransactionsPage.mockResolvedValueOnce(page({ added: [txn("t1")], next: "c2" }));
+    const s = student((name) => (name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: true, error: null }));
+    const saver = server({ data: null, error: { code: "PGRST202" } });
+    expect(await syncStudentTransactions(s, CONFIG, ITEM, saver)).toEqual({ kind: "synced", saved: 1, removed: 0 });
+    expect(s.supabase.rpc.mock.calls.filter((call) => call[0] === "apply_plaid_transactions_sync")).toHaveLength(1);
+  });
+
+  it("never falls back when the database refuses the save for any other reason", async () => {
+    plaid.syncTransactionsPage.mockResolvedValueOnce(page({ added: [txn("t1")], next: "c2" }));
+    const s = student((name) => (name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: true, error: null }));
+    const saver = server({ data: null, error: { code: "42501" } });
+    expect(await syncStudentTransactions(s, CONFIG, ITEM, saver)).toEqual({ kind: "database", code: "42501" });
+    expect(s.supabase.rpc.mock.calls.some((call) => call[0] === "apply_plaid_transactions_sync")).toBe(false);
+  });
+});
+
 describe("loadSpending", () => {
   it("returns totals only, as numbers", async () => {
     const s = student((name) =>

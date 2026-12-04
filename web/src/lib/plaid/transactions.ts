@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Student } from "@/lib/api/auth";
 import { reportServerError } from "@/lib/server-errors";
+import { createServiceClient } from "@/lib/supabase/service";
 
 import { syncTransactionsPage, type PlaidFailure, type PlaidTransaction } from "./client";
 import type { PlaidConfig } from "./config";
@@ -27,6 +28,20 @@ import type { StoreResult } from "./store";
 // sync saves nothing and the team is told (reportCapReached), never silently.
 export const MAX_SYNC_PAGES = 200;
 const CAP_REACHED = "54000";
+
+// Only the server saves transactions (bank data hardening, Dec 4,
+// 20261204120000_bank_data_hardening.sql): the save runs with the service
+// role, for the student whose session the route already checked, so no
+// student can write rows into their own history with the public key. Until
+// that migration is pasted the new function does not exist yet (PostgREST
+// PGRST202), so the save falls back to the old one; once it is pasted the
+// database refuses the old one to students, whatever the app does.
+type Saver = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string } | null }> };
+const FUNCTION_MISSING = "PGRST202";
+
+function serverSaver(serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()): Saver | null {
+  return serviceRoleKey ? (createServiceClient(serviceRoleKey) as unknown as Saver) : null;
+}
 
 const CATEGORY = /^[A-Z_]{1,64}$/;
 const CATEGORY_DETAILED = /^[A-Z_]{1,100}$/;
@@ -129,6 +144,7 @@ export async function syncStudentTransactions(
   student: Student,
   config: PlaidConfig,
   item: { itemId: string; accessToken: string },
+  server: Saver | null = serverSaver(),
 ): Promise<SyncOutcome> {
   const { itemId, accessToken } = item;
   const saved = await student.supabase.rpc("plaid_transactions_cursor", { p_item_id: itemId });
@@ -165,14 +181,19 @@ export async function syncStudentTransactions(
 
     const keep = (list: PlaidTransaction[]) => list.map(toStoredTransaction).filter((row) => row !== null);
     const rows = { added: keep(added), modified: keep(modified) };
-    const { data, error } = await student.supabase.rpc("apply_plaid_transactions_sync", {
+    const args = {
       p_item_id: itemId,
       p_start_cursor: start ?? "",
       p_added: rows.added,
       p_modified: rows.modified,
       p_removed: removed,
       p_cursor: cursor ?? "",
-    });
+    };
+    let result = server ? await server.rpc("apply_plaid_transactions_sync_as", { p_student_id: student.studentId, ...args }) : null;
+    if (!result || result.error?.code === FUNCTION_MISSING) {
+      result = await student.supabase.rpc("apply_plaid_transactions_sync", args);
+    }
+    const { data, error } = result;
     if (error?.code === CAP_REACHED) {
       await reportCapReached("rows");
       return { kind: "too_many_rows" };
