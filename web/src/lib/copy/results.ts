@@ -20,6 +20,13 @@ export const RESULT_DISCLAIMER = "Recommendations are educational, not financial
 // Shown when no listed card fits and the rules gave no reason of their own.
 export const NO_CARD_FALLBACK = "None of the cards we list fits what you told us yet.";
 
+// A result with nothing left to offer because the student already has every
+// card that fits them.
+export const OWNS_EVERY_FIT = {
+  title: "You’re all set",
+  body: "You already have the cards that fit what you told us.",
+} as const;
+
 // The next step on a result with no card ("Not quite yet"). The first is the
 // authorized-user option from the denial plan's "Build credit another way",
 // the only one there that needs no income of the student's own; Capital One,
@@ -34,6 +41,17 @@ export const NOT_YET_NEXT_STEPS = {
   // Before and as the link to the quiz.
   ownIncome: "When you have income or savings of your own, ",
   ownIncomeLink: "take the quiz again",
+} as const;
+
+// Where the denial plan's "Build credit another way" sends a student to read
+// about authorized users: a neutral government source, not an issuer whose
+// cards Cense ranks. The CFPB's "Want credit to work for you?" (Your Money,
+// Your Goals), page 11, lists becoming an authorized user as a way to build
+// credit and says payment activity "typically appears" on the authorized
+// user's credit report, and to check that it will (read 2026-11-26).
+export const AUTHORIZED_USER_SOURCE = {
+  href: "https://files.consumerfinance.gov/f/documents/cfpb_ymyg_want-credit-to-work-for-you_booklet_print.pdf",
+  label: "How it works, from the CFPB (PDF)",
 } as const;
 
 // Source: Notion "Fit Tier Rules v1.2", section 1.
@@ -58,6 +76,20 @@ export function cardDisplayName(card: { brand: string; name: string }): string {
   return card.name.toLowerCase().startsWith(card.brand.toLowerCase()) ? card.name : `${card.brand} ${card.name}`;
 }
 
+// One line on what a secured card is, beside every secured card on Your match
+// and on its page (Mikhaela, 2026-11-09: she had no idea what one was; persona
+// check 2026-11-25: "Secured" and "$49 deposit" unexplained on a card page).
+// Said as Penny's checked answer says it (lib/penny/answers.ts, "secured-card",
+// FTC). Not "refundable": some issuers do not say so (lib/cards/deposit.ts).
+export const SECURED_LINE = "Secured means you put down a deposit to open it. It works like any credit card and can help build credit.";
+// A secured card with no deposit, which is only the Chime Card today: the
+// money moved onto it is what can be spent (its limit_equals_money_moved
+// condition). SECURED_LINE's deposit would be wrong for it, and Penny's
+// answer starts with a deposit, so it has no link.
+export const SECURED_NO_DEPOSIT_LINE = "Secured, with no deposit: the money you move onto the card sets how much you can spend.";
+// The link to that answer in Ask Penny.
+export const SECURED_LINK = { answerId: "secured-card", label: "What is a secured card?" } as const;
+
 // The small line above the card name on the result frame ("Secured credit card").
 export function cardTypeLabel(card: { secured: boolean; studentsOnly: boolean }): string {
   if (card.secured) return "Secured credit card";
@@ -73,6 +105,9 @@ export const WHY_TITLE = "Why it’s right for you";
 
 // Under the cards whenever one shows an estimate. RESULT_DISCLAIMER stays too.
 export const ESTIMATE_DISCLAIMER = "An estimate from what you told us, not a promise.";
+
+// The link from an option on Your match to its card page (Figma 821:9240).
+export const SEE_DETAILS = "See details";
 
 export const APPROVAL_LINES = {
   likely_fit: "You’re likely to be approved",
@@ -108,7 +143,8 @@ function aboutDollars(cents: number): string {
 }
 
 // The value line alone, for the card page.
-export function valueLine(estimate: YearOneEstimate | null): WhyLine | null {
+// pointName: what the issuer calls its points ("miles" on VentureOne).
+export function valueLine(estimate: YearOneEstimate | null, pointName = "points"): WhyLine | null {
   if (!estimate) return null;
   const areas = estimate.drivers.map((id) => AREA_WORDS[id]);
   const from = areas.length > 0 ? `From your ${areas.join(" and ")}` : "On everything you buy";
@@ -120,7 +156,7 @@ export function valueLine(estimate: YearOneEstimate | null): WhyLine | null {
     return { id: "value", mark: "check", text: `About ${amount} in your first year`, amount, detail };
   }
   if (estimate.points !== null && estimate.points > 0) {
-    const amount = `${estimate.points.toLocaleString("en-US")} points`;
+    const amount = `${estimate.points.toLocaleString("en-US")} ${pointName}`;
     return { id: "value", mark: "check", text: `About ${amount} in your first year`, amount, detail: from };
   }
   return null;
@@ -139,7 +175,7 @@ function bonusLine(rewards: CardRewards | null, estimate: YearOneEstimate | null
   const { valueCents, spendCents, withinDays } = bonus;
   if (valueCents !== null && spendCents !== null && withinDays !== null) {
     const amount = moneyAmount(valueCents);
-    return { id: "bonus", mark, text: `${amount} sign-up bonus after ${moneyAmount(spendCents)} in ${withinDays} days`, amount, detail };
+    return { id: "bonus", mark, text: `${amount} sign-up bonus after ${moneyAmount(spendCents)} in ${bonus.window ?? `${withinDays} days`}`, amount, detail };
   }
   // Not a simple spend target (Chase's autopay credit): a short line, with
   // the issuer's words as the detail so the condition is never hidden.
@@ -161,7 +197,7 @@ export function whyLines(option: { fit: CardFit; rewards: CardRewards | null; es
     amount: null,
     detail: fit.reasons[0] ?? null,
   };
-  return [approval, valueLine(estimate), bonusLine(rewards, estimate)].filter((line): line is WhyLine => line !== null);
+  return [approval, valueLine(estimate, rewards?.pointName), bonusLine(rewards, estimate)].filter((line): line is WhyLine => line !== null);
 }
 
 // A rate as the card page lists it: "3%" cash back, "3x" points per $1.

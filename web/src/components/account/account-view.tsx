@@ -4,6 +4,7 @@ import Link from "next/link";
 import { LogOutButton } from "@/components/account/log-out-button";
 import { CardArt } from "@/components/cards/card-art";
 import { AppHeader } from "@/components/ui/app-header";
+import { BottomNav } from "@/components/ui/bottom-nav";
 import { LIST_ROW as ROW, ListRowChevron as Chevron, SectionHeading } from "@/components/ui/list-row";
 import { STATUS_LABELS } from "@/lib/copy/applications";
 import { SENSITIVE } from "@/lib/analytics";
@@ -14,12 +15,13 @@ import type { ProfileUpdates } from "@/lib/profile-updates";
 import { QUIZ_RETAKE, quizProgress } from "@/lib/quiz/progress";
 import type { ResultView } from "@/lib/results/compute";
 import { fromAccount, quizPath, ROUTES } from "@/lib/routes";
+import { UI_VERSION } from "@/lib/ui-version";
 import { cn } from "@/lib/utils";
 
 // Profile (Flow F, F5, Figma 477:2797): Updates (count and the latest one),
 // Your card, the Account rows, then Log out as a full-width outlined button
 // with Switch account under it. Plain List rows, Divider style (371:3100).
-// The frame draws no bottom bar. Accounts opens the linked bank and shows only
+// Profile is a tab, so it shows the bottom bar and has no back arrow (Dec 2). Accounts opens the linked bank and shows only
 // once one is linked (F5 note). Every screen opened from here has a back arrow
 // that returns here (F6 decided).
 export function AccountView({
@@ -40,6 +42,7 @@ export function AccountView({
   bankLinked?: boolean;
 }) {
   const initial = email?.trim()[0]?.toUpperCase() ?? "?";
+  const profileTab = UI_VERSION.nav === "five-tab";
   // With no card tracked: the quiz in Home's words. Unfinished: Start or
   // Continue the quiz. Done: the result first ("See your match", or "See why"
   // when no card fits), and a retake second.
@@ -59,8 +62,11 @@ export function AccountView({
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       <div className="flex w-full max-w-phone flex-col">
-        <AppHeader backHref={ROUTES.home} backLabel="Home" />
-        <main className="stagger flex flex-1 flex-col gap-2 px-6 pt-3 pb-6">
+        {/* Profile is a tab, so it has no back arrow (Ben, Dec 2), and starts
+            where the other tabs do (pt-8, as Cards and Calendar). The archived
+            three-tab bar has no Profile tab, so a rollback keeps the arrow. */}
+        {profileTab ? null : <AppHeader backHref={ROUTES.home} backLabel="Home" />}
+        <main className={cn("stagger flex flex-1 flex-col gap-2 px-6 pb-6", profileTab ? "pt-8" : "pt-3")}>
           <div className="flex items-center gap-4">
             {/* Avatar, Profile, Large (371:3342). */}
             <div
@@ -125,6 +131,8 @@ export function AccountView({
           <div className="h-4 shrink-0" />
           <LogOutButton />
         </main>
+        {/* The archived three-tab bar had no Profile tab and was not on this screen. */}
+        {UI_VERSION.nav === "five-tab" ? <BottomNav /> : null}
       </div>
     </div>
   );

@@ -17,10 +17,11 @@ import type { Budget } from "@/lib/api/budget";
 import { deleteBudgetLine, saveBudgetLine, type BudgetLineKey } from "@/lib/api-client/budget";
 import { parseAmount, saveSafeToSpendAnswers } from "@/lib/api-client/safe-to-spend";
 import { parseDollarsToCents } from "@/lib/budget/amount";
-import { bankMonthLine, bankNumberLabel, noIncomeLine, YOUR_MONEY_COPY } from "@/lib/budget/copy";
-import { monthName, summarize, type BudgetLine, type BudgetLines } from "@/lib/budget/lines";
+import { bankMonthLine, bankNumberLabel, fromAnswersLine, noIncomeLine, YOUR_MONEY_COPY } from "@/lib/budget/copy";
+import { monthName, summarize, untypedCents, withBillAmount, type BudgetLine, type BudgetLines } from "@/lib/budget/lines";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
+import { BILL_COPY } from "@/lib/safe-to-spend/copy";
 
 // Saving is the set-aside, so it saves with the safe-to-spend answers and
 // keeps that screen's range; every other line saves to the budget.
@@ -34,12 +35,28 @@ function parseLine(line: BudgetLine, text: string): number | null {
 // an older one from before a save on Today.
 export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAnswers }) {
   const router = useRouter();
-  const lines = budget as unknown as BudgetLines;
-  const savingLine: BudgetLine = { ...lines.saving, amountCents: shared.answers.setAsideCents };
+  // Bills from the answers and the savings goal follow the shared copy too,
+  // so a bill changed on Today shows here even before the page reloads.
+  // A bill emptied or set to $0 there leaves the line.
+  const fromShared = (line: BudgetLine): BudgetLine => {
+    if (line.answers.length === 0) return line;
+    const answers = line.answers.flatMap((entry) => {
+      const answer = shared.answers.bills.find((bill) => bill.bill === entry.bill);
+      const current = answer ? withBillAmount(entry, answer.monthlyCents) : entry;
+      return current ? [current] : [];
+    });
+    return { ...line, answers, amountCents: line.typed ? line.amountCents : untypedCents({ bankCents: line.bankCents, answers }) };
+  };
+  const budgetLines = budget as unknown as BudgetLines;
+  const lines: BudgetLines = { ...budgetLines, needs: budgetLines.needs.map(fromShared), wants: budgetLines.wants.map(fromShared) };
+  const savingLine: BudgetLine = { ...lines.saving, amountCents: shared.answers.setAsideCents, typed: shared.answers.setAsideCents > 0 };
   const all = [lines.income, ...lines.needs, ...lines.wants, savingLine];
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(all.map((line) => [line.key, amountInput(line.amountCents)])),
-  );
+  // Only what the student typed (or an undo put back) is kept here; every
+  // other field shows its line's number as it is now. A save on Today that
+  // lands after the student switched to this tab changes Rent and bills here
+  // too, instead of leaving the number from when the tab opened (CI, Dec 3).
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const shown = (line: BudgetLine) => edits[line.key] ?? amountInput(line.amountCents);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [undoing, setUndoing] = useState<string | null>(null);
@@ -51,7 +68,7 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
   // The total as the student types; a field that is not an amount keeps its saved number.
   const typedAmounts: Record<string, number> = {};
   for (const line of all) {
-    const cents = parseLine(line, values[line.key] ?? "");
+    const cents = parseLine(line, shown(line));
     if (cents !== null) typedAmounts[line.key] = cents;
   }
   const summary = summarize({ ...lines, saving: savingLine }, typedAmounts);
@@ -63,18 +80,21 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
 
   // Saves run one after another in the page's queue, each with the field as
   // it is when it runs, so a quick second edit is never dropped.
-  const latest = useRef(values);
+  const latest = useRef(edits);
   const lastSaved = useRef<Record<string, number>>({});
   const savedCents = (line: BudgetLine) =>
     line.group === "saving" ? shared.latest().setAsideCents : (lastSaved.current[line.key] ?? line.amountCents);
 
   function setValue(key: string, value: string) {
     latest.current = { ...latest.current, [key]: value };
-    setValues(latest.current);
+    setEdits(latest.current);
   }
 
   function commit(line: BudgetLine) {
-    if (parseLine(line, latest.current[line.key] ?? "") === null) {
+    // Nothing typed on this line: nothing to save.
+    const typed = latest.current[line.key];
+    if (typed === undefined) return;
+    if (parseLine(line, typed) === null) {
       setErrors((current) => ({ ...current, [line.key]: YOUR_MONEY_COPY.invalidAmount }));
       return;
     }
@@ -83,7 +103,9 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
   }
 
   async function save(line: BudgetLine) {
-    const cents = parseLine(line, latest.current[line.key] ?? "");
+    const typed = latest.current[line.key];
+    if (typed === undefined) return;
+    const cents = parseLine(line, typed);
     if (cents === null || cents === savedCents(line)) return;
     setSaving(line.key);
     const answers = { bills: shared.latest().bills, setAsideCents: cents };
@@ -123,16 +145,19 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
       setErrors((current) => ({ ...current, [line.key]: result.message }));
       return;
     }
-    const bankCents = line.bankCents ?? 0;
-    lastSaved.current[line.key] = bankCents;
-    if (latest.current[line.key] === tapped) setValue(line.key, amountInput(bankCents));
+    const untyped = untypedCents(line);
+    lastSaved.current[line.key] = untyped;
+    if (latest.current[line.key] === tapped) setValue(line.key, amountInput(untyped));
     router.refresh();
   }
 
-  // The quiet line under a label. "Fixed" and "Changing" (and "looks like
-  // pay" on income) come from the recurring detector (#109) and slot in here.
+  // The quiet line under a label: where a number came from when it is not the
+  // bank's (the bank's are named once, under the lines). "Fixed" and
+  // "Changing" (and "looks like pay" on income) come from the recurring
+  // detector (#109) and slot in here.
   function sub(line: BudgetLine): string | null {
     if (line.typed) return YOUR_MONEY_COPY.youTyped;
+    if (line.answers.length > 0) return fromAnswersLine(line.answers.map((entry) => BILL_COPY[entry.bill].label));
     if (line.group === "income" && line.bankCents === null) return noIncomeLine(month);
     if (line.recurrence) return line.recurrence === "recurring" ? "Fixed" : "Changing";
     return null;
@@ -160,7 +185,7 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
       label={line.label}
       sub={sub(line)}
       fieldLabel={line.group === "saving" ? line.label : `${line.label} each month`}
-      value={values[line.key] ?? ""}
+      value={shown(line)}
       invalid={errors[line.key] !== undefined}
       error={errors[line.key]}
       pending={saving === line.key || undoing === line.key}

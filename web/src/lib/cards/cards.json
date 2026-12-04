@@ -1504,25 +1504,25 @@
         "kind": "one_card_per_period",
         "affects": "approval",
         "text": "Capital One, which decides Discover applications, turns you down if you have applied for a Capital One card 2 or more times in the last 30 days.",
-        "sourceUrl": "https://disclosures.capitalone.com/disclosure.41564.en-US.html",
-        "verifiedAt": "2026-10-15"
+        "sourceUrl": "https://disclosures.capitalone.com/disclosure.42653.en-US.html",
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "income_over_housing_minimum",
         "affects": "approval",
         "text": "Capital One turns you down if your monthly income is not at least $425 more than your rent or mortgage, or $215 more if you are a student, unless you list savings or other assets.",
-        "sourceUrl": "https://disclosures.capitalone.com/disclosure.41564.en-US.html",
-        "verifiedAt": "2026-10-15"
+        "sourceUrl": "https://disclosures.capitalone.com/disclosure.42653.en-US.html",
+        "verifiedAt": "2026-12-01"
       }
     ],
     "eligibilityEvidence": {
       "annualFeeCents": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41564.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42653.en-US.html",
           "https://www.discover.com/credit-cards/student-credit-card/it-card/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "historyNeeded": {
         "basis": "issuer",
@@ -1551,9 +1551,9 @@
       "secured": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41564.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42653.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "depositMinCents": {
         "basis": "silent",
@@ -1587,10 +1587,10 @@
       "runsCreditCheck": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41564.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42653.en-US.html",
           "https://www.discover.com/credit-cards/credit-cards-for-no-credit/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "openToNewApplicants": {
         "basis": "issuer",
@@ -1602,17 +1602,17 @@
       "issuingBank": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41564.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42653.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "foreignTransactionFeePercent": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41564.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42653.en-US.html",
           "https://www.discover.com/credit-cards/student-credit-card/it-card/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       }
     }
   },
@@ -1642,25 +1642,25 @@
         "kind": "one_card_per_period",
         "affects": "approval",
         "text": "Capital One, which decides Discover applications, turns you down if you have applied for a Capital One card 2 or more times in the last 30 days.",
-        "sourceUrl": "https://disclosures.capitalone.com/disclosure.41577.en-US.html",
-        "verifiedAt": "2026-10-15"
+        "sourceUrl": "https://disclosures.capitalone.com/disclosure.42664.en-US.html",
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "income_over_housing_minimum",
         "affects": "approval",
         "text": "Capital One turns you down if your monthly income is not at least $425 more than your rent or mortgage, or $215 more if you are a student, unless you list savings or other assets.",
-        "sourceUrl": "https://disclosures.capitalone.com/disclosure.41577.en-US.html",
-        "verifiedAt": "2026-10-15"
+        "sourceUrl": "https://disclosures.capitalone.com/disclosure.42664.en-US.html",
+        "verifiedAt": "2026-12-01"
       }
     ],
     "eligibilityEvidence": {
       "annualFeeCents": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41577.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42664.en-US.html",
           "https://www.discover.com/credit-cards/student-credit-card/chrome-card/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "historyNeeded": {
         "basis": "issuer",
@@ -1689,9 +1689,9 @@
       "secured": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41577.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42664.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "depositMinCents": {
         "basis": "silent",
@@ -1725,10 +1725,10 @@
       "runsCreditCheck": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41577.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42664.en-US.html",
           "https://www.discover.com/credit-cards/credit-cards-for-no-credit/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "openToNewApplicants": {
         "basis": "issuer",
@@ -1740,17 +1740,17 @@
       "issuingBank": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41577.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42664.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "foreignTransactionFeePercent": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41577.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42664.en-US.html",
           "https://www.discover.com/credit-cards/student-credit-card/chrome-card/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       }
     }
   },
@@ -1931,25 +1931,25 @@
         "kind": "one_card_per_period",
         "affects": "approval",
         "text": "Capital One, which decides Discover applications, turns you down if you have applied for a Capital One card 2 or more times in the last 30 days.",
-        "sourceUrl": "https://disclosures.capitalone.com/disclosure.41603.en-US.html",
-        "verifiedAt": "2026-10-15"
+        "sourceUrl": "https://disclosures.capitalone.com/disclosure.42588.en-US.html",
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "income_over_housing_minimum",
         "affects": "approval",
         "text": "Capital One turns you down if your monthly income is not at least $425 more than your rent or mortgage, or $215 more if you are a student, unless you list savings or other assets.",
-        "sourceUrl": "https://disclosures.capitalone.com/disclosure.41603.en-US.html",
-        "verifiedAt": "2026-10-15"
+        "sourceUrl": "https://disclosures.capitalone.com/disclosure.42588.en-US.html",
+        "verifiedAt": "2026-12-01"
       }
     ],
     "eligibilityEvidence": {
       "annualFeeCents": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41603.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42588.en-US.html",
           "https://www.discover.com/credit-cards/cash-back/it-card/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "historyNeeded": {
         "basis": "estimate",
@@ -1970,16 +1970,16 @@
       "studentsOnly": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41603.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42588.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "secured": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41603.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42588.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "depositMinCents": {
         "basis": "silent",
@@ -2013,10 +2013,10 @@
       "runsCreditCheck": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41603.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42588.en-US.html",
           "https://www.discover.com/credit-cards/credit-cards-for-no-credit/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "openToNewApplicants": {
         "basis": "issuer",
@@ -2028,17 +2028,17 @@
       "issuingBank": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41603.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42588.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "foreignTransactionFeePercent": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41603.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42588.en-US.html",
           "https://www.discover.com/credit-cards/cash-back/it-card/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       }
     }
   },
@@ -2068,25 +2068,25 @@
         "kind": "one_card_per_period",
         "affects": "approval",
         "text": "Capital One, which decides Discover applications, turns you down if you have applied for a Capital One card 2 or more times in the last 30 days.",
-        "sourceUrl": "https://disclosures.capitalone.com/disclosure.41619.en-US.html",
-        "verifiedAt": "2026-10-15"
+        "sourceUrl": "https://disclosures.capitalone.com/disclosure.42603.en-US.html",
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "income_over_housing_minimum",
         "affects": "approval",
         "text": "Capital One turns you down if your monthly income is not at least $425 more than your rent or mortgage, or $215 more if you are a student, unless you list savings or other assets.",
-        "sourceUrl": "https://disclosures.capitalone.com/disclosure.41619.en-US.html",
-        "verifiedAt": "2026-10-15"
+        "sourceUrl": "https://disclosures.capitalone.com/disclosure.42603.en-US.html",
+        "verifiedAt": "2026-12-01"
       }
     ],
     "eligibilityEvidence": {
       "annualFeeCents": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41619.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42603.en-US.html",
           "https://www.discover.com/credit-cards/cash-back/chrome/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "historyNeeded": {
         "basis": "estimate",
@@ -2108,16 +2108,16 @@
       "studentsOnly": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41619.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42603.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "secured": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41619.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42603.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "depositMinCents": {
         "basis": "silent",
@@ -2151,10 +2151,10 @@
       "runsCreditCheck": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41619.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42603.en-US.html",
           "https://www.discover.com/credit-cards/credit-cards-for-no-credit/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "openToNewApplicants": {
         "basis": "issuer",
@@ -2166,17 +2166,17 @@
       "issuingBank": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41619.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42603.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "foreignTransactionFeePercent": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41619.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42603.en-US.html",
           "https://www.discover.com/credit-cards/cash-back/chrome/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       }
     }
   },
@@ -2206,25 +2206,25 @@
         "kind": "one_card_per_period",
         "affects": "approval",
         "text": "Capital One, which decides Discover applications, turns you down if you have applied for a Capital One card 2 or more times in the last 30 days.",
-        "sourceUrl": "https://disclosures.capitalone.com/disclosure.41629.en-US.html",
-        "verifiedAt": "2026-10-15"
+        "sourceUrl": "https://disclosures.capitalone.com/disclosure.42614.en-US.html",
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "income_over_housing_minimum",
         "affects": "approval",
         "text": "Capital One turns you down if your monthly income is not at least $425 more than your rent or mortgage, or $215 more if you are a student, unless you list savings or other assets.",
-        "sourceUrl": "https://disclosures.capitalone.com/disclosure.41629.en-US.html",
-        "verifiedAt": "2026-10-15"
+        "sourceUrl": "https://disclosures.capitalone.com/disclosure.42614.en-US.html",
+        "verifiedAt": "2026-12-01"
       }
     ],
     "eligibilityEvidence": {
       "annualFeeCents": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41629.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42614.en-US.html",
           "https://www.discover.com/credit-cards/travel/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "historyNeeded": {
         "basis": "estimate",
@@ -2247,16 +2247,16 @@
       "studentsOnly": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41629.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42614.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "secured": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41629.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42614.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "depositMinCents": {
         "basis": "silent",
@@ -2290,10 +2290,10 @@
       "runsCreditCheck": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41629.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42614.en-US.html",
           "https://www.discover.com/credit-cards/credit-cards-for-no-credit/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "openToNewApplicants": {
         "basis": "issuer",
@@ -2305,17 +2305,17 @@
       "issuingBank": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41629.en-US.html"
+          "https://disclosures.capitalone.com/disclosure.42614.en-US.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "foreignTransactionFeePercent": {
         "basis": "silent",
         "sourceUrls": [
-          "https://disclosures.capitalone.com/disclosure.41629.en-US.html",
+          "https://disclosures.capitalone.com/disclosure.42614.en-US.html",
           "https://www.discover.com/credit-cards/travel/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       }
     }
   },
@@ -2631,10 +2631,10 @@
       "annualFeeCents": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC65280.html",
+          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC60938.html",
           "https://creditcards.chase.com/cash-back-credit-cards/freedom/flex"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "historyNeeded": {
         "basis": "estimate",
@@ -2657,30 +2657,30 @@
         "basis": "silent",
         "sourceUrls": [
           "https://creditcards.chase.com/cash-back-credit-cards/freedom/flex",
-          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC65280.html"
+          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC60938.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "secured": {
         "basis": "silent",
         "sourceUrls": [
-          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC65280.html"
+          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC60938.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "depositMinCents": {
         "basis": "silent",
         "sourceUrls": [
-          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC65280.html"
+          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC60938.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "depositMaxCents": {
         "basis": "silent",
         "sourceUrls": [
-          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC65280.html"
+          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC60938.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "okForRebuilding": {
         "basis": "silent",
@@ -2699,10 +2699,10 @@
       "runsCreditCheck": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC65280.html",
+          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC60938.html",
           "https://creditcards.chase.com/check-for-preapproved-offers"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "openToNewApplicants": {
         "basis": "issuer",
@@ -2721,9 +2721,9 @@
       "foreignTransactionFeePercent": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC65280.html"
+          "https://sites.chase.com/services/creatives/pricingandterms.html/content/dam/pricingandterms/LGC60938.html"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       }
     }
   },
@@ -2883,7 +2883,7 @@
     "depositMaxCents": null,
     "okForRebuilding": true,
     "runsCreditCheck": true,
-    "openToNewApplicants": true,
+    "openToNewApplicants": false,
     "conditions": [],
     "eligibilityEvidence": {
       "annualFeeCents": {
@@ -2964,9 +2964,10 @@
       "openToNewApplicants": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://creditcards.chase.com/credit-building-credit-cards/slate/edge"
+          "https://creditcards.chase.com/credit-building-credit-cards/slate/edge",
+          "https://creditcards.chase.com/balance-transfer-credit-cards"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "issuingBank": {
         "basis": "issuer",
@@ -3778,14 +3779,12 @@
       "historyNeeded": {
         "basis": "estimate",
         "sourceUrls": [
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-customized-cash-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-unlimited-cash-rewards-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-travel-rewards-for-students",
-          "https://www.nerdwallet.com/credit-cards/reviews/bankamericard-for-students",
-          "https://www.bankrate.com/credit-cards/issuers/bank-of-america/",
-          "https://wallethub.com/answers/cc/bank-of-america-student-credit-card-requirements-2140670207/"
+          "https://www.nerdwallet.com/credit-cards/learn/guide-to-bank-of-america-student-credit-cards",
+          "https://www.bankrate.com/credit-cards/building-credit/best-student-cards/",
+          "https://www.cnbc.com/select/best-college-student-credit-cards/",
+          "https://wallethub.com/answers/cc/credit-score-needed-for-bank-of-america-credit-card-1000338-2140671920/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "minHistoryMonths": {
         "basis": "silent",
@@ -3911,14 +3910,12 @@
       "historyNeeded": {
         "basis": "estimate",
         "sourceUrls": [
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-customized-cash-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-unlimited-cash-rewards-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-travel-rewards-for-students",
-          "https://www.nerdwallet.com/credit-cards/reviews/bankamericard-for-students",
-          "https://www.bankrate.com/credit-cards/issuers/bank-of-america/",
-          "https://wallethub.com/answers/cc/bank-of-america-student-credit-card-requirements-2140670207/"
+          "https://www.nerdwallet.com/credit-cards/learn/guide-to-bank-of-america-student-credit-cards",
+          "https://www.bankrate.com/credit-cards/building-credit/best-student-cards/",
+          "https://www.cnbc.com/select/best-college-student-credit-cards/",
+          "https://wallethub.com/answers/cc/credit-score-needed-for-bank-of-america-credit-card-1000338-2140671920/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "minHistoryMonths": {
         "basis": "silent",
@@ -4044,14 +4041,12 @@
       "historyNeeded": {
         "basis": "estimate",
         "sourceUrls": [
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-customized-cash-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-unlimited-cash-rewards-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-travel-rewards-for-students",
-          "https://www.nerdwallet.com/credit-cards/reviews/bankamericard-for-students",
-          "https://www.bankrate.com/credit-cards/issuers/bank-of-america/",
-          "https://wallethub.com/answers/cc/bank-of-america-student-credit-card-requirements-2140670207/"
+          "https://www.nerdwallet.com/credit-cards/learn/guide-to-bank-of-america-student-credit-cards",
+          "https://www.bankrate.com/credit-cards/building-credit/best-student-cards/",
+          "https://www.cnbc.com/select/best-college-student-credit-cards/",
+          "https://wallethub.com/answers/cc/credit-score-needed-for-bank-of-america-credit-card-1000338-2140671920/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "minHistoryMonths": {
         "basis": "silent",
@@ -4177,14 +4172,12 @@
       "historyNeeded": {
         "basis": "estimate",
         "sourceUrls": [
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-customized-cash-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-unlimited-cash-rewards-for-students",
-          "https://www.nerdwallet.com/reviews/credit-cards/bank-of-america-travel-rewards-for-students",
-          "https://www.nerdwallet.com/credit-cards/reviews/bankamericard-for-students",
-          "https://www.bankrate.com/credit-cards/issuers/bank-of-america/",
-          "https://wallethub.com/answers/cc/bank-of-america-student-credit-card-requirements-2140670207/"
+          "https://www.nerdwallet.com/credit-cards/learn/guide-to-bank-of-america-student-credit-cards",
+          "https://www.bankrate.com/credit-cards/building-credit/best-student-cards/",
+          "https://www.cnbc.com/select/best-college-student-credit-cards/",
+          "https://wallethub.com/answers/cc/credit-score-needed-for-bank-of-america-credit-card-1000338-2140671920/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "minHistoryMonths": {
         "basis": "silent",
@@ -5340,7 +5333,7 @@
     "catalogRoleReason": "Needs established or strong credit; for students who already have a credit history to explore.",
     "annualFeeCents": 0,
     "foreignTransactionFeePercent": 2.7,
-    "preapprovalUrl": null,
+    "preapprovalUrl": "https://www.americanexpress.com/us/credit-cards/check-for-offers/",
     "applyUrl": "https://www.americanexpress.com/us/credit-cards/card/blue-cash-everyday/",
     "referralDisclosure": null,
     "historyNeeded": "established",
@@ -5415,9 +5408,10 @@
       "preapprovalUrl": {
         "basis": "issuer",
         "sourceUrls": [
-          "https://www.americanexpress.com/us/credit-cards/card/blue-cash-everyday/"
+          "https://www.americanexpress.com/us/credit-cards/",
+          "https://www.americanexpress.com/us/credit-cards/check-for-offers/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "runsCreditCheck": {
         "basis": "issuer",
@@ -5458,7 +5452,7 @@
     "catalogRoleReason": "Low credit floor but requires an iPhone or iPad; no distinct student advantage.",
     "annualFeeCents": 0,
     "foreignTransactionFeePercent": 0,
-    "preapprovalUrl": null,
+    "preapprovalUrl": "https://www.apple.com/apple-card/",
     "applyUrl": "https://www.apple.com/apple-card/",
     "referralDisclosure": null,
     "historyNeeded": "limited",
@@ -5534,7 +5528,7 @@
         "sourceUrls": [
           "https://www.apple.com/apple-card/"
         ],
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       "runsCreditCheck": {
         "basis": "issuer",
@@ -6575,9 +6569,9 @@
       {
         "kind": "deposit_by_bank_transfer",
         "affects": "deposit",
-        "text": "You pay the deposit by check or by electronic transfer from an account in your own name, and the money is held in a U.S. Bank savings account you can't withdraw from while the card is open.",
+        "text": "You pay the deposit by check or electronically; an electronic payment must come from an account you're a named holder on. U.S. Bank holds it in a secured savings account, and you can't withdraw from it without U.S. Bank's consent.",
         "sourceUrl": "https://onboarding.usbank.com/gateway/partner/credit-card/begin?locationCode=8069&offerId=MD5RPQV6DH&sourceCode=88237&page=terms",
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "graduation_review",
@@ -6707,9 +6701,9 @@
       {
         "kind": "deposit_by_bank_transfer",
         "affects": "deposit",
-        "text": "You pay the deposit by check or by electronic transfer from an account in your own name, and the money is held in a U.S. Bank savings account you can't withdraw from while the card is open.",
+        "text": "You pay the deposit by check or electronically; an electronic payment must come from an account you're a named holder on. U.S. Bank holds it in a secured savings account, and you can't withdraw from it without U.S. Bank's consent.",
         "sourceUrl": "https://onboarding.usbank.com/gateway/partner/credit-card/begin?locationCode=18569&offerId=B2MPW77HH7&sourceCode=88242&page=terms",
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "graduation_review",
@@ -6840,9 +6834,9 @@
       {
         "kind": "deposit_by_bank_transfer",
         "affects": "deposit",
-        "text": "You pay the deposit by check or by electronic transfer from an account in your own name, and the money is held in a U.S. Bank savings account you can't withdraw from while the card is open.",
+        "text": "You pay the deposit by check or electronically; an electronic payment must come from an account you're a named holder on. U.S. Bank holds it in a secured savings account, and you can't withdraw from it without U.S. Bank's consent.",
         "sourceUrl": "https://onboarding.usbank.com/gateway/partner/credit-card/begin?locationCode=8069&offerId=27PPH4GHG8&sourceCode=88239&page=terms",
-        "verifiedAt": "2026-10-15"
+        "verifiedAt": "2026-12-01"
       },
       {
         "kind": "graduation_review",

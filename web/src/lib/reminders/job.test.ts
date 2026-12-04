@@ -47,6 +47,71 @@ function sentAll(n: number, rows: Profiles) {
 }
 
 describe("runReminderJob", () => {
+  it("refreshes in batches, carrying on from where each call stopped, until the database answers null", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const refreshArgs: unknown[] = [];
+    const cursors = ["00000000-0000-4000-8000-0000000000c1", "00000000-0000-4000-8000-0000000000c2", null];
+    const supabase = {
+      rpc: async (name: string, args?: unknown) => {
+        if (name === "refresh_all_reminders") {
+          refreshArgs.push(args);
+          return { data: cursors.shift(), error: null };
+        }
+        return { data: name === "claim_due_reminders" ? [] : null, error: null };
+      },
+      from: profiles().from,
+    } as unknown as ServiceClient;
+
+    expect(await runReminderJob(supabase, config, { sleep: async () => {} })).toMatchObject({ refreshed: true });
+    expect(refreshArgs).toEqual([
+      { p_after: null },
+      { p_after: "00000000-0000-4000-8000-0000000000c1" },
+      { p_after: "00000000-0000-4000-8000-0000000000c2" },
+    ]);
+  });
+
+  it("reports a failed refresh as not refreshed, and still claims", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const calls: string[] = [];
+    const supabase = {
+      rpc: async (name: string) => {
+        calls.push(name);
+        if (name === "refresh_all_reminders") return { data: null, error: { code: "57014" } };
+        return { data: name === "claim_due_reminders" ? [] : null, error: null };
+      },
+      from: profiles().from,
+    } as unknown as ServiceClient;
+    expect(await runReminderJob(supabase, config, { sleep: async () => {} })).toMatchObject({ refreshed: false });
+    expect(calls).toEqual(["refresh_all_reminders", "claim_due_reminders"]);
+  });
+
+  it("stops refreshing when its time is up, logs it, and still sends", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let clock = 0;
+    let refreshes = 0;
+    const supabase = {
+      rpc: async (name: string) => {
+        if (name === "refresh_all_reminders") {
+          refreshes += 1;
+          clock += 2_000;
+          return { data: "00000000-0000-4000-8000-0000000000c1", error: null };
+        }
+        if (name === "claim_due_reminders") return { data: [row(1)], error: null };
+        return { data: name === "mark_reminder_sent" ? true : null, error: null };
+      },
+      from: profiles().from,
+    } as unknown as ServiceClient;
+    const fetchMock = vi.fn(async () => Response.json({ id: "x" }));
+
+    const result = await runReminderJob(supabase, config, { fetch: fetchMock as unknown as typeof fetch, sleep: async () => {}, now: () => clock });
+    // 2 seconds a call: a third call starts at 4 seconds, none after 5
+    expect(refreshes).toBe(3);
+    expect(JSON.stringify(errors.mock.calls)).toContain("reminder_refresh_incomplete");
+    expect(result).toMatchObject({ claimed: 1, sent: 1, refreshed: false });
+  });
+
   it("spaces sends for Resend's rate limit and releases what is left when time runs out", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const calls: string[] = [];
@@ -63,7 +128,7 @@ describe("runReminderJob", () => {
     const fetchMock = vi.fn(async () => { clock += 30_000; return Response.json({ id: "x" }); });
 
     const result = await runReminderJob(supabase, config, { fetch: fetchMock as unknown as typeof fetch, sleep, now: () => clock });
-    expect(result).toEqual({ claimed: 3, sent: 2, failed: 0, unconfirmed: 0, deferred: 1, abandoned: 0 });
+    expect(result).toEqual({ claimed: 3, sent: 2, failed: 0, unconfirmed: 0, deferred: 1, abandoned: 0, refreshed: true });
     expect(sleep).toHaveBeenCalledWith(550);
     expect(calls.filter((name) => name === "release_reminder_claim")).toHaveLength(1);
   });
@@ -118,5 +183,58 @@ describe("runReminderJob", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(capture).not.toHaveBeenCalledWith(expect.arrayContaining([expect.anything()]));
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("analytics_consent_read_failed"));
+  });
+
+  it("reads the saved spend limits for statement emails once, and pays down to them", async () => {
+    const closing = (n: number, credit: number) => ({ ...row(n), kind: "statement_closing", occurrence: "2026-12-12", credit_limit_cents: credit });
+    const reads: { table: string; ids: string[] }[] = [];
+    const limits: Record<string, number | null> = { [row(1).reminder_id]: 80_000, [row(2).reminder_id]: null };
+    const supabase = {
+      rpc: async (name: string) => {
+        if (name === "claim_due_reminders") return { data: [closing(1, 100_000), closing(2, 100_000), row(3)], error: null };
+        return { data: name === "mark_reminder_sent" ? true : null, error: null };
+      },
+      from: (table: string) => ({
+        select: () => ({
+          in: async (_column: string, ids: string[]) => {
+            reads.push({ table, ids });
+            if (table === "reminders") return { data: ids.map((id) => ({ id, card_applications: { spend_limit_cents: limits[id] ?? null } })), error: null };
+            return { data: [], error: null };
+          },
+        }),
+      }),
+    } as unknown as ServiceClient;
+    const bodies: string[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return Response.json({ id: "x" });
+    });
+    await runReminderJob(supabase, config, { fetch: fetchMock as unknown as typeof fetch, sleep: async () => {}, capture: async () => {} });
+    // One read, for the two statement reminders only.
+    expect(reads.filter((r) => r.table === "reminders")).toEqual([{ table: "reminders", ids: [row(1).reminder_id, row(2).reminder_id] }]);
+    expect(JSON.parse(bodies[0]).text).toContain("pay it down to $800 or less");
+    // No saved limit: 30% of the credit limit, as before.
+    expect(JSON.parse(bodies[1]).text).toContain("pay it down to $300 or less");
+  });
+
+  it("still sends the statement emails at 30% when the spend limits cannot be read", async () => {
+    const supabase = {
+      rpc: async (name: string) => {
+        if (name === "claim_due_reminders") return { data: [{ ...row(1), kind: "statement_closing", credit_limit_cents: 100_000 }], error: null };
+        return { data: name === "mark_reminder_sent" ? true : null, error: null };
+      },
+      from: (table: string) => ({
+        select: () => ({ in: async () => (table === "reminders" ? { data: null, error: { code: "57014" } } : { data: [], error: null }) }),
+      }),
+    } as unknown as ServiceClient;
+    const bodies: string[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return Response.json({ id: "x" });
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await runReminderJob(supabase, config, { fetch: fetchMock as unknown as typeof fetch, sleep: async () => {}, capture: async () => {} });
+    expect(result.sent).toBe(1);
+    expect(JSON.parse(bodies[0]).text).toContain("pay it down to $300 or less");
   });
 });

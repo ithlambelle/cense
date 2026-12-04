@@ -11,6 +11,7 @@ import {
   type BillCoverageRow,
   type SafeToSpend,
 } from "@/lib/api/safe-to-spend";
+import type { RecurringTransaction } from "@/lib/budget/recurring";
 import type { BalanceRow } from "@/lib/safe-to-spend/compute";
 
 import type { PlaidConfig } from "./config";
@@ -126,9 +127,24 @@ export async function markLinkStatus(student: Student, status: "reconnect_needed
 }
 
 // Deletes the token, the link, its balances and the answers. False when there
-// was nothing to delete.
+// was nothing to delete. The old disconnect, kept for the fallback in
+// unlink.ts until disconnect_bank_link is applied everywhere.
 export async function deleteBankLink(student: Student): Promise<StoreResult<boolean>> {
   const { data, error } = await student.supabase.rpc("delete_bank_link");
+  if (error) return { ok: false, error };
+  return { ok: true, value: data === true };
+}
+
+// Disconnect (Figma E3): deletes everything deleteBankLink deletes, in one
+// step, after copying the encrypted token of each of the student's own Items
+// NOT in doneItemIds into the cleanup queue, where the daily cron removes
+// them at Plaid (20261118200000_disconnect_never_blocked.sql). doneItemIds
+// are the Items Plaid confirmed removed (or already gone) and those whose
+// token cannot be opened. Ids that are not the student's change nothing.
+// False when there was nothing to delete. Error 54000 when an Item would be
+// queued and the student already has 3 or more waiting; nothing changed.
+export async function disconnectBankLink(student: Student, doneItemIds: string[]): Promise<StoreResult<boolean>> {
+  const { data, error } = await student.supabase.rpc("disconnect_bank_link", { p_done_item_ids: doneItemIds });
   if (error) return { ok: false, error };
   return { ok: true, value: data === true };
 }
@@ -143,4 +159,29 @@ export async function saveAnswers(
   });
   if (error) return { ok: false, error };
   return { ok: true, value: data === true };
+}
+
+// First bank inference only. The database locks the same bank_links row as
+// manual saves, checks answered_at and the link generation, then writes.
+export async function initializeAnswers(
+  student: Student,
+  answers: { bills: { bill: string; coveredBy: string; monthlyCents: number | null; dueDay: number | null }[]; setAsideCents: number },
+  linkedAt: string,
+): Promise<StoreResult<boolean>> {
+  const { data, error } = await student.supabase.rpc("initialize_safe_to_spend_answers", {
+    p_bills: answers.bills.map((answer) => ({ bill: answer.bill, covered_by: answer.coveredBy, monthly_cents: answer.monthlyCents, due_day: answer.dueDay })),
+    p_set_aside_cents: answers.setAsideCents,
+    p_linked_at: linkedAt,
+  });
+  return error ? { ok: false, error } : { ok: true, value: data === true };
+}
+
+// The student's own transactions from the last p_days, in the detector's shape
+// (my_recent_transactions(), 20261121120000). bigint amounts may arrive as
+// strings, so each goes through Number().
+export async function recentTransactions(student: Student, days: number): Promise<StoreResult<RecurringTransaction[]>> {
+  const { data, error } = await student.supabase.rpc("my_recent_transactions", { p_days: days });
+  if (error) return { ok: false, error };
+  const rows = (data ?? []) as (Omit<RecurringTransaction, "amount_cents"> & { amount_cents: number | string })[];
+  return { ok: true, value: rows.map((row) => ({ ...row, amount_cents: Number(row.amount_cents) })) };
 }

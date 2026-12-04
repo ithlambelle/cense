@@ -2,11 +2,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { createLinkToken, exchangePublicToken, getAccounts, itemAlreadyGone, needsReconnect, removeItem, syncTransactionsPage } from "./client";
+import {
+  createLinkToken,
+  updateItemWebhook,
+  exchangePublicToken,
+  getAccounts,
+  getLiabilities,
+  itemAlreadyGone,
+  needsReconnect,
+  removeItem,
+  syncTransactionsPage,
+  tokenEnvironment,
+} from "./client";
 import type { PlaidConfig } from "./config";
 import type { TokenKey } from "./token-box";
 
-const CONFIG: PlaidConfig = { clientId: "client-id", secret: "the-secret", baseUrl: "https://sandbox.plaid.com", tokenKey: Buffer.alloc(32) as TokenKey };
+const CONFIG: PlaidConfig = { clientId: "client-id", secret: "the-secret", baseUrl: "https://sandbox.plaid.com", environment: "sandbox" as const, tokenKey: Buffer.alloc(32) as TokenKey };
 
 function answer(status: number, body: unknown) {
   const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
@@ -47,7 +58,7 @@ describe("Plaid calls", () => {
       country_codes: ["US"],
       user: { client_user_id: "student-uuid" },
       products: ["transactions"],
-      transactions: { days_requested: 180 },
+      transactions: { days_requested: 730 },
       optional_products: ["liabilities"],
       account_filters: { depository: { account_subtypes: ["all"] }, credit: { account_subtypes: ["credit card"] } },
     });
@@ -139,8 +150,9 @@ describe("Transactions Sync", () => {
     expect(body).toEqual({ access_token: "access-sandbox-1", cursor: "c1", count: 500 });
     expect(result.ok).toBe(true);
     const page = result.ok ? result.data : null;
-    expect(page?.added[0]).not.toHaveProperty("name");
-    expect(page?.added[0]).not.toHaveProperty("location");
+    // The parser keeps only the city and region from location.
+    expect(page?.added[0]).toHaveProperty("name", "CHIPOTLE 1234 BOSTON MA");
+    expect(page?.added[0].location).toEqual({ city: "Boston" });
     expect(page?.added[0]).toMatchObject({ account_id: "acc-1", merchant_name: "Chipotle" });
     expect(page?.removed).toEqual([{ transaction_id: "t0" }]);
   });
@@ -150,4 +162,81 @@ describe("Transactions Sync", () => {
     await syncTransactionsPage(CONFIG, "access-sandbox-1", null);
     expect(sent(fetchMock).body).not.toHaveProperty("cursor");
   });
+});
+
+describe("Liabilities", () => {
+  it("reads only each credit card's statement and due dates", async () => {
+    const fetchMock = answer(200, {
+      accounts: [{ account_id: "card-1", balances: { current: 410.5 } }],
+      liabilities: {
+        credit: [
+          {
+            account_id: "card-1",
+            last_statement_issue_date: "2026-10-24",
+            next_payment_due_date: "2026-11-18",
+            last_statement_balance: 1708.77,
+            minimum_payment_amount: 20,
+            aprs: [{ apr_percentage: 15.24 }],
+          },
+        ],
+        mortgage: null,
+        student: null,
+      },
+      item: { item_id: "item-1" },
+      request_id: "r",
+    });
+    const result = await getLiabilities(CONFIG, "access-sandbox-1");
+    expect(result).toEqual({
+      ok: true,
+      data: { liabilities: { credit: [{ account_id: "card-1", last_statement_issue_date: "2026-10-24", next_payment_due_date: "2026-11-18" }] } },
+    });
+    const { url, body } = sent(fetchMock);
+    expect(url).toBe("https://sandbox.plaid.com/liabilities/get");
+    expect(body).toEqual({ access_token: "access-sandbox-1" });
+  });
+
+  it("passes on Plaid's code when the bank has no Liabilities", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    answer(400, { error_type: "ITEM_ERROR", error_code: "PRODUCTS_NOT_SUPPORTED", request_id: "r" });
+    expect(await getLiabilities(CONFIG, "access-sandbox-1")).toEqual({ ok: false, kind: "plaid", code: "PRODUCTS_NOT_SUPPORTED" });
+  });
+});
+
+// Created with Claude Code (2026-11-25). Switching PLAID_ENV must never turn a
+// real Item into "already gone" (review of #144).
+describe("a token from the other Plaid environment", () => {
+  it("is never sent, and is not read as an Item already gone", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = answer(400, { error_code: "INVALID_ACCESS_TOKEN", error_type: "INVALID_INPUT" });
+    const result = await removeItem(CONFIG, "access-production-abc");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result).toEqual({ ok: false, kind: "wrong_environment" });
+    expect(itemAlreadyGone(result as never)).toBe(false);
+    const production = { ...CONFIG, baseUrl: "https://production.plaid.com", environment: "production" as const };
+    expect(await getAccounts(production, "access-sandbox-abc")).toEqual({ ok: false, kind: "wrong_environment" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("plaid_token_wrong_environment"));
+    error.mockRestore();
+  });
+
+  it("reads the environment from the token, and leaves tokens without one to Plaid", async () => {
+    expect(tokenEnvironment("access-sandbox-1")).toBe("sandbox");
+    expect(tokenEnvironment("access-production-1")).toBe("production");
+    expect(tokenEnvironment("access-development-1")).toBeNull();
+    const fetchMock = answer(200, { request_id: "r" });
+    expect((await removeItem(CONFIG, "access-sandbox-1")).ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+it("passes the configured OAuth/webhook addresses when making Link tokens", async () => {
+  const fetchMock = answer(200, { link_token: "link-sandbox-1", expiration: "2026-10-25T22:00:00Z" });
+  await createLinkToken({ ...CONFIG, redirectUri: "https://cense.example/safe-to-spend/oauth", webhookUrl: "https://cense.example/api/v1/bank-link/webhook" }, "student-uuid");
+  expect(sent(fetchMock).body).toMatchObject({ redirect_uri: "https://cense.example/safe-to-spend/oauth", webhook: "https://cense.example/api/v1/bank-link/webhook" });
+});
+it("registers the same webhook for an already-linked Item without exposing its token to the browser", async () => {
+  const fetchMock = answer(200, { request_id: "request-1" });
+  expect((await updateItemWebhook(CONFIG, "access-sandbox-1", "https://cense.example/api/v1/bank-link/webhook")).ok).toBe(true);
+  expect(sent(fetchMock)).toMatchObject({ url: "https://sandbox.plaid.com/item/webhook/update", body: { access_token: "access-sandbox-1", webhook: "https://cense.example/api/v1/bank-link/webhook" } });
 });

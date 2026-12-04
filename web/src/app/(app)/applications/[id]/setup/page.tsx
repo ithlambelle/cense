@@ -7,6 +7,7 @@ import { applicationIdSchema } from "@/lib/api/schemas";
 import { cardSetupPath } from "@/lib/routes";
 import { requireStudent } from "@/lib/session";
 import { loadCardSetup } from "@/lib/setup/card-setup";
+import { addedByHand } from "@/lib/student-data";
 
 export const metadata: Metadata = { title: "Set up your card | CENSE" };
 
@@ -16,15 +17,18 @@ export default async function CardSetupPage({ params }: PageProps<"/applications
   const { id } = await params;
   if (!applicationIdSchema.safeParse(id).success) notFound();
   const student = await requireStudent(cardSetupPath(id));
-  const setup = await loadCardSetup(student, id);
+  const [setup, removable] = await Promise.all([loadCardSetup(student, id), addedByHand(student, id)]);
   if (!setup) notFound();
   return (
     <CardSetupList
       applicationId={id}
       cardName={setup.application.cardName}
       brand={setup.brand}
+      cardId={setup.application.cardId}
       creditLimitCents={setup.application.creditLimitCents}
+      spendLimitCents={setup.application.spendLimitCents}
       progress={setup.progress}
+      removable={removable}
     />
   );
 }

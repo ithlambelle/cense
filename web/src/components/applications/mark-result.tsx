@@ -6,14 +6,15 @@ import { useState, type FormEvent } from "react";
 import { AppHeader } from "@/components/ui/app-header";
 import { BottomNav } from "@/components/ui/bottom-nav";
 import { Button } from "@/components/ui/button";
-import { choiceRowClass } from "@/components/ui/choice-row";
+import { legacyCard } from "@/components/legacy/answer-card";
+import { ChoiceCard } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
-import { SelectionMark } from "@/components/ui/selection-mark";
 import { TextField } from "@/components/ui/text-field";
 import { SENSITIVE, track } from "@/lib/analytics";
 import { apiRequest, failureMessage, isUnauthorized } from "@/lib/api-client/client";
 import type { Application } from "@/lib/api/application";
-import { centsToInput, dollarsToCents } from "@/lib/money";
+import { typedCreditLimitCents } from "@/lib/api/credit-limit";
+import { centsToInput } from "@/lib/money";
 import { applicationPath, celebratePath, deniedPath, ROUTES, signInPath, waitingPath, type ApplicationOrigin } from "@/lib/routes";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { cn } from "@/lib/utils";
@@ -26,16 +27,11 @@ const CHOICES: { id: Choice; label: string }[] = [
   { id: "waiting", label: "I haven’t heard yet" },
 ];
 
-// The largest limit accepted, in whole dollars. Well above student card limits;
-// it only catches typing mistakes such as an extra zero run.
-const MAX_LIMIT_DOLLARS = 100_000;
-
 // Parses "$1,500", "1500" or "500.00" to cents. Null for empty; undefined when
-// it is not a limit (bad comma grouping, more than 2 decimals, under $1, too large).
-export function limitToCents(value: string): number | null | undefined {
-  if (/^\s*\$?\s*$/.test(value)) return null;
-  return dollarsToCents(value, { minCents: 100, maxCents: MAX_LIMIT_DOLLARS * 100 }) ?? undefined;
-}
+// it is not a limit (bad comma grouping, more than 2 decimals, under $1, too
+// large). The API's own rule (lib/api/credit-limit.ts), so the form never
+// refuses what the API takes or the other way round.
+export const limitToCents = typedCreditLimitCents;
 
 // Mark what the issuer decided for one tracked card (S18), from the Updates
 // card's Approved / Denied choice (Figma 416:409) and Home's "I was denied".
@@ -53,7 +49,9 @@ export function MarkResult({
 }) {
   const router = useRouter();
   const isMounted = useIsMounted();
-  const [choice, setChoice] = useState<Choice | null>(null);
+  // An approved card opens on its saved answer, with its limit ready to fix. A
+  // denied card never reaches this screen: the page sends it to the denial guide.
+  const [choice, setChoice] = useState<Choice | null>(application.status === "approved" ? "approved" : null);
   // Starts from the saved limit, so marking an approved card again never erases it.
   const [limit, setLimit] = useState(centsToInput(application.creditLimitCents));
   const [limitError, setLimitError] = useState<string | null>(null);
@@ -126,20 +124,16 @@ export function MarkResult({
 
           <div role="group" aria-label="What the issuer decided" className="flex flex-col gap-4">
             {CHOICES.map((option) => (
-              <button
+              <ChoiceCard
                 key={option.id}
-                type="button"
+                state={choice === option.id ? "selected" : "default"}
                 aria-pressed={choice === option.id}
                 disabled={pending}
                 onClick={() => choose(option.id)}
-                className={cn(
-                  choiceRowClass,
-                  "gap-4 text-left disabled:cursor-progress",
-                )}
+                legacyClassName={legacyCard.markResult}
               >
-                <span className="flex-1">{option.label}</span>
-                <SelectionMark selected={choice === option.id} />
-              </button>
+                {option.label}
+              </ChoiceCard>
             ))}
           </div>
 

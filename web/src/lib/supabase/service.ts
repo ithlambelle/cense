@@ -4,16 +4,26 @@ import { createClient } from "@supabase/supabase-js";
 
 import { supabaseConfig } from "./config";
 
-// The service role skips row level security, so it is used in exactly three
-// places: the daily reminder job (app/api/v1/cron/reminders, which also runs
-// the purge of bank transactions older than 180 days) and the signed
-// unsubscribe link (app/api/v1/reminders/unsubscribe), which only call the
-// database functions made for them and read the Analytics switch
-// (profiles.analytics_opted_out_at, withAnalyticsOn in analytics-server.ts)
-// before sending an event, and Delete my account (DELETE
-// /api/v1/me), which checks the cleanup trigger and deletes only the signed-in
-// student's own sign-in record. The daily job also calls the service-only
-// Plaid cleanup claim/finish functions; it never reads the private table.
+// The service role skips row level security, so it is used only in the
+// exceptions listed in api/data-contract.md ("Authorization and response
+// rules"):
+// - the daily cron (app/api/v1/cron/reminders): the reminder, follow-up,
+//   purge and Plaid cleanup functions made for it, and a read of the
+//   Analytics switch (profiles.analytics_opted_out_at, withAnalyticsOn in
+//   analytics-server.ts) before sending an event; it never reads the private
+//   Plaid cleanup table;
+// - the signed unsubscribe link (app/api/v1/reminders/unsubscribe):
+//   unsubscribe_reminders and the same Analytics switch read;
+// - Delete my account (DELETE /api/v1/me): checks the cleanup trigger and
+//   deletes only the signed-in student's own sign-in record;
+// - the sign-in limits (lib/auth/throttle.ts): claim_auth_attempt_hashed()
+//   and auth_code_check() and nothing else, before anyone is signed in, with
+//   keys the server makes as HMAC-SHA256 with AUTH_THROTTLE_KEY;
+// - the Ask Penny and confirmation email limits (lib/api/quota.ts):
+//   claim_penny_ask and claim_confirmation_email, with the id of the student
+//   in the verified session.
+// - verified Plaid webhooks: apply_plaid_bank_notice resolves a signed Item
+//   to its owner and changes only link status / an update notice timestamp.
 // Every other student route uses createStudentClient instead.
 // "server-only" stops this file, and the key, from reaching the browser.
 export function createServiceClient(serviceRoleKey: string) {

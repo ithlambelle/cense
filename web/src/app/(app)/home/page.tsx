@@ -1,14 +1,44 @@
 import type { Metadata } from "next";
 
 import { HomeView } from "@/components/home/home-view";
+import type { Student } from "@/lib/api/auth";
+import type { SafeToSpend } from "@/lib/api/safe-to-spend";
+import { comingUpRows } from "@/lib/home/coming-up";
+import { nextStep, nextStepInputs } from "@/lib/home/next-step";
 import { ALL_REMINDERS_ON, homeState, needsDetail, profileInitial } from "@/lib/home/state";
 import { plaidConfig } from "@/lib/plaid/config";
+import { loadBankFindings } from "@/lib/safe-to-spend/findings";
+import { linkAccess } from "@/lib/plaid/pilot";
 import { loadSafeToSpend } from "@/lib/plaid/store";
 import { CELEBRATE_PARAM, REMINDER_PARAM, reminderKindParam, ROUTES } from "@/lib/routes";
 import { requireStudent } from "@/lib/session";
-import { loadApplicationDetail, loadReminderSettings, loadStudentSnapshot } from "@/lib/student-data";
+import { loadApplicationDetail, loadComingUpCards, loadNextStepData, loadReminderSettings, loadStudentSnapshot, loadWaitingOnLetter } from "@/lib/student-data";
 
 export const metadata: Metadata = { title: "Home | CENSE" };
+
+type SafeToSpendCard = { value: SafeToSpend | null; sandbox: boolean } | undefined;
+
+// Home's safe to spend card: the student's bank, null to invite them to link
+// one, or undefined to leave the card out. Left out when safe to spend is
+// off, when a read fails, and, in production, for a student with no bank who
+// cannot link one (not in the pilot, or no room left, lib/plaid/pilot.ts):
+// there is nothing to invite them to. A student with a bank is never asked
+// about the pilot. `sandbox` picks the invitation's words.
+async function safeToSpendCard(student: Student): Promise<SafeToSpendCard> {
+  const config = plaidConfig();
+  if (!config) return undefined;
+  const sandbox = config.environment === "sandbox";
+  const loaded = await loadSafeToSpend(student);
+  if (!loaded.ok) return undefined;
+  if (loaded.value && !loaded.value.answered) {
+    const found = await loadBankFindings(student);
+    if (found.ok) return found.value ? { value: found.value.safeToSpend, sandbox } : undefined;
+  }
+  if (loaded.value) return { value: loaded.value, sandbox };
+  const access = await linkAccess(student, config);
+  if (!access.ok || access.value !== "open") return undefined;
+  return { value: null, sandbox };
+}
 
 // Read on the server, so Home never flashes a loading state. Opened from an
 // older reminder email's button (?reminder=<kind>; new ones open Updates), it counts the visit; a
@@ -19,22 +49,62 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
   const student = await requireStudent(fromReminder ? `${ROUTES.home}?${REMINDER_PARAM}=${fromReminder}` : ROUTES.home);
   const { applications, quiz, quizAnswered } = await loadStudentSnapshot(student);
   const state = homeState(applications, quiz, quizAnswered);
+  // The next step's own reads (confirmed budget, last month, goal) start now
+  // and run alongside the reads below. Only with safe to spend on: every step
+  // starts from the bank.
+  const nextStepData = plaidConfig()
+    ? loadNextStepData(student).catch(() => {
+        console.warn(JSON.stringify({ event: "next_step_read_failed" }));
+        return null;
+      })
+    : null;
   // The leading card's denial reason and autopay, read the same way as
   // GET /applications/{id}. Only those fields reach the page. An approved
   // card's reminder star also needs the student's reminder settings.
-  // Safe to spend (US-12) is read alongside, only when Plaid is set up. A
-  // failed read leaves its card out rather than failing Home.
-  const [detailAndSettings, safeToSpend] = await Promise.all([
+  // Safe to spend (US-12) is read alongside, only when Plaid is set up
+  // (safeToSpendCard). A failed read leaves its card out rather than failing
+  // Home. So does Coming
+  // up's (D1): the approved cards' dates, with the bills from safe to spend.
+  // Denied cards listed under "Your other cards" open their plan, or their
+  // denial options while they wait on the letter (read only when listed).
+  const otherDenied = state.kind === "tracking" && state.others.some((application) => application.status === "rejected");
+  const [detailAndSettings, safeToSpend, comingUpCards, waitingOnLetter] = await Promise.all([
     needsDetail(state)
       ? Promise.all([
           loadApplicationDetail(student, state.primary.id),
           state.primary.status === "approved" ? loadReminderSettings(student) : ALL_REMINDERS_ON,
         ])
       : null,
-    plaidConfig() ? loadSafeToSpend(student) : null,
+    safeToSpendCard(student),
+    loadComingUpCards(student),
+    otherDenied ? loadWaitingOnLetter(student) : [],
   ]);
   const [detail, settings] = detailAndSettings ?? [null, ALL_REMINDERS_ON];
   const celebrateId = params[CELEBRATE_PARAM];
+  // Paychecks join once detected income is wired to the student's data (US-16).
+  // With a bank linked, Coming up looks as many days ahead as the number says
+  // it covers (safe to spend's own `days`), so the two cannot drift apart;
+  // with none, its default (COMING_UP_DAYS).
+  const linked = safeToSpend?.value ?? null;
+  const comingUp = comingUpCards ? comingUpRows({ ...comingUpCards, bills: linked?.bills ?? [], days: linked?.days }) : [];
+  // Home's one next step (priority rules). Left out when any of its reads
+  // failed, so it never guesses from missing data.
+  const stepData = await nextStepData;
+  const step =
+    stepData && safeToSpend && comingUpCards
+      ? nextStep(
+          nextStepInputs({
+            safeToSpend: safeToSpend.value,
+            budgetChecked: stepData.budgetChecked,
+            lastMonth: stepData.lastMonth,
+            applications,
+            approvedCards: comingUpCards.cards,
+            leadingCardId: state.kind === "tracking" && state.primary.status === "approved" ? state.primary.id : null,
+            quiz: quiz.kind === "quiz_unfinished" ? "unfinished" : quiz.kind,
+            goal: stepData.goal,
+          }),
+        )
+      : null;
   return (
     <HomeView
       state={state}
@@ -53,7 +123,12 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
       reminderSettings={{ paymentDue: settings.paymentDue, statementClosing: settings.statementClosing, emailsOn: settings.emailsOn }}
       celebrateId={typeof celebrateId === "string" ? celebrateId : null}
       fromReminder={fromReminder}
-      safeToSpend={safeToSpend?.ok ? safeToSpend.value : undefined}
+      nextStep={step}
+      safeToSpend={safeToSpend?.value}
+      bankSandbox={safeToSpend?.sandbox ?? true}
+      comingUp={comingUp}
+      today={comingUpCards?.today ?? null}
+      waitingOnLetter={waitingOnLetter ?? []}
     />
   );
 }

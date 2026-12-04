@@ -1,7 +1,6 @@
 import "server-only";
 
 import type { Student } from "@/lib/api/auth";
-import type { ServiceClient } from "@/lib/supabase/service";
 
 import { syncTransactionsPage, type PlaidFailure, type PlaidTransaction } from "./client";
 import type { PlaidConfig } from "./config";
@@ -9,30 +8,23 @@ import type { StoreResult } from "./store";
 
 // A student's transactions for budgeting (US-14, the US-09 spec in #87):
 // Plaid's Transactions Sync, saved through apply_plaid_transactions_sync()
-// (supabase/migrations/20261106210000_plaid_transactions.sql), which keeps the
-// last 180 days in the private plaid schema. Students only ever get monthly
-// totals back. Logs carry kinds and counts, never an amount, a merchant or a
+// (supabase/migrations/20261106210000_plaid_transactions.sql), which keeps
+// them in the private plaid schema for as long as the bank stays linked
+// (20261119000000; Plaid sends up to 2 years at link). Students only ever get
+// monthly totals back. Logs carry kinds and counts, never an amount, a merchant or a
 // transaction id. Merchant names are kept for our own recurring-bill
-// detector; account ids tell card spending from debit spending.
+// detector; account ids tell card spending from debit spending. The bank's
+// description and the payment app tell a person's payment from the student
+// moving their own money (Ben, Nov 15; 20261116000000).
 
-// Sync pages are up to 500 transactions; 20 pages is far more than 180 days
+// Sync pages are up to 500 transactions; 20 pages is far more than 2 years
 // of a student's spending. The database refuses a sync that would keep more
 // than 20 x 500 = 10,000 rows for one student (errcode 54000).
 export const MAX_SYNC_PAGES = 20;
 
-// Transactions posted before this many days ago are dropped here, before
-// they reach the database, which skips them too and purges them daily.
-export const KEEP_DAYS = 180;
-
 const CATEGORY = /^[A-Z_]{1,64}$/;
 const CATEGORY_DETAILED = /^[A-Z_]{1,100}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-// The oldest posted date kept, as YYYY-MM-DD: KEEP_DAYS before today in UTC,
-// the database's current_date - 180.
-export function oldestKeptDate(now: Date = new Date()): string {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - KEEP_DAYS)).toISOString().slice(0, 10);
-}
 
 // One row as the database function takes it. Only these fields are kept.
 export type StoredTransaction = {
@@ -44,18 +36,51 @@ export type StoredTransaction = {
   category: string | null;
   category_detailed: string | null;
   merchant_name: string | null;
+  // The bank's description, up to 200 characters, and the payment app that
+  // carried the money, if any.
+  description: string | null;
+  payment_app: PaymentApp | null;
+  counterparty_name: string | null;
+  location_city: string | null;
+  location_state: string | null;
 };
 
+export const PAYMENT_APPS = ["venmo", "zelle", "cash_app", "paypal", "apple_cash"] as const;
+export type PaymentApp = (typeof PAYMENT_APPS)[number];
+
+// Which payment app a name means, or null: "Venmo", "ZELLE PAYMENT TO ...",
+// "Square Cash", "PayPal". The same words the database reads.
+export function paymentAppIn(text: string | null | undefined): PaymentApp | null {
+  if (!text) return null;
+  if (/\bzelle\b/i.test(text)) return "zelle";
+  if (/\bvenmo\b/i.test(text)) return "venmo";
+  if (/\b(cash ?app|square cash)\b/i.test(text)) return "cash_app";
+  if (/\bpay ?pal\b/i.test(text)) return "paypal";
+  if (/\bapple cash\b/i.test(text)) return "apple_cash";
+  return null;
+}
+
+// By character, not UTF-16 unit, so a cut never splits an emoji into a lone
+// surrogate (Postgres refuses it and the whole sync would fail).
+function clip(text: string | null | undefined, max: number): string | null {
+  const kept = Array.from(text?.trim() ?? "").slice(0, max).join("");
+  return kept === "" ? null : kept;
+}
+
 // Plaid's transaction as Cense keeps it, or null for one it does not keep: in
-// a currency other than dollars, without a usable date, or posted before
-// oldestKept (oldestKeptDate()).
-export function toStoredTransaction(transaction: PlaidTransaction, oldestKept: string): StoredTransaction | null {
+// a currency other than dollars, or without a usable date. Any age is kept:
+// rows stay while the bank is linked (20261119000000).
+export function toStoredTransaction(transaction: PlaidTransaction): StoredTransaction | null {
   if (transaction.iso_currency_code !== "USD" || !DATE.test(transaction.date)) return null;
-  if (transaction.date < oldestKept) return null;
   const category = transaction.personal_finance_category ?? null;
-  // By character, not UTF-16 unit, so a cut never splits an emoji into a
-  // lone surrogate (Postgres refuses it and the whole sync would fail).
-  const merchant = Array.from(transaction.merchant_name?.trim() ?? "").slice(0, 100).join("");
+  const merchant = clip(transaction.merchant_name, 100);
+  const description = clip(transaction.name, 200);
+  // Plaid's counterparty marked as a payment app first, then the names.
+  const app =
+    (transaction.counterparties ?? [])
+      .filter((party) => party.type === "payment_app")
+      .map((party) => paymentAppIn(party.name))
+      .find((found) => found !== null) ?? paymentAppIn(merchant) ?? paymentAppIn(description);
   return {
     transaction_id: transaction.transaction_id,
     account_id: transaction.account_id,
@@ -65,7 +90,15 @@ export function toStoredTransaction(transaction: PlaidTransaction, oldestKept: s
     pending: transaction.pending,
     category: category && CATEGORY.test(category.primary) ? category.primary : null,
     category_detailed: category && CATEGORY_DETAILED.test(category.detailed) ? category.detailed : null,
-    merchant_name: merchant === "" ? null : merchant,
+    merchant_name: merchant,
+    description,
+    payment_app: app,
+    counterparty_name: (transaction.counterparties ?? [])
+      .filter((party) => party.type !== "payment_app" && party.type !== "financial_institution")
+      .map((party) => clip(party.name, 100))
+      .find((name) => name !== null) ?? null,
+    location_city: clip(transaction.location?.city, 100),
+    location_state: clip(transaction.location?.region, 50),
   };
 }
 
@@ -89,7 +122,6 @@ export async function syncStudentTransactions(
   student: Student,
   config: PlaidConfig,
   item: { itemId: string; accessToken: string },
-  now: Date = new Date(),
 ): Promise<SyncOutcome> {
   const { itemId, accessToken } = item;
   const saved = await student.supabase.rpc("plaid_transactions_cursor", { p_item_id: itemId });
@@ -121,8 +153,7 @@ export async function syncStudentTransactions(
     }
     if (restart) continue;
 
-    const oldestKept = oldestKeptDate(now);
-    const keep = (list: PlaidTransaction[]) => list.map((transaction) => toStoredTransaction(transaction, oldestKept)).filter((row) => row !== null);
+    const keep = (list: PlaidTransaction[]) => list.map(toStoredTransaction).filter((row) => row !== null);
     const rows = { added: keep(added), modified: keep(modified) };
     const { data, error } = await student.supabase.rpc("apply_plaid_transactions_sync", {
       p_item_id: itemId,
@@ -137,23 +168,6 @@ export async function syncStudentTransactions(
     return { kind: "synced", saved: rows.added.length + rows.modified.length, removed: removed.length };
   }
   return { kind: "plaid", failure: { ok: false, kind: "plaid", code: MUTATION } };
-}
-
-// The daily purge (US-14): deletes every student's transactions older than
-// 180 days, including students who stopped syncing. Run by the daily cron with the
-// service role. Never throws; a failure logs only the database's code.
-export async function purgeOldTransactions(service: ServiceClient): Promise<{ ok: true; deleted: number } | { ok: false; code: string | null }> {
-  try {
-    const { data, error } = await service.rpc("purge_old_plaid_transactions");
-    if (error) {
-      console.error(JSON.stringify({ event: "plaid_purge_failed", code: error.code ?? null }));
-      return { ok: false, code: error.code ?? null };
-    }
-    return { ok: true, deleted: typeof data === "number" ? data : 0 };
-  } catch {
-    console.error(JSON.stringify({ event: "plaid_purge_failed", code: null }));
-    return { ok: false, code: null };
-  }
 }
 
 export type CategorySpending = { month: string; category: string; spentCents: number; transactionCount: number };

@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { UI_VERSION } from "@/lib/ui-version";
 import { listCards } from "@/lib/cards/catalog";
-import { RESULT_HEADLINES } from "@/lib/copy/results";
+import { cardDisplayName, RESULT_HEADLINES } from "@/lib/copy/results";
 import type { Application } from "@/lib/api/application";
+import type { SafeToSpend } from "@/lib/api/safe-to-spend";
+import { comingUpRows } from "@/lib/home/coming-up";
 import { homeState } from "@/lib/home/state";
 import { QUIZ_STEP_COUNT } from "@/lib/quiz/spending";
 import { computeResult } from "@/lib/results/compute";
+
+import { updatedLabel } from "@/components/safe-to-spend/updated-time";
 
 import { HomeView } from "./home-view";
 
@@ -37,7 +42,10 @@ const link = (name: string) => screen.getByRole("link", { name }).getAttribute("
 describe("HomeView", () => {
   it("offers the quiz when nothing is saved, and to continue it when started", () => {
     const { unmount } = render(<HomeView state={homeState([], NONE, 0)} initial="M" />);
-    expect(screen.getByRole("heading", { name: `${QUIZ_STEP_COUNT} questions to your first card` })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: `${QUIZ_STEP_COUNT} questions to a card that fits` })).toBeTruthy();
+    // Never "your first card": it may not be the student's first (Mikhaela, Nov 9).
+    expect(screen.getByText("Let’s find a card that fits.")).toBeTruthy();
+    expect(screen.queryByText(/first card/)).toBeNull();
     expect(link("Start the quiz")).toBe("/quiz");
     unmount();
     render(<HomeView state={homeState([], computeResult({ under21: true }, cards), 1)} initial="M" />);
@@ -51,7 +59,7 @@ describe("HomeView", () => {
     expect(stars(fresh.container)).toEqual([true, ...Array(QUIZ_STEP_COUNT - 1).fill(false)]);
     fresh.unmount();
     const resumed = render(<HomeView state={homeState([], computeResult({ under21: true, incomeBand: "under_5k" }, cards), 2)} initial="M" />);
-    expect(screen.getByRole("heading", { name: `${QUIZ_STEP_COUNT - 2} more questions to your first card` })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: `${QUIZ_STEP_COUNT - 2} more questions to a card that fits` })).toBeTruthy();
     expect(stars(resumed.container)).toEqual([true, true, ...Array(QUIZ_STEP_COUNT - 2).fill(false)]);
   });
 
@@ -88,9 +96,36 @@ describe("HomeView", () => {
   });
 
   it("asks an applied student what the issuer decided", () => {
-    render(<HomeView state={homeState([app("applied")], NONE, 1)} initial="M" />);
-    expect(screen.getByText("APPLIED")).toBeTruthy();
+    render(<HomeView state={homeState([app("applied", { appliedAt: "2026-11-28T15:00:00.000Z" })], NONE, 1)} initial="M" />);
+    const card = screen.getByRole("region", { name: "Student Cash Card" });
+    expect(within(card).getByText("Applied Nov 28")).toBeTruthy();
+    expect(within(card).getByText("Status")).toBeTruthy();
+    expect(within(card).queryByText("Decision")).toBeNull();
+    expect(within(card).getByText("Waiting to hear back")).toBeTruthy();
     expect(link("Update my status")).toBe(`/applications/${ID}`);
+  });
+
+  it("draws the applied and match cards as the approved card is: a violet border, no glow, the issuer's art", () => {
+    const applied = { cardId: "discover-it-student-cash-back", appliedAt: "2026-11-28T15:00:00.000Z" };
+    const { unmount } = render(<HomeView state={homeState([app("applied", applied)], NONE, 1)} initial="M" />);
+    const card = screen.getByRole("region", { name: "Student Cash Card" });
+    expect(card.className).toContain("border-violet");
+    expect(card.className).not.toContain("shadow-glow");
+    expect(card.querySelector("img")?.getAttribute("src")).toContain("discover-it-student-cash-back");
+    unmount();
+    const state = homeState([], computeResult(ALL_SIX, cards), 1);
+    if (state.kind !== "matched") throw new Error("expected a match");
+    render(<HomeView state={state} initial="M" />);
+    const match = screen.getByRole("region", { name: cardDisplayName(state.result.card) });
+    expect(match.className).not.toContain("shadow-glow");
+    expect(within(match).getByText("Annual fee")).toBeTruthy();
+    expect(within(match).getByText("$0")).toBeTruthy();
+    expect(within(match).queryByText("STUDENT")).toBeNull();
+  });
+
+  it("says how long since an update when a tracked card has no application date", () => {
+    render(<HomeView state={homeState([app("applied")], NONE, 1)} initial="M" />);
+    expect(screen.getByText("Application updated today")).toBeTruthy();
   });
 
   it("makes a catalog card on Home one link to its card page, and leaves a hand-added card to its next step", () => {
@@ -108,10 +143,15 @@ describe("HomeView", () => {
     expect(await screen.findByText("0 of 5 lit")).toBeTruthy();
   });
 
-  it("calls a denied card in the list NOT APPROVED and opens its denial guide", () => {
+  it("calls a denied card in the list NOT APPROVED and opens its plan, or its options while it waits on the letter", () => {
     const older = app("rejected", { id: "00000000-0000-4000-8000-000000000002", cardName: "Older Card", statusUpdatedAt: "2026-01-01T00:00:00Z" });
-    render(<HomeView state={homeState([older, app("applied")], NONE, 1)} initial="M" />);
+    const { unmount } = render(<HomeView state={homeState([older, app("applied")], NONE, 1)} initial="M" />);
     expect(screen.getByRole("link", { name: /Older Card/ }).textContent).toContain("NOT APPROVED");
+    expect(screen.getByRole("link", { name: /Older Card/ }).getAttribute("href")).toBe(
+      "/denied/plan?application=00000000-0000-4000-8000-000000000002",
+    );
+    unmount();
+    render(<HomeView state={homeState([older, app("applied")], NONE, 1)} initial="M" waitingOnLetter={[older.id]} />);
     expect(screen.getByRole("link", { name: /Older Card/ }).getAttribute("href")).toBe(
       "/denied?application=00000000-0000-4000-8000-000000000002",
     );
@@ -142,6 +182,18 @@ describe("HomeView", () => {
     await screen.findByText("0 of 3 lit");
   });
 
+  it("invites a student to a sandbox bank on test banks, and to their own bank with real ones", async () => {
+    const state = homeState([app("approved", { creditLimitCents: 50000 })], NONE, 1);
+    const { unmount } = render(<HomeView state={state} initial="M" safeToSpend={null} />);
+    expect(screen.getByText("A daily number from a sandbox bank. No real bank data.")).toBeTruthy();
+    await screen.findByText("0 of 3 lit");
+    unmount();
+    render(<HomeView state={state} initial="M" safeToSpend={null} bankSandbox={false} />);
+    expect(screen.getByText("A daily number from your bank. Read only.")).toBeTruthy();
+    expect(screen.queryByText(/sandbox/i)).toBeNull();
+    await screen.findByText("0 of 3 lit");
+  });
+
   it("writes a limit with a thousands separator, and cents only when there are some", async () => {
     const { unmount } = render(<HomeView state={homeState([app("approved", { creditLimitCents: 150000 })], NONE, 1)} initial="M" />);
     expect(screen.getByText("$1,500")).toBeTruthy();
@@ -155,18 +207,119 @@ describe("HomeView", () => {
     const older = app("approved", { id: "00000000-0000-4000-8000-000000000002", cardName: "Older Card", statusUpdatedAt: "2026-01-01T00:00:00Z" });
     render(<HomeView state={homeState([older, app("applied")], NONE, 1)} initial="M" />);
     expect(screen.getByRole("heading", { name: "Your other cards" })).toBeTruthy();
-    // Each approved card opens its own plan, not the newest approved card's.
+    // Each approved card opens its own setup list, as Home's own card does,
+    // never the retired first-month plan.
     expect(screen.getByRole("link", { name: /Older Card/ }).getAttribute("href")).toBe(
-      "/plan?application=00000000-0000-4000-8000-000000000002",
+      "/applications/00000000-0000-4000-8000-000000000002/setup",
     );
   });
 
-  it("links the pig avatar to the account screen and marks Home in the bottom bar", () => {
+  it("opens a catalog card in the list on its setup list too, never /plan", () => {
+    const older = app("approved", {
+      id: "00000000-0000-4000-8000-000000000002",
+      cardId: "chase-freedom-rise",
+      cardName: "Chase Freedom Rise",
+      statusUpdatedAt: "2026-01-01T00:00:00Z",
+    });
+    render(<HomeView state={homeState([older, app("approved", { creditLimitCents: 50000 })], NONE, 1)} initial="M" />);
+    const href = screen.getByRole("link", { name: /Chase Freedom Rise/ }).getAttribute("href");
+    expect(href).toBe("/applications/00000000-0000-4000-8000-000000000002/setup");
+    expect(document.querySelector('a[href^="/plan"]')).toBeNull();
+  });
+
+  // Profile is a tab, so the avatar that also opened it is gone (Katie and Ben,
+  // Dec 2); the archived three-tab bar has no Profile tab and keeps it.
+  it("opens Your account from the bar's Profile tab only, with the bell alone in the header", () => {
     render(<HomeView state={homeState([], NONE, 0)} initial="M" />);
-    expect(link("Profile")).toBe("/settings");
-    const avatar = screen.getByRole("link", { name: "Profile" }).querySelector("img");
-    expect(avatar?.getAttribute("src")).toContain("astro-pig");
-    expect(avatar?.getAttribute("alt")).toBe("M");
-    expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
+    const banner = screen.getByRole("banner");
+    const header = within(banner);
+    const bar = within(screen.getByRole("navigation", { name: "Main" }));
+    expect(header.getByRole("link", { name: "Updates" }).getAttribute("href")).toBe("/updates");
+    if (UI_VERSION.nav === "five-tab") {
+      expect(header.queryByRole("link", { name: "Profile" })).toBeNull();
+      expect(banner.querySelector("img")).toBeNull();
+      expect(banner.className).toContain("justify-end");
+      expect(bar.getByRole("link", { name: "Profile" }).getAttribute("href")).toBe("/settings");
+    } else {
+      expect(header.getByRole("link", { name: "Profile" }).getAttribute("href")).toBe("/settings");
+    }
+    expect(bar.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  // D1 (709:1470): the designers' hero, with when the bank was last read.
+  it("shows safe to spend as D1 draws it: the number, the next 30 days, when the bank was read, and one link to Your money", async () => {
+    const readAt = new Date();
+    readAt.setHours(15, 10, 0, 0);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(readAt.getTime() + 20 * 60_000));
+    try {
+      render(<HomeView state={homeState([], NONE, 0)} initial="M" safeToSpend={linked({ refreshedAt: readAt.toISOString() })} />);
+      const hero = screen.getByRole("region", { name: "Safe to spend" });
+      expect(hero.textContent).toContain("Safe to spend today:");
+      expect(hero.textContent).toContain("$35 a day");
+      expect(hero.textContent).toContain("For the next 30 days");
+      expect(hero.textContent).toMatch(/Updated 3:10\sPM/);
+      expect(within(hero).getAllByRole("link").map((a) => [a.getAttribute("aria-label"), a.getAttribute("href")])).toEqual([["Your money", "/safe-to-spend"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says the day, not just a time, when the bank was last read on an earlier day", () => {
+    const now = new Date(2026, 10, 19, 9, 0);
+    expect(updatedLabel(new Date(2026, 10, 19, 8, 5).toISOString(), now)).toMatch(/^Updated 8:05\sAM$/);
+    expect(updatedLabel(new Date(2026, 10, 17, 15, 10).toISOString(), now)).toBe("Updated Nov 17");
+  });
+
+  it("shows what to do, not the number, when the bank link is broken", () => {
+    render(<HomeView state={homeState([], NONE, 0)} initial="M" safeToSpend={linked({ status: "reconnect_needed" })} />);
+    const hero = screen.getByRole("region", { name: "Safe to spend" });
+    expect(hero.textContent).toContain("Your bank needs you to sign in again.");
+    expect(hero.textContent).not.toContain("$35");
+    expect(within(hero).getByRole("link", { name: "Reconnect your bank" }).getAttribute("href")).toBe("/settings/accounts");
+    expect(within(hero).queryByRole("link", { name: "Your money" })).toBeNull();
+  });
+
+  it("lists Coming up under the card module, each row a link, and leaves it out when nothing is ahead", () => {
+    const rows = comingUpRows({
+      today: "2026-11-09",
+      cards: [{ applicationId: ID, name: "Discover", creditLimitCents: 50000, statementClosingDay: 13, paymentDueDay: 6, autopayStatus: "off" }],
+      bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 65000, dueDay: 15 }],
+    });
+    const { container, unmount } = render(
+      <HomeView state={homeState([app("approved", { creditLimitCents: 50000 })], NONE, 1)} initial="M" comingUp={rows} />,
+    );
+    const list = screen.getByRole("list", { name: "Coming up" });
+    expect(within(list).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Nov 13  Statement closesDiscover · pay down to $150", `/applications/${ID}/reminders`],
+      ["Nov 15  Rent, $650You cover it", "/safe-to-spend"],
+      ["Dec 6  Payment dueAutopay is off. Set it up", `/applications/${ID}/setup/autopay`],
+    ]);
+    // After the approved card's module.
+    const headings = [...container.querySelectorAll("h1, h2")].map((h) => h.textContent);
+    expect(headings.indexOf("Coming up")).toBeGreaterThan(headings.indexOf("Student Cash Card"));
+    unmount();
+    render(<HomeView state={homeState([], NONE, 0)} initial="M" comingUp={[]} />);
+    expect(screen.queryByRole("heading", { name: "Coming up" })).toBeNull();
   });
 });
+
+function linked(extra: Partial<SafeToSpend> = {}): SafeToSpend {
+  return {
+    institutionName: "Bank",
+    status: "active",
+    linkedAt: "2026-11-01T12:00:00.000Z",
+    refreshedAt: null,
+    answered: true,
+    accounts: [],
+    bills: [],
+    setAsideCents: 0,
+    cashCents: 105000,
+    cardCents: 0,
+    billsCents: 0,
+    leftCents: 105000,
+    days: 30,
+    dailyCents: 3500,
+    ...extra,
+  };
+}
