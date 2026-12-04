@@ -159,21 +159,21 @@ function SavedPlan({ applicationId, securedFirst }: { applicationId: string; sec
   const start: PlanStart = loaded.status === "ready" ? loaded.data : { done: [], state: loaded.status };
   const reason = useDenialReason(applicationId);
   const reminderDate = useReminderDate(applicationId);
-  // The open step lives here, outside the key: a step opened before the
-  // saved steps arrived stays open when the screen is drawn again from them.
+  // The open step lives here, outside the keyed screen: a step the student
+  // opened while the plan was loading stays open when the saved steps arrive.
   const [open, setOpen] = useState<PlanStepName | null>(null);
   // A key per load state, so the stars start again from what was loaded.
   return (
     <DeniedPlanScreen
       key={loaded.status}
-      open={open}
-      onOpenChange={setOpen}
       applicationId={applicationId}
       start={start}
       reason={reason}
       reminderDate={reminderDate}
       onRetry={loaded.status === "failed" ? retry : undefined}
       securedFirst={securedFirst}
+      open={open}
+      onOpenChange={setOpen}
     />
   );
 }
@@ -237,14 +237,14 @@ export function DeniedPlanScreen({
 }: {
   applicationId: string | null;
   start: PlanStart;
-  // The open step, when a parent keeps it (SavedPlan); otherwise kept here.
-  open?: PlanStepName | null;
-  onOpenChange?: (step: PlanStepName | null) => void;
   reason?: SavedDenialReason | null;
   // Step 5's saved reminder date; "unknown" while it loads or when it cannot be read.
   reminderDate?: string | null | "unknown";
   onRetry?: () => void;
   securedFirst?: boolean;
+  // The step whose detail is open, when the caller keeps it across reloads.
+  open?: PlanStepName | null;
+  onOpenChange?: (step: PlanStepName | null) => void;
 }) {
   const steps = STEPS.map((step) =>
     step.id === "build_credit" && securedFirst ? { ...step, ...BUILD_CREDIT_WITH_SECURED } : step,
@@ -255,7 +255,7 @@ export function DeniedPlanScreen({
   const [error, setError] = useState<string | null>(null);
   // Steps whose save is still in flight; each is locked until its answer arrives.
   const [saving, setSaving] = useState<ReadonlySet<PlanStepName>>(new Set());
-  // The step whose detail is open, if any.
+  // The step whose detail is open, if any: the caller's when it keeps one.
   const [ownOpen, setOwnOpen] = useState<PlanStepName | null>(null);
   const open = openProp === undefined ? ownOpen : openProp;
   const setOpen = onOpenChange ?? setOwnOpen;

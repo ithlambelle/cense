@@ -35,6 +35,7 @@ import { moneyAmount } from "@/lib/money";
 import { quizProgress } from "@/lib/quiz/progress";
 import { QUIZ_STEP_COUNT } from "@/lib/quiz/spending";
 import { applicationPath, cardPath, cardSetupPath, deniedPath, ROUTES, type ReminderKind } from "@/lib/routes";
+import { UI_VERSION } from "@/lib/ui-version";
 import { cn } from "@/lib/utils";
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -96,21 +97,26 @@ export function HomeView({
   const celebrate = celebrating(state, celebrateId);
   const repeatsMoneyCard = nextStep?.id === "link_bank" || (nextStep?.id === "check_budget" && safeToSpend?.answered === false);
   const money = safeToSpend !== undefined && !repeatsMoneyCard ? <SafeToSpendHome safeToSpend={safeToSpend} preview={!celebrate} sandbox={bankSandbox} /> : null;
+  const profileTab = UI_VERSION.nav === "five-tab";
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       {/* No overflow clip on this column: Safari clips a fixed child to it, so
           the bottom bar stopped at the column's 390px on wider phones (Ben,
           2026-11-09). Home's content is clipped by its main instead. */}
       <div className="relative flex w-full max-w-phone flex-col">
-        <header className="box-content flex h-11 items-center justify-between px-6 pt-[42px] pb-0.5">
-          {/* The initial in a circle replaces the labeled Profile button (Flow 1 frames). */}
-          <Link
-            href={ROUTES.settings}
-            aria-label="Profile"
-            className="flex size-11 items-center justify-center rounded-pill border border-track bg-off-white font-heading text-[17px] font-medium text-navy transition-colors hover:bg-selected-outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <Image src="/mascot/astro-pig/avatar.png" alt={initial} width={40} height={40} className="rounded-input" />
-          </Link>
+        <header className={cn("box-content flex h-11 items-center px-6 pt-[42px] pb-0.5", profileTab ? "justify-end" : "justify-between")}>
+          {/* Profile is a tab in the bottom bar, so the avatar that also opened it
+              is gone (Katie and Ben, Dec 2: one way in, less confusion). The
+              archived three-tab bar has no Profile tab, so a rollback keeps it. */}
+          {profileTab ? null : (
+            <Link
+              href={ROUTES.settings}
+              aria-label="Profile"
+              className="flex size-11 items-center justify-center rounded-pill border border-track bg-off-white font-heading text-[17px] font-medium text-navy transition-colors hover:bg-selected-outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Image src="/mascot/astro-pig/avatar.png" alt={initial} width={40} height={40} className="rounded-input" />
+            </Link>
+          )}
           {/* The bell from the Greeting header (Figma 273:2216) opens Updates (US-08). */}
           <Link
             href={ROUTES.updates}
@@ -321,7 +327,8 @@ function TrackedCard({ application }: { application: Application }) {
       title={application.cardName}
       art={card ? (cardRewards(card.id)?.image ?? null) : null}
       line={<AppliedLine application={application} />}
-      fact={{ label: "Decision", value: "Waiting to hear back" }}
+      // "Status", not "Decision" (Katie, Dec 2): nothing is decided yet.
+      fact={{ label: "Status", value: "Waiting to hear back" }}
       // A tracked card opens its card page (back returns Home). A card added
       // by hand that is not in the catalog has no page; its next step below
       // is the one action.

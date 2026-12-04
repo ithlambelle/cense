@@ -99,7 +99,8 @@ describe("HomeView", () => {
     render(<HomeView state={homeState([app("applied", { appliedAt: "2026-11-28T15:00:00.000Z" })], NONE, 1)} initial="M" />);
     const card = screen.getByRole("region", { name: "Student Cash Card" });
     expect(within(card).getByText("Applied Nov 28")).toBeTruthy();
-    expect(within(card).getByText("Decision")).toBeTruthy();
+    expect(within(card).getByText("Status")).toBeTruthy();
+    expect(within(card).queryByText("Decision")).toBeNull();
     expect(within(card).getByText("Waiting to hear back")).toBeTruthy();
     expect(link("Update my status")).toBe(`/applications/${ID}`);
   });
@@ -235,17 +236,22 @@ describe("HomeView", () => {
     expect(document.querySelector('a[href^="/plan"]')).toBeNull();
   });
 
-  // The avatar stays beside the Profile tab, and both open Your account (Ben, Nov 21).
-  it("links the pig avatar to the account screen and marks Home in the bottom bar", () => {
+  // Profile is a tab, so the avatar that also opened it is gone (Katie and Ben,
+  // Dec 2); the archived three-tab bar has no Profile tab and keeps it.
+  it("opens Your account from the bar's Profile tab only, with the bell alone in the header", () => {
     render(<HomeView state={homeState([], NONE, 0)} initial="M" />);
-    const header = within(screen.getByRole("banner"));
-    expect(header.getByRole("link", { name: "Profile" }).getAttribute("href")).toBe("/settings");
-    const avatar = header.getByRole("link", { name: "Profile" }).querySelector("img");
-    expect(avatar?.getAttribute("src")).toContain("astro-pig");
-    expect(avatar?.getAttribute("alt")).toBe("M");
+    const banner = screen.getByRole("banner");
+    const header = within(banner);
     const bar = within(screen.getByRole("navigation", { name: "Main" }));
-    // The archived bar (a rollback) has no Profile tab.
-    if (UI_VERSION.nav === "five-tab") expect(bar.getByRole("link", { name: "Profile" }).getAttribute("href")).toBe("/settings");
+    expect(header.getByRole("link", { name: "Updates" }).getAttribute("href")).toBe("/updates");
+    if (UI_VERSION.nav === "five-tab") {
+      expect(header.queryByRole("link", { name: "Profile" })).toBeNull();
+      expect(banner.querySelector("img")).toBeNull();
+      expect(banner.className).toContain("justify-end");
+      expect(bar.getByRole("link", { name: "Profile" }).getAttribute("href")).toBe("/settings");
+    } else {
+      expect(header.getByRole("link", { name: "Profile" }).getAttribute("href")).toBe("/settings");
+    }
     expect(bar.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
   });
 

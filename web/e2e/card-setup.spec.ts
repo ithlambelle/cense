@@ -168,11 +168,11 @@ test("the spend limit row opens its screens (spend-limit.spec.ts walks them)", a
   await expect(page).toHaveURL(new RegExp(`/applications/${id}/setup$`));
 });
 
-test("Chime's steps say the card is paid from the Chime account", async ({ page }) => {
+test("Chime's steps follow the current Chime Card help page", async ({ page }) => {
   const { id } = await approvedStudent(page, "setup-chime", { id: "chime-card", name: "Chime Card" });
   await page.goto(`/applications/${id}/setup/autopay`);
   await expect(page.getByRole("heading", { level: 1, name: "Turn on autopay at Chime" })).toBeVisible();
-  await expect(page.getByText("Chime pays your card from your Chime account. Keep enough in it.")).toBeVisible();
+  await expect(page.getByText("It pays your full statement balance on your due date.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open chime.com" })).toHaveAttribute("href", "https://www.chime.com");
 });
 

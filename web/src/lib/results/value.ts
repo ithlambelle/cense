@@ -1,4 +1,4 @@
-import type { CardRewards, RewardRate, SpendingCategoryId } from "../cards/rewards";
+import type { CardRewards, CategoryPart, RewardRate, SpendingCategoryId } from "../cards/rewards";
 import type { QuizAnswers } from "../quiz/questions";
 import { spendingFromAnswers, type SpendingBand } from "../quiz/spending";
 
@@ -22,6 +22,47 @@ export const VALUE_ASSUMPTIONS = {
   daysPerMonth: 30,
   // A cap per period, as a number of those periods in a year.
   periodsPerYear: { month: 12, quarter: 4, year: 1 },
+  // The parts of an area a narrower issuer category can cover (rewards.ts,
+  // partOf). The parts of one area never overlap; whatever they leave earns
+  // only a rate on the whole area, or the base rate.
+  areaParts: {
+    "food-and-dining": ["fast-food", "full-service"],
+    groceries: [],
+    "gas-and-rides": ["gas", "rides"],
+    "travel-home": [],
+    "shopping-and-subscriptions": ["online-shopping", "streaming"],
+  } satisfies Record<SpendingCategoryId, readonly CategoryPart[]>,
+  // Each part's share of its area (Dec 1). Each takes the lower of the latest
+  // year and the 2023 to 2025 average, then rounds down, so the estimate never
+  // counts more than the issuer would pay. BLS Consumer Expenditure Survey
+  // figures are for households whose reference person is under 25 (series
+  // CXU<item>LB0402M, BLS public data API).
+  // - fast-food: fast food, carry out and delivery (190400) against that plus
+  //   full-service restaurants (190500): 58% in 2025 ($1,831 of $3,143), 66%
+  //   over 2023 to 2025. Down to 50%, because CE's line also counts carry out
+  //   and delivery from any restaurant, which issuers may not code as fast food.
+  // - full-service: the rest of that pair, 42% in 2025, 34% over 2023 to 2025.
+  // - online-shopping: Census, e-commerce was 17.9% of all retail sales in Q3
+  //   2026 (census.gov/retail/ecommerce.html). That total includes cars, gas
+  //   and groceries, which are rarely bought online, so 20% is still a floor
+  //   for shopping.
+  // - streaming: video (310243) and audio (310350) streaming against apparel,
+  //   household furnishings, audio and visual equipment and services, toys,
+  //   recreational equipment, personal care products and reading: 4.4% in
+  //   2025 ($164 of $3,749), 3.9% over 2023 to 2025; 3% with phone and internet
+  //   counted too.
+  // - gas: gasoline (470111) against that plus intracity transit (530311) and
+  //   taxi fares and limousine services (530412, which BLS uses for ride
+  //   hailing): 82% in 2025 ($1,778 of $2,177), 84% over 2023 to 2025.
+  // - rides: the other two lines, 18% in 2025, 16% over 2023 to 2025.
+  categoryShares: {
+    "fast-food": 0.5,
+    "full-service": 0.3,
+    "online-shopping": 0.2,
+    streaming: 0.03,
+    gas: 0.8,
+    rides: 0.15,
+  } satisfies Record<CategoryPart, number>,
 } as const;
 // Also assumed, and shown in the breakdown rather than guessed:
 // - No band answered: no estimate at all. Spend is never guessed.
@@ -29,6 +70,9 @@ export const VALUE_ASSUMPTIONS = {
 //   (`requires`, such as direct deposit), is left out: that spend earns the base rate.
 // - A pick-one rate (choose your category) goes on the student's best match,
 //   once, even where the issuer lets a student choose two.
+// - A rate on part of an area (fast food in food and dining) earns on that
+//   part's share of the area. Each part, and what the parts leave, earns the
+//   best rate that covers it.
 // - A first-year rate (`yearOneAmount`) is used instead of the regular one.
 // - Spend over a cap earns the base rate. Rates sharing a cap share it in
 //   proportion to their spend, as purchases would interleave.
@@ -51,7 +95,7 @@ const CATEGORY_IDS: readonly SpendingCategoryId[] = [
 // The slice of a card's rewards (lib/cards/rewards.ts) the estimate reads.
 export type EstimateRate = Pick<
   RewardRate,
-  "amount" | "unit" | "category" | "earnsOn" | "pickOne" | "rotating" | "requires" | "yearOneAmount" | "cap"
+  "amount" | "unit" | "category" | "earnsOn" | "partOf" | "pickOne" | "rotating" | "requires" | "yearOneAmount" | "cap"
 >;
 
 export type EstimateRewards = Pick<CardRewards, "kind" | "bonus" | "pointValueCents"> & { rates: EstimateRate[] };
@@ -116,34 +160,67 @@ function buckets(profile: SpendingProfile): Bucket[] {
   ];
 }
 
-// Which rate each bucket earns. Everything else earns the base rate. A
-// picked area earns its best regular rate, then each pick-one rate goes on
+// Whether a rate earns on one part of an area, or on what the parts leave
+// (part null): a rate on the whole area earns on both, a partial rate only on
+// its parts.
+function covers(rate: EstimateRate, category: SpendingCategoryId, part: CategoryPart | null): boolean {
+  if (rate.earnsOn === "all") return true;
+  if (!rate.earnsOn.includes(category)) return false;
+  const parts = rate.partOf?.[category];
+  return parts === undefined || (part !== null && parts.includes(part));
+}
+
+type Slice = { rate: EstimateRate | null; fraction: number };
+
+function best(rates: EstimateRate[]): EstimateRate | null {
+  return rates.reduce<EstimateRate | null>((top, rate) => (!top || yearOneRate(rate) > yearOneRate(top) ? rate : top), null);
+}
+
+// One area's spend split into its parts and what they leave, each earning the
+// best rate that covers it.
+function slices(candidates: EstimateRate[], category: SpendingCategoryId): Slice[] {
+  const parts: readonly CategoryPart[] = VALUE_ASSUMPTIONS.areaParts[category];
+  const rest = 1 - parts.reduce((sum, part) => sum + VALUE_ASSUMPTIONS.categoryShares[part], 0);
+  return [
+    ...parts.map((part) => ({
+      rate: best(candidates.filter((rate) => covers(rate, category, part))),
+      fraction: VALUE_ASSUMPTIONS.categoryShares[part],
+    })),
+    { rate: best(candidates.filter((rate) => covers(rate, category, null))), fraction: rest },
+  ];
+}
+
+function worth(split: Slice[]): number {
+  return split.reduce((sum, slice) => sum + slice.fraction * (slice.rate ? yearOneRate(slice.rate) : 0), 0);
+}
+
+// Which rates each bucket earns. Everything else earns the base rate. A
+// picked area earns its best regular rates, then each pick-one rate goes on
 // the one area where it adds the most.
-function assign(rates: EstimateRate[], spend: Bucket[], base: EstimateRate | null): (EstimateRate | null)[] {
-  const chosen = spend.map((bucket) => {
-    if (bucket.category === null) return base;
+function assign(rates: EstimateRate[], spend: Bucket[], base: EstimateRate | null): Slice[][] {
+  const fixed = rates.filter((rate) => !rate.pickOne && rate.earnsOn !== "all");
+  const sets = spend.map((bucket) => {
     const category = bucket.category;
-    const fixed = rates.filter((rate) => !rate.pickOne && Array.isArray(rate.earnsOn) && rate.earnsOn.includes(category));
-    return [base, ...fixed].reduce<EstimateRate | null>(
-      (best, rate) => (rate && (!best || yearOneRate(rate) > yearOneRate(best)) ? rate : best),
-      null,
-    );
+    const covering = category === null ? [] : fixed.filter((rate) => Array.isArray(rate.earnsOn) && rate.earnsOn.includes(category));
+    return base ? [base, ...covering] : covering;
   });
   for (const rate of rates.filter((entry) => entry.pickOne)) {
     let bestIndex = -1;
     let bestGain = 0;
     spend.forEach((bucket, index) => {
       if (bucket.category === null || !Array.isArray(rate.earnsOn) || !rate.earnsOn.includes(bucket.category)) return;
-      const current = chosen[index];
-      const gain = (yearOneRate(rate) - (current ? yearOneRate(current) : 0)) * bucket.spendCents;
+      const before = worth(slices(sets[index], bucket.category));
+      const gain = (worth(slices([...sets[index], rate], bucket.category)) - before) * bucket.spendCents;
       if (gain > bestGain) {
         bestGain = gain;
         bestIndex = index;
       }
     });
-    if (bestIndex >= 0) chosen[bestIndex] = rate;
+    if (bestIndex >= 0) sets[bestIndex] = [...sets[bestIndex], rate];
   }
-  return chosen;
+  return spend.map((bucket, index) =>
+    bucket.category === null ? [{ rate: base, fraction: 1 }] : slices(sets[index], bucket.category),
+  );
 }
 
 // Capped rates that share a cap form one pool (sharedWith names the other
@@ -191,8 +268,9 @@ export function estimateYearOne(rewards: EstimateRewards | null, profile: Spendi
   // Spend per rate, then each cap pool trimmed to its cap with the rest at the base rate.
   const spendOn = new Map<EstimateRate, number>();
   spend.forEach((bucket, index) => {
-    const rate = chosen[index];
-    if (rate) spendOn.set(rate, (spendOn.get(rate) ?? 0) + bucket.spendCents);
+    for (const { rate, fraction } of chosen[index]) {
+      if (rate) spendOn.set(rate, (spendOn.get(rate) ?? 0) + bucket.spendCents * fraction);
+    }
   });
   let total = 0;
   let overflow = 0;
@@ -214,10 +292,11 @@ export function estimateYearOne(rewards: EstimateRewards | null, profile: Spendi
   if (base) total += earned(overflow, yearOneRate(base), base.unit);
 
   const baseRate = base ? yearOneRate(base) : 0;
-  const drivers = spend.flatMap((bucket, index) => {
-    const rate = chosen[index];
-    return bucket.category !== null && rate && yearOneRate(rate) > baseRate ? [bucket.category] : [];
-  });
+  const drivers = spend.flatMap((bucket, index) =>
+    bucket.category !== null && chosen[index].some(({ rate }) => rate !== null && yearOneRate(rate) > baseRate)
+      ? [bucket.category]
+      : [],
+  );
 
   let rewardsCents: number | null;
   let points: number | null = null;

@@ -51,9 +51,12 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
   const lines: BudgetLines = { ...budgetLines, needs: budgetLines.needs.map(fromShared), wants: budgetLines.wants.map(fromShared) };
   const savingLine: BudgetLine = { ...lines.saving, amountCents: shared.answers.setAsideCents, typed: shared.answers.setAsideCents > 0 };
   const all = [lines.income, ...lines.needs, ...lines.wants, savingLine];
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(all.map((line) => [line.key, amountInput(line.amountCents)])),
-  );
+  // Only what the student typed (or an undo put back) is kept here; every
+  // other field shows its line's number as it is now. A save on Today that
+  // lands after the student switched to this tab changes Rent and bills here
+  // too, instead of leaving the number from when the tab opened (CI, Dec 3).
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const shown = (line: BudgetLine) => edits[line.key] ?? amountInput(line.amountCents);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [undoing, setUndoing] = useState<string | null>(null);
@@ -65,7 +68,7 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
   // The total as the student types; a field that is not an amount keeps its saved number.
   const typedAmounts: Record<string, number> = {};
   for (const line of all) {
-    const cents = parseLine(line, values[line.key] ?? "");
+    const cents = parseLine(line, shown(line));
     if (cents !== null) typedAmounts[line.key] = cents;
   }
   const summary = summarize({ ...lines, saving: savingLine }, typedAmounts);
@@ -77,18 +80,21 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
 
   // Saves run one after another in the page's queue, each with the field as
   // it is when it runs, so a quick second edit is never dropped.
-  const latest = useRef(values);
+  const latest = useRef(edits);
   const lastSaved = useRef<Record<string, number>>({});
   const savedCents = (line: BudgetLine) =>
     line.group === "saving" ? shared.latest().setAsideCents : (lastSaved.current[line.key] ?? line.amountCents);
 
   function setValue(key: string, value: string) {
     latest.current = { ...latest.current, [key]: value };
-    setValues(latest.current);
+    setEdits(latest.current);
   }
 
   function commit(line: BudgetLine) {
-    if (parseLine(line, latest.current[line.key] ?? "") === null) {
+    // Nothing typed on this line: nothing to save.
+    const typed = latest.current[line.key];
+    if (typed === undefined) return;
+    if (parseLine(line, typed) === null) {
       setErrors((current) => ({ ...current, [line.key]: YOUR_MONEY_COPY.invalidAmount }));
       return;
     }
@@ -97,7 +103,9 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
   }
 
   async function save(line: BudgetLine) {
-    const cents = parseLine(line, latest.current[line.key] ?? "");
+    const typed = latest.current[line.key];
+    if (typed === undefined) return;
+    const cents = parseLine(line, typed);
     if (cents === null || cents === savedCents(line)) return;
     setSaving(line.key);
     const answers = { bills: shared.latest().bills, setAsideCents: cents };
@@ -177,7 +185,7 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
       label={line.label}
       sub={sub(line)}
       fieldLabel={line.group === "saving" ? line.label : `${line.label} each month`}
-      value={values[line.key] ?? ""}
+      value={shown(line)}
       invalid={errors[line.key] !== undefined}
       error={errors[line.key]}
       pending={saving === line.key || undoing === line.key}
