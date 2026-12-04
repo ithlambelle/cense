@@ -6,6 +6,7 @@
 // card per bank with off-white edges, and each choice saves as it is ticked,
 // with no Save button. No Figma frame yet. A card is not a choice: its balance
 // owed is always subtracted, so it shows as a fixed line.
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -35,18 +36,26 @@ type Props = {
 
 export function CountedAccountsView({ data, save = saveAccountCounted, refresh = refreshBank }: Props) {
   const router = useRouter();
-  // The choices as last saved (or being saved), by account id.
-  const [counted, setCounted] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(data.accounts.flatMap((account) => (account.accountId && account.counted !== null ? [[account.accountId, account.counted]] : []))),
-  );
+  // The ticks come from data, which router.refresh() replaces while this
+  // screen keeps its state. Only the student's changes that data does not
+  // have yet are kept here, by account id: in flight, or saved and waiting
+  // for the refresh. New data drops every change no longer in flight.
+  const [changes, setChanges] = useState<Record<string, boolean>>({});
   // Accounts whose save is in flight; each is locked until its answer arrives.
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  const [seen, setSeen] = useState(data);
+  if (seen !== data) {
+    setSeen(data);
+    setChanges((current) => Object.fromEntries(Object.entries(current).filter(([accountId]) => saving.has(accountId))));
+  }
   const [error, setError] = useState<string | null>(null);
   // An account read before Dec 4 has no Plaid id, so its box cannot be
   // changed until the bank is read again: read it now, once, rather than
   // leave a box that does nothing.
   const unread = data.accounts.some((account) => account.kind !== "card" && !account.accountId);
   const [reading, setReading] = useState(unread);
+  // The read failed, so those boxes stay locked: say where to fix it.
+  const [readFailed, setReadFailed] = useState(false);
   // Once per visit, however often the screen draws again.
   const started = useRef(false);
   useEffect(() => {
@@ -55,6 +64,8 @@ export function CountedAccountsView({ data, save = saveAccountCounted, refresh =
     void refresh().then((result) => {
       setReading(false);
       if (result.kind === "ok") router.refresh();
+      else if (result.kind === "signed-out") router.replace(signInPath(ROUTES.countedAccounts));
+      else setReadFailed(true);
     });
   }, [unread, refresh, router]);
 
@@ -71,17 +82,21 @@ export function CountedAccountsView({ data, save = saveAccountCounted, refresh =
   async function change(accountId: string, value: boolean) {
     if (saving.has(accountId)) return;
     setError(null);
-    setCounted((current) => ({ ...current, [accountId]: value }));
+    setChanges((current) => ({ ...current, [accountId]: value }));
     setPending(accountId, true);
     const result = await save(accountId, value);
     setPending(accountId, false);
     if (result.kind === "ok") {
       // Home and Your money read safe to spend on the server: refresh so Back
-      // never shows the number from before.
+      // never shows the number from before. The refresh brings this tick too.
       router.refresh();
       return;
     }
-    setCounted((current) => ({ ...current, [accountId]: !value }));
+    setChanges((current) => {
+      const next = { ...current };
+      delete next[accountId];
+      return next;
+    });
     if (result.kind === "signed-out") router.replace(signInPath(ROUTES.countedAccounts));
     else setError(result.message);
   }
@@ -105,7 +120,7 @@ export function CountedAccountsView({ data, save = saveAccountCounted, refresh =
                       <li key={account.accountId ?? `${bank.id}-${index}`} className={index > 0 ? "border-t-[1.5px] border-off-white" : undefined}>
                         <AccountRow
                           account={account}
-                          checked={account.accountId ? (counted[account.accountId] ?? false) : Boolean(account.counted)}
+                          checked={(account.accountId ? changes[account.accountId] : undefined) ?? Boolean(account.counted)}
                           disabled={!account.accountId || saving.has(account.accountId)}
                           onChange={(value) => account.accountId && change(account.accountId, value)}
                         />
@@ -120,6 +135,14 @@ export function CountedAccountsView({ data, save = saveAccountCounted, refresh =
             <p role="status" className="text-body-s text-indigo-black/75">
               Reading your accounts…
             </p>
+          ) : null}
+          {readFailed ? (
+            <ErrorMessage>
+              Couldn’t read your bank.{" "}
+              <Link href={ROUTES.accounts} className="font-semibold text-violet underline underline-offset-2">
+                Fix it in Accounts.
+              </Link>
+            </ErrorMessage>
           ) : null}
           {error ? <ErrorMessage>{error}</ErrorMessage> : null}
         </main>
@@ -163,11 +186,15 @@ function AccountRow({
             type="checkbox"
             checked={checked}
             disabled={disabled}
-            aria-describedby={`${id}-name`}
             onChange={(event) => onChange(event.target.checked)}
             className="size-5 shrink-0 cursor-[inherit] accent-violet focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           />
-          <span className="text-body-s text-indigo-black">{COUNT_LABEL}</span>
+          <span className="text-body-s text-indigo-black">
+            {COUNT_LABEL}
+            {/* The account in the box's name, so a screen reader's list of
+                boxes or voice control can tell ten banks' boxes apart. */}
+            <span className={cn("sr-only", SENSITIVE)}>, {accountName(account)}</span>
+          </span>
         </label>
       )}
     </div>
