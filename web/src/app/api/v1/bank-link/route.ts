@@ -2,7 +2,7 @@ import { authenticatedStudent } from "@/lib/api/auth";
 import { databaseError } from "@/lib/api/database";
 import { apiError, parseJson, validationError } from "@/lib/api/errors";
 import { createBankLinkSchema } from "@/lib/api/safe-to-spend";
-import { exchangePublicToken, getAccounts, removeItem } from "@/lib/plaid/client";
+import { exchangePublicToken, getAccounts, getItem, itemAlreadyGone, removeItem } from "@/lib/plaid/client";
 import { plaidConfig, type PlaidConfig } from "@/lib/plaid/config";
 import { claimItemSlot, linkAccess } from "@/lib/plaid/pilot";
 import {
@@ -16,6 +16,7 @@ import {
   notLinked,
   pilotLinkFailed,
   pilotOnly,
+  relinkNeeded,
   safeToSpendOff,
 } from "@/lib/plaid/responses";
 import { loadSafeToSpend, readAccessTokens, saveBalances, saveBankLink } from "@/lib/plaid/store";
@@ -37,6 +38,11 @@ export const maxDuration = 60;
 async function discard(config: PlaidConfig, accessToken: string) {
   const removed = await removeItem(config, accessToken);
   if (!removed.ok) console.error(JSON.stringify({ event: "plaid_item_orphaned" }));
+}
+
+// Plaid's institution id, as the database keeps it.
+function institutionOf(item: { institution_id?: string | null }): string | null {
+  return item.institution_id?.trim().slice(0, 100) || null;
 }
 
 // Link a bank (US-12): exchanges the public token Plaid Link handed the
@@ -69,15 +75,29 @@ export async function POST(request: Request): Promise<Response> {
   const institutionIds = new Set(linked.value.map((item) => item.institutionId).filter((id) => id !== null));
   // A bank linked before Dec 4 has no institution id until it is read again,
   // and the database's duplicate check skips it, so it is read now: otherwise
-  // the same bank could be linked twice and its money counted twice.
+  // the same bank could be linked twice and its money counted twice. A bank
+  // that is never named refuses every new bank, before the slot: a student
+  // most often adds the same bank again exactly when it wants a new sign-in.
   for (const item of linked.value) {
-    if (item.institutionId !== null || item.kind !== "token") continue;
+    if (item.institutionId !== null) continue;
+    // A token that cannot be opened can never be named: only linking that
+    // bank again helps.
+    if (item.kind !== "token") return relinkNeeded();
     const read = await getAccounts(config, item.accessToken);
-    const found = read.ok ? read.data.item.institution_id?.trim().slice(0, 100) || null : null;
-    if (!read.ok || !found) continue;
-    institutionIds.add(found);
-    const kept = await saveBalances(student, item.bankId, balanceRows(read.data.accounts), found);
-    if (!kept.ok) return databaseError("bank_balances_save", kept.error);
+    const found = read.ok ? institutionOf(read.data.item) : null;
+    if (read.ok && found) {
+      institutionIds.add(found);
+      const kept = await saveBalances(student, item.bankId, balanceRows(read.data.accounts), found);
+      if (!kept.ok) return databaseError("bank_balances_save", kept.error);
+      continue;
+    }
+    // /item/get still answers when the bank wants a new sign-in.
+    const named = await getItem(config, item.accessToken);
+    if (!named.ok && (itemAlreadyGone(named) || named.kind === "wrong_environment")) return relinkNeeded();
+    const institution = named.ok ? institutionOf(named.data.item) : null;
+    // Plaid down for a moment: trying again soon works.
+    if (!institution) return bankUnreachable();
+    institutionIds.add(institution);
   }
   if (parsed.data.institutionId && institutionIds.has(parsed.data.institutionId)) return alreadyLinked();
 
@@ -100,13 +120,28 @@ export async function POST(request: Request): Promise<Response> {
   // Read once now, so the bank's name and the first numbers are there. A
   // failed read still keeps the link; Home reads again later.
   const accounts = await getAccounts(config, accessToken);
-  const institutionName = (accounts.ok ? accounts.data.item.institution_name?.trim().slice(0, 100) : null) || "Your bank";
-  const plaidInstitution = accounts.ok ? accounts.data.item.institution_id?.trim().slice(0, 100) || null : null;
+  let plaidName = accounts.ok ? accounts.data.item.institution_name : null;
+  let plaidInstitution = accounts.ok ? institutionOf(accounts.data.item) : null;
+  if (!plaidInstitution) {
+    const named = await getItem(config, accessToken);
+    if (named.ok) {
+      plaidInstitution = institutionOf(named.data.item);
+      plaidName ||= named.data.item.institution_name;
+    }
+  }
+  const institutionName = plaidName?.trim().slice(0, 100) || "Your bank";
   const institutionId = plaidInstitution ?? parsed.data.institutionId ?? null;
   // Plaid says it is a bank the student already linked: the new Item goes.
   if (institutionId && institutionIds.has(institutionId)) {
     await discard(config, accessToken);
     return alreadyLinked();
+  }
+  // Nothing names the new bank, and it may be one already linked: once saved
+  // with no institution nothing could catch it, so it goes and the student
+  // tries again. The pilot slot is spent; this guards the number, not the slot.
+  if (!institutionId && linked.value.length > 0) {
+    await discard(config, accessToken);
+    return bankUnreachable();
   }
 
   const saved = await saveBankLink(student, config, { itemId, accessToken, institutionName, institutionId });
@@ -120,8 +155,10 @@ export async function POST(request: Request): Promise<Response> {
     return saved.value.kind === "conflict" ? alreadyLinked() : bankLimit();
   }
   if (accounts.ok) {
+    // The bank is linked by now, so a failed save is like a failed read:
+    // logged, and the next refresh writes the balances.
     const balances = await saveBalances(student, saved.value.bankId, balanceRows(accounts.data.accounts));
-    if (!balances.ok) return databaseError("bank_balances_save", balances.error);
+    if (!balances.ok) console.error(JSON.stringify({ event: "database_error", operation: "bank_balances_save", code: balances.error.code }));
   }
   // Transactions are pulled right after linking (Ben, Nov 11, with D34), so
   // Your money's This month has the month to show. Best effort, as on

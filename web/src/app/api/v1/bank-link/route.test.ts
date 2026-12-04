@@ -8,7 +8,7 @@ vi.mock("@/lib/api/auth", () => auth);
 const config = vi.hoisted(() => ({ plaidConfig: vi.fn() }));
 vi.mock("@/lib/plaid/config", () => config);
 
-const plaid = vi.hoisted(() => ({ exchangePublicToken: vi.fn(), getAccounts: vi.fn(), removeItem: vi.fn() }));
+const plaid = vi.hoisted(() => ({ exchangePublicToken: vi.fn(), getAccounts: vi.fn(), getItem: vi.fn(), removeItem: vi.fn() }));
 vi.mock("@/lib/plaid/client", async (importOriginal) => ({ ...(await importOriginal<object>()), ...plaid }));
 
 const store = vi.hoisted(() => ({
@@ -46,6 +46,8 @@ beforeEach(() => {
   store.readAccessTokens.mockResolvedValue({ ok: true, value: [] });
   plaid.exchangePublicToken.mockResolvedValue({ ok: true, data: { access_token: "access-sandbox-new", item_id: "item-new" } });
   plaid.getAccounts.mockResolvedValue(ACCOUNTS);
+  // As ACCOUNTS: Plaid names no institution.
+  plaid.getItem.mockResolvedValue({ ok: true, data: { item: { institution_id: null } } });
   plaid.removeItem.mockResolvedValue({ ok: true, data: {} });
   store.saveBankLink.mockResolvedValue({ ok: true, value: { kind: "saved", bankId: BANK } });
   store.saveBalances.mockResolvedValue({ ok: true, value: true });
@@ -179,6 +181,108 @@ describe("POST /bank-link", () => {
     expect((await post({ publicToken: "public-sandbox-good" })).status).toBe(201);
     expect(store.saveBankLink.mock.calls[0][2].institutionName).toBe("Your bank");
     expect(store.saveBalances).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /bank-link: a bank linked before Dec 4 (no institution id) is never linked twice", () => {
+  const legacy = { ...LINKED, institutionId: null };
+  const LEGACY_ITEM = { ok: true, data: { item: { institution_id: "ins_1", institution_name: "First Platypus Bank" } } };
+  const NEW_ACCOUNTS = { ok: true, data: { ...ACCOUNTS.data, item: { institution_name: "Second Otter", institution_id: "ins_2" } } };
+  // The old Item's read fails as given; the new Item's reads fine.
+  const legacyRead = (failure: object) =>
+    plaid.getAccounts.mockImplementation(async (_config: unknown, token: string) => (token === "access-old" ? failure : NEW_ACCOUNTS));
+
+  beforeEach(() => store.readAccessTokens.mockResolvedValue({ ok: true, value: [legacy] }));
+
+  it("names the old bank with /item/get when it needs a new sign-in, and refuses the same bank before the exchange", async () => {
+    legacyRead({ ok: false, kind: "plaid", code: "ITEM_LOGIN_REQUIRED" });
+    plaid.getItem.mockResolvedValue(LEGACY_ITEM);
+    const response = await post({ publicToken: "public-sandbox-good", institutionId: "ins_1" });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.code).toBe("already_linked");
+    expect(plaid.getItem).toHaveBeenCalledWith(CONFIG, "access-old");
+    expect(plaid.exchangePublicToken).not.toHaveBeenCalled();
+  });
+
+  it("still links a different bank while the old one needs a new sign-in", async () => {
+    legacyRead({ ok: false, kind: "plaid", code: "ITEM_LOGIN_REQUIRED" });
+    plaid.getItem.mockResolvedValue(LEGACY_ITEM);
+    const response = await post({ publicToken: "public-sandbox-good", institutionId: "ins_2" });
+    expect(response.status).toBe(201);
+    expect(store.saveBankLink.mock.calls[0][2]).toMatchObject({ institutionId: "ins_2" });
+  });
+
+  it("refuses with a retryable 502 before the exchange when Plaid cannot name the old bank for a moment", async () => {
+    legacyRead({ ok: false, kind: "network" });
+    plaid.getItem.mockResolvedValue({ ok: false, kind: "network" });
+    const response = await post({ publicToken: "public-sandbox-good", institutionId: "ins_1" });
+    expect(response.status).toBe(502);
+    expect((await response.json()).error.code).toBe("bank_unavailable");
+    expect(plaid.exchangePublicToken).not.toHaveBeenCalled();
+    expect(store.saveBankLink).not.toHaveBeenCalled();
+  });
+
+  it("refuses with relink_needed when the old bank's token cannot be opened, or its Item is gone", async () => {
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [{ kind: "unreadable", bankId: LINKED.bankId, itemId: "item-old", institutionId: null }] });
+    let response = await post({ publicToken: "public-sandbox-good", institutionId: "ins_1" });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.code).toBe("relink_needed");
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [legacy] });
+    legacyRead({ ok: false, kind: "plaid", code: "ITEM_NOT_FOUND" });
+    plaid.getItem.mockResolvedValue({ ok: false, kind: "plaid", code: "ITEM_NOT_FOUND" });
+    response = await post({ publicToken: "public-sandbox-good", institutionId: "ins_1" });
+    expect((await response.json()).error.code).toBe("relink_needed");
+    expect(plaid.exchangePublicToken).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /bank-link: a new bank Plaid cannot name", () => {
+  it("names it with /item/get when the first read fails", async () => {
+    plaid.getAccounts.mockResolvedValue({ ok: false, kind: "network" });
+    plaid.getItem.mockResolvedValue({ ok: true, data: { item: { institution_id: "ins_2", institution_name: "Second Otter" } } });
+    expect((await post({ publicToken: "public-sandbox-good" })).status).toBe(201);
+    expect(store.saveBankLink.mock.calls[0][2]).toMatchObject({ institutionName: "Second Otter", institutionId: "ins_2" });
+  });
+
+  it("is removed at Plaid, never saved, when another bank is linked (it may be the same one), and the answer is retryable", async () => {
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [LINKED] });
+    plaid.getAccounts.mockResolvedValue({ ok: false, kind: "network" });
+    plaid.getItem.mockResolvedValue({ ok: false, kind: "network" });
+    const response = await post({ publicToken: "public-sandbox-maybe-same" });
+    expect(response.status).toBe(502);
+    expect((await response.json()).error.code).toBe("bank_unavailable");
+    expect(plaid.removeItem).toHaveBeenCalledWith(CONFIG, "access-sandbox-new");
+    expect(store.saveBankLink).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /bank-link: after the bank is saved", () => {
+  it("a failed first balance save still answers 201 and pulls transactions: the bank is linked, and the next refresh writes the balances", async () => {
+    store.saveBalances.mockResolvedValue({ ok: false, error: { code: "57014", message: "statement timeout" } });
+    const response = await post({ publicToken: "public-sandbox-good" });
+    expect(response.status).toBe(201);
+    expect(transactions.syncStudentTransactions).toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("bank_balances_save"));
+  });
+});
+
+describe("POST /bank-link: bad bodies", () => {
+  it.each([
+    ["no body", undefined],
+    ["null", null],
+    ["an array", []],
+    ["publicToken a number", { publicToken: 42 }],
+    ["publicToken empty", { publicToken: "" }],
+    ["publicToken 301 characters", { publicToken: "x".repeat(301) }],
+    ["institutionId 101 characters", { publicToken: "p", institutionId: "i".repeat(101) }],
+    ["institutionId empty", { publicToken: "p", institutionId: "" }],
+    ["institutionId an object", { publicToken: "p", institutionId: { $ne: null } }],
+    ["an extra key", { publicToken: "p", itemId: "item-other-student" }],
+  ])("answers 400 before Plaid: %s", async (_label, body) => {
+    const response = body === undefined ? await POST(new Request("http://test", { method: "POST" })) : await post(body);
+    expect(response.status).toBe(400);
+    expect(store.readAccessTokens).not.toHaveBeenCalled();
+    expect(plaid.exchangePublicToken).not.toHaveBeenCalled();
   });
 });
 
@@ -320,6 +424,25 @@ describe("POST /bank-link in production", () => {
     store.readAccessTokens.mockResolvedValue({ ok: true, value: [LINKED] });
     const response = await post({ publicToken: "public-production-1", institutionId: "ins_1" });
     expect(response.status).toBe(409);
+    expect(rpc).not.toHaveBeenCalledWith("claim_plaid_item_slot");
+  });
+
+  it("refuses the same bank as an old one that needs a new sign-in before taking a slot", async () => {
+    pilot({ access: "open" });
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [{ ...LINKED, institutionId: null }] });
+    plaid.getAccounts.mockResolvedValue({ ok: false, kind: "plaid", code: "ITEM_LOGIN_REQUIRED" });
+    plaid.getItem.mockResolvedValue({ ok: true, data: { item: { institution_id: "ins_1" } } });
+    const response = await post({ publicToken: "public-production-1", institutionId: "ins_1" });
+    expect(response.status).toBe(409);
+    expect(rpc).not.toHaveBeenCalledWith("claim_plaid_item_slot");
+  });
+
+  it("refuses before taking a slot while an old bank cannot be named", async () => {
+    pilot({ access: "open" });
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [{ ...LINKED, institutionId: null }] });
+    plaid.getAccounts.mockResolvedValue({ ok: false, kind: "network" });
+    plaid.getItem.mockResolvedValue({ ok: false, kind: "network" });
+    expect((await post({ publicToken: "public-production-1", institutionId: "ins_1" })).status).toBe(502);
     expect(rpc).not.toHaveBeenCalledWith("claim_plaid_item_slot");
   });
 
