@@ -249,7 +249,9 @@ select set_eq(
         -- 20261119100000_profiles_welcomed_at.sql: the first-login welcome
         'welcomed_at',
         -- 20261125130000_profiles_budget_checked_at.sql: Looks right
-        'budget_checked_at'],
+        'budget_checked_at',
+        -- 20261126160000_application_check_ins.sql: the Application updates switch
+        'remind_application_updates'],
   'profiles: students change only the reminder settings, the Analytics switch, when they were welcomed and when they checked their budget');
 select ok(not has_table_privilege('authenticated', 'public.profiles', 'insert'), 'students cannot add a profile');
 -- 20261126150000_card_applications_remove.sql: students may delete, and its
