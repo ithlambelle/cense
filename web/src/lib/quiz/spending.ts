@@ -8,7 +8,7 @@ import type { QuizAnswers } from "./questions";
 // Ben asked it on 2026-10-24 before anything used it, holding the answer on
 // screen only until rewards data existed. On 2026-11-07, with rewards data for
 // every card, he reversed that: the answer is now saved with the quiz draft
-// (spendingCategories, spendingBand), breaks the last ties in the card order
+// (spendingCategories, spendingBand), helps order eligible cards
 // by estimated year-one value and shows that value (lib/results/value.ts). It never decides fit, is never sent to
 // analytics, and stays optional, so drafts saved before it count as complete.
 // It can be skipped: Continue works with nothing picked, and clearing the

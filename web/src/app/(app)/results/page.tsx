@@ -33,8 +33,8 @@ export default async function ResultsPage() {
   const answers = validAnswers(data?.answers ?? {});
   if (answers.dropped) console.warn(JSON.stringify({ event: "quiz_draft_invalid", operation: "results_read" }));
   const applications = await readApplications(student);
-  // Never a card the student already has; what is saved is what is shown,
-  // with the whole catalog's version.
+  // Save the eligible ranking and catalog version. The view selects comparable
+  // alternatives from that ranking after excluding cards already owned.
   const catalog = listCards();
   await saveRecommendation(student, answers.kept, cardsToOffer(catalog, applications), catalog);
   const view = computeOfferedResult(answers.kept, catalog, applications);
