@@ -54,6 +54,8 @@ export const SAFE_TO_SPEND_COPY = {
   // it, or hands it to the bank's own site; either way it never reaches
   // Cense. The Private row above already says we never see the login.
   connectTrust: "Your bank sign-in goes through Plaid, not Cense.",
+  // Plaid's notice (its launch checklist asks apps to give one before Link).
+  plaidPrivacy: "How Plaid handles your data",
   // Home, in production, for a student who cannot link a bank yet (outside
   // the pilot, or no room left). One quiet line, no button (Ben, Dec 4).
   linkSoon: "Bank linking is opening to more students soon.",

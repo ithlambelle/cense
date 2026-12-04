@@ -18,6 +18,10 @@ import { cn } from "@/lib/utils";
 
 import styles from "./connect-view.module.css";
 
+// Plaid's End User Privacy Policy, linked before Link opens (Plaid's launch
+// checklist: give any notice its policy needs; Ben, Dec 4).
+const PLAID_END_USER_PRIVACY_URL = "https://plaid.com/legal/#end-user-privacy-policy";
+
 const FAILED = "The bank connection didn’t finish. Please try again.";
 const UNAVAILABLE = "We couldn’t open Plaid. Check your connection, then try again.";
 
@@ -102,7 +106,17 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
           </ul>
           <div className="flex-1" />
           {/* Who takes the bank sign-in, right above the button that opens it (Ben, Dec 4). */}
-          <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.connectTrust}</p>
+          <p className="text-body-s text-indigo-black/70">
+            {SAFE_TO_SPEND_COPY.connectTrust}{" "}
+            <a
+              href={PLAID_END_USER_PRIVACY_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              {SAFE_TO_SPEND_COPY.plaidPrivacy}
+            </a>
+          </p>
           {note?.kind === "error" ? <ErrorMessage>{note.text}</ErrorMessage> : null}
           {note?.kind === "info" ? (
             <p role="status" className="text-body-s text-indigo-black">
