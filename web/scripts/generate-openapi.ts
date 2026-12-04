@@ -436,7 +436,7 @@ registry.registerPath({
   description: "No body, or no bankId: a new bank. With { bankId }: update mode for that bank, which must need a new sign-in (409 already_linked otherwise, 409 relink_needed when only linking again helps, 404 not_linked when it is not the student's). With PLAID_ENV production, only pilot students get one (403 pilot_only), and a new bank only while their allowance and the pilot's Item budget have room (503 bank_link_full). At most 10 banks (409 bank_limit).",
   security: [{ studentSession: [] }],
   request: { body: { required: false, ...body(bankChoiceSchema) } },
-  responses: { 200: ok(registry.register("LinkToken", linkTokenSchema)), 403: failure("Not in the pilot"), 404: failure("That bank is not the student's"), 409: failure("Already linked, link again, or 10 banks already"), 502: failure("Plaid unreachable, or the pilot exchange failed (pilot_link_failed)"), ...safeToSpendResponses, 503: failure("Data unavailable, safe to spend off, or no room for a new bank") },
+  responses: { 200: ok(registry.register("LinkToken", linkTokenSchema)), 400: failure("Invalid bank ID"), 403: failure("Not in the pilot"), 404: failure("That bank is not the student's"), 409: failure("Already linked, link again, or 10 banks already"), 502: failure("Plaid unreachable, or the pilot exchange failed (pilot_link_failed)"), ...safeToSpendResponses, 503: failure("Data unavailable, safe to spend off, or no room for a new bank") },
 });
 registry.registerPath({
   method: "post", path: "/bank-link", operationId: "createBankLink",
@@ -466,7 +466,7 @@ registry.registerPath({
   description: "Each bank's trouble is saved on that bank and the others are still read. 200 when at least one bank was read (a bank whose save failed then counts as unreachable); otherwise the trouble the student can act on first, whichever bank has it: 409 relink_needed, then 409 reconnect_needed, then 404 not_linked, then 503 data_unavailable, then 502 bank_unavailable.",
   security: [{ studentSession: [] }],
   request: { body: { required: false, ...body(bankChoiceSchema) } },
-  responses: { 200: ok(safeToSpendContract), 404: failure("No bank linked"), 409: failure("Reconnect or link again"), 502: failure("Plaid unreachable"), ...safeToSpendResponses },
+  responses: { 200: ok(safeToSpendContract), 400: failure("Invalid bank ID"), 404: failure("No bank linked"), 409: failure("Reconnect or link again"), 502: failure("Plaid unreachable"), ...safeToSpendResponses },
 });
 registry.registerPath({
   method: "post", path: "/bank-link/findings", operationId: "readBankFindings",

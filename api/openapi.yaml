@@ -3659,6 +3659,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LinkToken"
+        "400":
+          description: Invalid bank ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           description: Sign-in required
           content:
@@ -3904,6 +3910,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SafeToSpend"
+        "400":
+          description: Invalid bank ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           description: Sign-in required
           content:

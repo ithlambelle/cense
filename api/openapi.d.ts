@@ -3973,6 +3973,15 @@ export interface operations {
                     "application/json": components["schemas"]["LinkToken"];
                 };
             };
+            /** @description Invalid bank ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Sign-in required */
             401: {
                 headers: {
@@ -4261,6 +4270,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+            /** @description Invalid bank ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Sign-in required */
