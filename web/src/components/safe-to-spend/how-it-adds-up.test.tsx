@@ -53,7 +53,7 @@ describe("How it adds up", () => {
     render(<HowItAddsUp sum={ZERO} cardCount={1} bills={BILLS} today="2026-12-04" />);
     expect(screen.getByRole("button", { name: "How it adds up" }).getAttribute("aria-expanded")).toBe("true");
     expect(amounts()).toEqual([
-      { label: "Cash in checking", value: "$900" },
+      { label: "Everyday cash", value: "$900" },
       { label: "Card balance", value: "−$300" },
       { label: "Bills due in 30 daysRent", value: "−$650" },
       { label: "Savings goal", value: "$0" },
@@ -69,7 +69,7 @@ describe("How it adds up", () => {
     render(<HowItAddsUp sum={sum} cardCount={2} bills={bills} today="2026-12-04" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     const rows = amounts();
-    expect(rows.map((row) => row.label)).toEqual(["Cash in checking", "Card balances", "Bills due in 30 daysRent and phone", "Savings goal", "Left for 30 days", "Safe to spendLeft ÷ 30 days"]);
+    expect(rows.map((row) => row.label)).toEqual(["Everyday cash", "Card balances", "Bills due in 30 daysRent and phone", "Savings goal", "Left for 30 days", "Safe to spendLeft ÷ 30 days"]);
     const [cash, card, billsLine, aside, left, daily] = rows.map((row) => cents(row.value));
     expect(cash + card + billsLine + aside).toBe(left);
     expect(left).toBe(sum.leftCents);
