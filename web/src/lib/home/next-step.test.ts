@@ -246,6 +246,20 @@ describe("nextStep: a student who cannot link a bank yet", () => {
     expect(nextStep({ ...DONE, bank: null }).id).toBe("link_bank");
   });
 
+  it("over every combination: one step whenever there is a bank or Link, never a bank step without a bank, and no bank in the card step's why", () => {
+    const banks = [null, BANK, { ...BANK, answered: false }, { ...BANK, hasCardAccount: false }, { ...BANK, savingsCents: null }];
+    const cards: NextStepInputs["approvedCards"][] = [[], [{ applicationId: "a", name: "A", autopay: "off" }], [{ applicationId: "a", name: "A", autopay: "unknown" }]];
+    const goals: NextStepInputs["goal"][] = [null, { preset: "trip", name: "Trip", accepted: false }, { preset: "emergency_fund", name: "E", accepted: true }];
+    const bankSteps = new Set(["link_bank", "check_budget", "cover_essentials", "start_emergency_fund", "your_goals"]);
+    for (const bank of banks) for (const canLink of [true, false]) for (const approvedCards of cards) for (const cardTracked of [true, false])
+      for (const quiz of ["unfinished", "match", "no_card"] as const) for (const goal of goals) {
+        const step = nextStep({ bank, canLink, approvedCards, cardTracked, quiz, goal });
+        if (bank || canLink) expect(step).not.toBeNull();
+        if (!bank && step) expect(bankSteps.has(step.id) && !(canLink && step.id === "link_bank")).toBe(false);
+        if (step?.id === "find_a_card" && !bank) expect(step.why).not.toMatch(/bank/i);
+      }
+  });
+
   it("a linked bank's steps do not depend on whether another link could be made", () => {
     expect(nextStep({ ...with_({ budgetChecked: false }), canLink: false })?.id).toBe("check_budget");
     expect(nextStep({ ...DONE, canLink: false })?.id).toBe("your_goals");

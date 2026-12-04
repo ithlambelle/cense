@@ -54,7 +54,7 @@ const SANDBOX = { clientId: "c", secret: "s", baseUrl: "https://sandbox.plaid.co
 const PRODUCTION = { ...SANDBOX, baseUrl: "https://production.plaid.com", environment: "production" as const };
 const LINKED = { institutionName: "Chase", answered: true, bills: [], days: 30, status: "active" };
 
-const access = (value: string) =>
+const access = (value: unknown) =>
   rpc.mockImplementation(async (name: string) =>
     name === "plaid_pilot_access" ? { data: value, error: null } : { data: null, error: { message: `unexpected ${name}` } },
   );
@@ -210,7 +210,7 @@ describe("Home's safe to spend card", () => {
   it("leaves the card out, and still loads Home, when the pilot cannot be read", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "08006", message: "connection failure" } });
     expect((await outcome(home)).props?.safeToSpend).toBeUndefined();
-    expect((await outcome(home)).props?.bankLinkSoon).toBe(false);
+    expect((await outcome(home)).props?.bankCannotLink).toBeNull();
   });
 });
 
@@ -224,33 +224,44 @@ describe("Home's next step with real banks", () => {
     data.loadComingUpCards.mockResolvedValue({ cards: [], today: "2026-12-04" });
   });
 
-  it.each(["none", "full"])("gives a student who cannot link (%s) a next step that needs no bank, and the coming-soon line", async (value) => {
+  // "full" is a pilot student with no room left, for example one who linked
+  // and then disconnected: Home says to ask for a new spot, since linking
+  // "opening to more students" would not be true for them.
+  it.each(["none", "full"])("gives a student who cannot link (%s) a next step that needs no bank, and says why", async (value) => {
     access(value);
     const props = (await outcome(home)).props;
     expect(props?.safeToSpend).toBeUndefined();
-    expect(props?.bankLinkSoon).toBe(true);
+    expect(props?.bankCannotLink).toBe(value);
     expect(props?.nextStep).toMatchObject({ id: "find_a_card", action: { label: "Take the card quiz", href: "/quiz" } });
   });
 
   it("gives a pilot student with room Link your bank, as before, and no coming-soon line", async () => {
     access("open");
     const props = (await outcome(home)).props;
-    expect(props).toMatchObject({ safeToSpend: null, bankLinkSoon: false });
+    expect(props).toMatchObject({ safeToSpend: null, bankCannotLink: null });
     expect(props?.nextStep).toMatchObject({ id: "link_bank" });
   });
 
   it("gives a linked student the bank's steps without asking the pilot", async () => {
     store.loadSafeToSpend.mockResolvedValue({ ok: true, value: { ...LINKED, accounts: [] } });
     const props = (await outcome(home)).props;
-    expect(props).toMatchObject({ bankLinkSoon: false, nextStep: { id: "check_budget" } });
+    expect(props).toMatchObject({ bankCannotLink: null, nextStep: { id: "check_budget" } });
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  // Anything but "open" or "full" reads as outside the pilot (lib/plaid/pilot.ts).
+  it.each([[null], [""], ["OPEN"], ["open "], [42], [{ value: "open" }], ["paused"]])("an unexpected pilot answer %j never offers Link", async (value) => {
+    access(value);
+    const props = (await outcome(home)).props;
+    expect(props).toMatchObject({ safeToSpend: undefined, bankCannotLink: "none" });
+    expect((props?.nextStep as { id: string }).id).not.toBe("link_bank");
   });
 
   it("leaves the step and the line out when the pilot cannot be read, rather than guess", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     rpc.mockResolvedValue({ data: null, error: { code: "08006", message: "connection failure" } });
     const props = (await outcome(home)).props;
-    expect(props).toMatchObject({ nextStep: null, bankLinkSoon: false });
+    expect(props).toMatchObject({ nextStep: null, bankCannotLink: null });
   });
 });
 

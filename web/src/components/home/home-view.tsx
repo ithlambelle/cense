@@ -55,9 +55,10 @@ type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 // not exist there). `safeToSpend` is the student's bank link (null: none yet,
 // so Home invites them); left out when safe to spend is off or they cannot
 // link one. `bankSandbox` is true on Plaid's test banks, which the invitation
-// says. `bankLinkSoon`: no bank and none can be linked yet (production, outside
-// the pilot or no room left), so one quiet line under the next step says
-// linking is coming, with no button. `comingUp` is Coming up's
+// says. `bankCannotLink`: no bank and none can be linked yet (production):
+// "none" outside the pilot, where linking is coming to more students, and
+// "full" for a pilot student with no room left, who needs a new spot from the
+// team. One quiet line under the next step says which, with no button. `comingUp` is Coming up's
 // rows (D1): the dates ahead, shown under the card module when there are any.
 // `today` is the student's calendar date (YYYY-MM-DD), for when a set-up
 // card's next statement closes; null when it could not be read.
@@ -79,7 +80,7 @@ export function HomeView({
   sampleStars,
   safeToSpend,
   bankSandbox = true,
-  bankLinkSoon = false,
+  bankCannotLink = null,
   comingUp = [],
   today = null,
   waitingOnLetter = [],
@@ -94,7 +95,7 @@ export function HomeView({
   sampleStars?: number;
   safeToSpend?: SafeToSpend | null;
   bankSandbox?: boolean;
-  bankLinkSoon?: boolean;
+  bankCannotLink?: "none" | "full" | null;
   comingUp?: ComingUpRow[];
   today?: string | null;
   waitingOnLetter?: readonly string[];
@@ -146,7 +147,11 @@ export function HomeView({
               <>
                 {money}
                 {nextStep ? <NextStepCard step={nextStep} /> : null}
-                {bankLinkSoon ? <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.linkSoon}</p> : null}
+                {bankCannotLink ? (
+                  <p className="text-body-s text-indigo-black/70">
+                    {bankCannotLink === "full" ? SAFE_TO_SPEND_COPY.linkFull : SAFE_TO_SPEND_COPY.linkSoon}
+                  </p>
+                ) : null}
               </>
             }
             ahead={<ComingUp rows={comingUp} />}

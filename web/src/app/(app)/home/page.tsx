@@ -16,17 +16,18 @@ import { loadApplicationDetail, loadComingUpCards, loadNextStepData, loadReminde
 
 export const metadata: Metadata = { title: "Home | CENSE" };
 
-// No bank, and none can be linked yet (Ben, Dec 4).
-const LINK_SOON = "link_soon";
+// No bank, and none can be linked yet (Ben, Dec 4): "none" outside the pilot,
+// "full" in it with no room left (their allowance or the team's budget used).
+type CannotLink = { cannotLink: "none" | "full" };
 
-type SafeToSpendCard = { value: SafeToSpend | null; sandbox: boolean } | typeof LINK_SOON | undefined;
+type SafeToSpendCard = { value: SafeToSpend | null; sandbox: boolean } | CannotLink | undefined;
 
 // Home's safe to spend card: the student's bank, null to invite them to link
 // one, or undefined to leave the card out. Left out when safe to spend is off
 // and when a read fails. In production a student with no bank who cannot link
-// one (not in the pilot, or no room left, lib/plaid/pilot.ts) gets LINK_SOON:
-// no card, as there is nothing to invite them to, but Home still finds them a
-// next step and says linking is coming. A student with a bank is never asked
+// one (not in the pilot, or no room left, lib/plaid/pilot.ts) gets which of
+// the two it is: no card, as there is nothing to invite them to, but Home
+// still finds them a next step and says why there is no Link. A student with a bank is never asked
 // about the pilot. `sandbox` picks the invitation's words.
 async function safeToSpendCard(student: Student): Promise<SafeToSpendCard> {
   const config = plaidConfig();
@@ -41,7 +42,7 @@ async function safeToSpendCard(student: Student): Promise<SafeToSpendCard> {
   if (loaded.value) return { value: loaded.value, sandbox };
   const access = await linkAccess(student, config);
   if (!access.ok) return undefined;
-  if (access.value !== "open") return LINK_SOON;
+  if (access.value !== "open") return { cannotLink: access.value };
   return { value: null, sandbox };
 }
 
@@ -85,8 +86,9 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
     otherDenied ? loadWaitingOnLetter(student) : [],
   ]);
   const [detail, settings] = detailAndSettings ?? [null, ALL_REMINDERS_ON];
-  const linkSoon = moneyCard === LINK_SOON;
-  const safeToSpend = linkSoon ? undefined : moneyCard;
+  const cannotLink = moneyCard && "cannotLink" in moneyCard ? moneyCard.cannotLink : null;
+  const linkClosed = cannotLink !== null;
+  const safeToSpend = moneyCard && "cannotLink" in moneyCard ? undefined : moneyCard;
   const celebrateId = params[CELEBRATE_PARAM];
   // Paychecks join once detected income is wired to the student's data (US-16).
   // With a bank linked, Coming up looks as many days ahead as the number says
@@ -99,11 +101,11 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
   // a bank yet still gets one: the rules skip Link your bank.
   const stepData = await nextStepData;
   const step =
-    stepData && (safeToSpend || linkSoon) && comingUpCards
+    stepData && (safeToSpend || linkClosed) && comingUpCards
       ? nextStep(
           nextStepInputs({
             safeToSpend: safeToSpend?.value ?? null,
-            canLink: !linkSoon,
+            canLink: !linkClosed,
             budgetChecked: stepData.budgetChecked,
             lastMonth: stepData.lastMonth,
             applications,
@@ -135,7 +137,7 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
       nextStep={step}
       safeToSpend={safeToSpend?.value}
       bankSandbox={safeToSpend?.sandbox ?? true}
-      bankLinkSoon={linkSoon}
+      bankCannotLink={cannotLink}
       comingUp={comingUp}
       today={comingUpCards?.today ?? null}
       waitingOnLetter={waitingOnLetter ?? []}

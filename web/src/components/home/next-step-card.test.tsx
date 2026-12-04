@@ -125,7 +125,7 @@ describe("Home with a next step", () => {
   // Production, outside the bank pilot (Ben, Dec 4): a real next step, then one
   // quiet line where the bank invite would be, with no button and no sandbox.
   it("a student who cannot link a bank yet gets a step that needs no bank and one quiet coming-soon line", () => {
-    render(<HomeView state={homeState([], NONE, 0)} initial="M" bankLinkSoon nextStep={nextStep({ ...inputs(), bank: null, canLink: false })} />);
+    render(<HomeView state={homeState([], NONE, 0)} initial="M" bankCannotLink="none" nextStep={nextStep({ ...inputs(), bank: null, canLink: false })} />);
     const step = screen.getByRole("region", { name: "Find a card that fits" });
     expect(within(step).getByRole("link", { name: "Take the card quiz" })).toBeTruthy();
     // It stands in for the quiz prompt, as it does for a pilot student.
@@ -139,8 +139,14 @@ describe("Home with a next step", () => {
     expect(screen.queryByText(/sandbox|test bank/i)).toBeNull();
   });
 
+  it("tells a pilot student with no room left to ask for a new spot, not that linking is coming", () => {
+    render(<HomeView state={homeState([], NONE, 0)} initial="M" bankCannotLink="full" nextStep={nextStep({ ...inputs(), bank: null, canLink: false })} />);
+    expect(screen.getByText("To link a bank, ask the Cense team for a new pilot spot.")).toBeTruthy();
+    expect(screen.queryByText(/opening to more students/)).toBeNull();
+  });
+
   it("shows the coming-soon line alone when no step is left", () => {
-    render(<HomeView state={homeState([], NONE, 0)} initial="M" bankLinkSoon nextStep={null} />);
+    render(<HomeView state={homeState([], NONE, 0)} initial="M" bankCannotLink="none" nextStep={null} />);
     expect(screen.queryByText("Your next step")).toBeNull();
     expect(screen.getByText("Bank linking is opening to more students soon.")).toBeTruthy();
   });

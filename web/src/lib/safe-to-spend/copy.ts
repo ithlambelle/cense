@@ -56,9 +56,12 @@ export const SAFE_TO_SPEND_COPY = {
   connectTrust: "Your bank sign-in goes through Plaid, not Cense.",
   // Plaid's notice (its launch checklist asks apps to give one before Link).
   plaidPrivacy: "How Plaid handles your data",
-  // Home, in production, for a student who cannot link a bank yet (outside
-  // the pilot, or no room left). One quiet line, no button (Ben, Dec 4).
+  // Home, in production, for a student who cannot link a bank yet. One quiet
+  // line, no button (Ben, Dec 4). linkSoon: outside the pilot. linkFull: in
+  // the pilot with no room left (their own allowance or the team's budget),
+  // so "opening to more students" would not be true for them.
   linkSoon: "Bank linking is opening to more students soon.",
+  linkFull: "To link a bank, ask the Cense team for a new pilot spot.",
   familyNote: "Family support counts as income.",
   setAsideTitle: "Anything to keep aside each month?",
   // D4 (Flow D, 709:1427).
