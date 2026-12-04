@@ -10,7 +10,7 @@ import { useState, type ComponentType, type SVGProps } from "react";
 
 import { ReminderArrival } from "@/components/home/reminder-arrival";
 import { BackLink } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { SENSITIVE, track } from "@/lib/analytics";
 import { dismiss, markAllRead, markPaid } from "@/lib/api-client/updates";
@@ -133,7 +133,7 @@ export function UpdatesView({
         </main>
         <SnoozeSheet target={snoozing} onClose={() => setSnoozing(null)} />
         {fromReminder ? <ReminderArrival kind={fromReminder} /> : null}
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

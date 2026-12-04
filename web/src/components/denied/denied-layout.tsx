@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { AppHeader } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { cn } from "@/lib/utils";
 
 // The frame around the rejection guide screens (Figma "Denial Overview").
@@ -25,7 +25,7 @@ export function DeniedLayout({
       <div className="flex w-full max-w-phone flex-col">
         <AppHeader backHref={backHref} backLabel={backLabel} />
         <main className={cn("stagger flex flex-1 flex-col gap-[18px] px-6 pt-4 pb-6", contentClassName)}>{children}</main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>
