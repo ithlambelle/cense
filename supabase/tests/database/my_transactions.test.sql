@@ -1,16 +1,17 @@
--- Created with Claude Code (2026-11-15). my_transactions(month)
--- (20261115120000_my_transactions.sql): who can call it, that a student sees
+-- Created with Claude Code (2026-11-15), updated 2026-12-04. my_transactions(month)
+-- (20261204130000_my_transactions.sql): who can call it, that a student sees
 -- only their own posted rows for that month, and that the rows flagged
 -- in_income and in_spending add up exactly to income_by_month() and
 -- spending_by_detailed_category(), so the list behind a number always matches
--- the number.
+-- the number. The flags are plaid.is_income and plaid.is_spending, so rows
+-- that only the bank's description decides are here too.
 -- Run with `npx supabase test db` on the local stack (CI does this in the e2e
 -- job). One transaction, rolled back at the end.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(12);
+select plan(16);
 
 insert into auth.users (id, email) values
   ('f0000000-0000-4000-8000-000000000001', 'tx-ana@example.com'),
@@ -52,23 +53,39 @@ insert into plaid.transactions (student_id, transaction_id, account_id, posted_o
   -- ben's
   ('f0000000-0000-4000-8000-000000000002', 'ben-groc', 'chk', pg_temp.last_month(6), 7700, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES', 'Star Market');
 
+-- Rows only the bank's description decides (20261116000000): a parent's Zelle
+-- and a Zelle payment out with no merchant name, a cash-out and a move to her
+-- own checking that say so only in the description.
+insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name, description, payment_app) values
+  ('f0000000-0000-4000-8000-000000000001', 'zelle-dad', 'chk', pg_temp.last_month(22), -50000, false, 'TRANSFER_IN', 'TRANSFER_IN_TRANSFER_IN_FROM_APPS', null, 'ZELLE PAYMENT FROM DAVID ROSS', 'zelle'),
+  ('f0000000-0000-4000-8000-000000000001', 'cashout-2', 'chk', pg_temp.last_month(23), -2500, false, 'TRANSFER_IN', 'TRANSFER_IN_TRANSFER_IN_FROM_APPS', null, 'VENMO CASHOUT', 'venmo'),
+  ('f0000000-0000-4000-8000-000000000001', 'zelle-out', 'chk', pg_temp.last_month(24), 3200, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', null, 'ZELLE PAYMENT TO MAYA PATEL', null),
+  ('f0000000-0000-4000-8000-000000000001', 'to-chk', 'chk', pg_temp.last_month(25), 2000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', null, 'ONLINE TRANSFER TO CHK 1234', null);
+
 -- Who can call it.
 select ok(not has_function_privilege('anon', 'public.my_transactions(date)', 'execute'), 'anon cannot call my_transactions');
 select ok(has_function_privilege('authenticated', 'public.my_transactions(date)', 'execute'), 'a signed-in student can');
+select ok((select prosecdef from pg_proc where oid = 'public.my_transactions(date)'::regprocedure), 'it runs as its owner, to read the private plaid schema');
+select ok((select proconfig @> array['search_path=""'] from pg_proc where oid = 'public.my_transactions(date)'::regprocedure), 'with an empty search_path');
+select ok(position('plaid.is_income' in pg_get_functiondef('public.my_transactions(date)'::regprocedure)) > 0
+  and position('plaid.is_spending' in pg_get_functiondef('public.my_transactions(date)'::regprocedure)) > 0,
+  'the flags are the shared rules, not a copy');
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub": "f0000000-0000-4000-8000-000000000001", "role": "authenticated"}';
 
-select is((select count(*)::int from public.my_transactions(pg_temp.last_month())), 16,
-  'ana sees her 16 posted rows for the month: no pending row, nothing from another month');
+select is((select count(*)::int from public.my_transactions(pg_temp.last_month())), 20,
+  'ana sees her 20 posted rows for the month: no pending row, nothing from another month');
 select is((select count(*)::int from public.my_transactions(pg_temp.last_month()) where transaction_id in ('pending', 'this-month', 'ben-groc')), 0,
   'never a pending row, another month or another student');
 select is((select array_agg(transaction_id order by transaction_id) from public.my_transactions(pg_temp.last_month()) where in_income),
-  array['deposit', 'from-mom', 'pay-1', 'pay-2'],
-  'income: wages, a deposit and family money; not a cash-out, savings or her own move');
+  array['deposit', 'from-mom', 'pay-1', 'pay-2', 'zelle-dad'],
+  'income: wages, a deposit and family money (named, or only in the description); not a cash-out, savings or her own move');
 select is((select array_agg(transaction_id order by transaction_id) from public.my_transactions(pg_temp.last_month()) where category = 'TRANSFER_OUT' and in_spending),
-  array['atm', 'rent', 'venmo'],
-  'money out that is spending: cash, rent by Zelle and a bare Venmo; not savings, no name or her own move');
+  array['atm', 'rent', 'venmo', 'zelle-out'],
+  'money out that is spending: cash, rent by Zelle, a bare Venmo and a Zelle the description names; not savings, no name or her own move');
+select is((select description from public.my_transactions(pg_temp.last_month()) where transaction_id = 'zelle-dad'), 'ZELLE PAYMENT FROM DAVID ROSS',
+  'the bank''s own description comes back, for a row with no merchant name');
 select is((select (-sum(amount_cents))::bigint from public.my_transactions(pg_temp.last_month()) where in_income),
   (select income_cents from public.income_by_month(3) where month = date_trunc('month', pg_temp.last_month())::date),
   'the income rows add up to income_by_month exactly');

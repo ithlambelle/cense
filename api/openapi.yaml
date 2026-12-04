@@ -1058,6 +1058,53 @@ components:
         - answers
         - recurrence
       additionalProperties: false
+    LineTransactions:
+      type: object
+      properties:
+        line:
+          type: string
+          enum:
+            - income
+            - rent_and_bills
+            - groceries
+            - transportation
+            - school_supplies
+            - health
+            - student_loans
+            - eating_out
+            - entertainment
+            - subscriptions
+            - shopping_and_personal_care
+            - travel
+            - other
+        month:
+          type: string
+          format: date
+        totalCents:
+          type: integer
+        transactions:
+          type: array
+          items:
+            type: object
+            properties:
+              postedOn:
+                type: string
+                format: date
+              name:
+                type: string
+              amountCents:
+                type: integer
+            required:
+              - postedOn
+              - name
+              - amountCents
+            additionalProperties: false
+      required:
+        - line
+        - month
+        - totalCents
+        - transactions
+      additionalProperties: false
     SavedGoal:
       type: object
       properties:
@@ -4003,6 +4050,74 @@ paths:
                 $ref: "#/components/schemas/Budget"
         "400":
           description: Unknown line
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /budget/lines/{line}/transactions/{month}:
+    get:
+      operationId: getLineTransactions
+      summary: Read the student's own posted transactions behind one line of the
+        budget for one month
+      description: "Opened only when the student taps Income or a spending line (D44).
+        The amounts add up to the line's bank number for that month: the same
+        rules as the totals (plaid.is_income, plaid.is_spending). Date, name and
+        amount only; never a transaction or account id."
+      security:
+        - studentSession: []
+      parameters:
+        - schema:
+            type: string
+            enum:
+              - income
+              - rent_and_bills
+              - groceries
+              - transportation
+              - school_supplies
+              - health
+              - student_loans
+              - eating_out
+              - entertainment
+              - subscriptions
+              - shopping_and_personal_care
+              - travel
+              - other
+          required: true
+          name: line
+          in: path
+        - schema:
+            type: string
+            format: date
+          required: true
+          name: month
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineTransactions"
+        "400":
+          description: Unknown line or month
           content:
             application/json:
               schema:
