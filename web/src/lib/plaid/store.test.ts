@@ -28,7 +28,15 @@ const TABLES: Record<string, unknown> = {
 function student(rpc: (name: string) => { data: unknown; error: { message: string } | null }): Student {
   const query = (table: string) => {
     const result = { data: TABLES[table], error: null };
-    const chain = { select: () => chain, eq: () => chain, order: () => Promise.resolve(result), maybeSingle: () => Promise.resolve(result) };
+    // Awaitable after .eq() too: bill_coverage is read with no .order(), and
+    // without this rent never reached the planner (audit of #191).
+    const chain: Record<string, unknown> = {
+      select: () => chain,
+      eq: () => chain,
+      order: () => Promise.resolve(result),
+      maybeSingle: () => Promise.resolve(result),
+      then: (resolve: (value: typeof result) => unknown, reject: (reason: unknown) => unknown) => Promise.resolve(result).then(resolve, reject),
+    };
     return chain;
   };
   return { studentId: "s1", email: null, supabase: { from: query, rpc: async (name: string) => rpc(name) } } as unknown as Student;
@@ -38,15 +46,18 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
   beforeEach(() => vi.stubEnv("SAFE_TO_SPEND_MODEL", "v2"));
   afterEach(() => vi.unstubAllEnvs());
 
-  it("a failed transactions read is income unknown with the cautious number, not today's model", async () => {
+  it("a failed transactions read is income unknown with $0, not today's model", async () => {
     const loaded = await loadSafeToSpend(student((name) => (name === "my_recent_transactions" ? { data: null, error: { message: "timeout" } } : { data: [], error: null })));
     expect(loaded.ok).toBe(true);
     const value = loaded.ok ? loaded.value! : null;
-    expect(value?.plan).toMatchObject({ incomeStatus: "read_failed", limitedBy: "no_income" });
-    // Counted $15,900 − rent $600 on the 1st, over 35 days: about $437 a day,
-    // the decision left to Ben, but never today's model: (15,900 − 600) ÷ 30 = $510.
-    expect(value?.dailyCents).toBe(value?.plan?.dailyCents);
-    expect(value?.dailyCents).not.toBe(51_000);
+    // The rent answer reached the planner.
+    expect(value?.bills).toEqual([{ bill: "rent", coveredBy: "me", monthlyCents: 60_000, dueDay: 1 }]);
+    expect(value?.plan).toMatchObject({ incomeStatus: "read_failed", limitedBy: "no_income", billsMonthlyCents: 60_000, dailyCents: 0 });
+    expect(value?.dailyCents).toBe(0);
+    // Today's model from the same rows would be (15,900 − 600) ÷ 30 = $510 a day.
+    vi.stubEnv("SAFE_TO_SPEND_MODEL", "");
+    const v1 = await loadSafeToSpend(student(() => ({ data: [], error: null })));
+    expect(v1.ok && v1.value?.dailyCents).toBe(51_000);
   });
 
   it("an empty read right after linking is still reading, not no income", async () => {
