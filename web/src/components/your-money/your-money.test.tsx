@@ -233,7 +233,7 @@ describe("Your money, Today (709:1520)", () => {
   it("says when cards, bills and the savings goal are more than checking", () => {
     render(<YourMoneyView tab="today" data={DATA} budget={null} today="2026-11-05" />);
     type("Savings goal", "5000");
-    expect(screen.getByText("Cards, bills and your savings goal are more than your checking.")).toBeTruthy();
+    expect(screen.getByText("Cards, bills and your savings goal are more than your everyday cash.")).toBeTruthy();
   });
 
   it("says the card balance is the total when there is more than one card", () => {
