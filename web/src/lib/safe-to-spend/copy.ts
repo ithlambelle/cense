@@ -50,6 +50,13 @@ export const SAFE_TO_SPEND_COPY = {
   connectAction: "Link your bank",
   connectSkip: "Skip for now",
   securedBy: "Secured by Plaid.",
+  // By the Link button (Ben, Dec 4): who takes the sign-in. Plaid Link takes
+  // it, or hands it to the bank's own site; either way it never reaches
+  // Cense. The Private row above already says we never see the login.
+  connectTrust: "Your bank sign-in goes through Plaid, not Cense.",
+  // Home, in production, for a student who cannot link a bank yet (outside
+  // the pilot, or no room left). One quiet line, no button (Ben, Dec 4).
+  linkSoon: "Bank linking is opening to more students soon.",
   familyNote: "Family support counts as income.",
   setAsideTitle: "Anything to keep aside each month?",
   // D4 (Flow D, 709:1427).

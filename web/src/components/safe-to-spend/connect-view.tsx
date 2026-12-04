@@ -101,6 +101,8 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
             ))}
           </ul>
           <div className="flex-1" />
+          {/* Who takes the bank sign-in, right above the button that opens it (Ben, Dec 4). */}
+          <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.connectTrust}</p>
           {note?.kind === "error" ? <ErrorMessage>{note.text}</ErrorMessage> : null}
           {note?.kind === "info" ? (
             <p role="status" className="text-body-s text-indigo-black">

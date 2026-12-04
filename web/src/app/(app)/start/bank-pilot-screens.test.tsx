@@ -210,6 +210,47 @@ describe("Home's safe to spend card", () => {
   it("leaves the card out, and still loads Home, when the pilot cannot be read", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "08006", message: "connection failure" } });
     expect((await outcome(home)).props?.safeToSpend).toBeUndefined();
+    expect((await outcome(home)).props?.bankLinkSoon).toBe(false);
+  });
+});
+
+// Outside the pilot (Ben, Dec 4): Home still has a next step, chosen by the
+// same rules without Link your bank, and says linking is coming.
+describe("Home's next step with real banks", () => {
+  const home = () => HomePage({ searchParams: Promise.resolve({}) } as never);
+  beforeEach(() => {
+    data.loadStudentSnapshot.mockResolvedValue({ applications: [], quiz: { kind: "quiz_unfinished" }, quizAnswered: 0 });
+    data.loadNextStepData.mockResolvedValue({ budgetChecked: false, lastMonth: null, goal: null } as never);
+    data.loadComingUpCards.mockResolvedValue({ cards: [], today: "2026-12-04" });
+  });
+
+  it.each(["none", "full"])("gives a student who cannot link (%s) a next step that needs no bank, and the coming-soon line", async (value) => {
+    access(value);
+    const props = (await outcome(home)).props;
+    expect(props?.safeToSpend).toBeUndefined();
+    expect(props?.bankLinkSoon).toBe(true);
+    expect(props?.nextStep).toMatchObject({ id: "find_a_card", action: { label: "Take the card quiz", href: "/quiz" } });
+  });
+
+  it("gives a pilot student with room Link your bank, as before, and no coming-soon line", async () => {
+    access("open");
+    const props = (await outcome(home)).props;
+    expect(props).toMatchObject({ safeToSpend: null, bankLinkSoon: false });
+    expect(props?.nextStep).toMatchObject({ id: "link_bank" });
+  });
+
+  it("gives a linked student the bank's steps without asking the pilot", async () => {
+    store.loadSafeToSpend.mockResolvedValue({ ok: true, value: { ...LINKED, accounts: [] } });
+    const props = (await outcome(home)).props;
+    expect(props).toMatchObject({ bankLinkSoon: false, nextStep: { id: "check_budget" } });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("leaves the step and the line out when the pilot cannot be read, rather than guess", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    rpc.mockResolvedValue({ data: null, error: { code: "08006", message: "connection failure" } });
+    const props = (await outcome(home)).props;
+    expect(props).toMatchObject({ nextStep: null, bankLinkSoon: false });
   });
 });
 

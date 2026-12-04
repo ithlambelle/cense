@@ -35,6 +35,7 @@ import { moneyAmount } from "@/lib/money";
 import { quizProgress } from "@/lib/quiz/progress";
 import { QUIZ_STEP_COUNT } from "@/lib/quiz/spending";
 import { applicationPath, cardPath, cardSetupPath, deniedPath, ROUTES, type ReminderKind } from "@/lib/routes";
+import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 import { UI_VERSION } from "@/lib/ui-version";
 import { cn } from "@/lib/utils";
 
@@ -54,7 +55,9 @@ type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 // not exist there). `safeToSpend` is the student's bank link (null: none yet,
 // so Home invites them); left out when safe to spend is off or they cannot
 // link one. `bankSandbox` is true on Plaid's test banks, which the invitation
-// says. `comingUp` is Coming up's
+// says. `bankLinkSoon`: no bank and none can be linked yet (production, outside
+// the pilot or no room left), so one quiet line under the next step says
+// linking is coming, with no button. `comingUp` is Coming up's
 // rows (D1): the dates ahead, shown under the card module when there are any.
 // `today` is the student's calendar date (YYYY-MM-DD), for when a set-up
 // card's next statement closes; null when it could not be read.
@@ -76,6 +79,7 @@ export function HomeView({
   sampleStars,
   safeToSpend,
   bankSandbox = true,
+  bankLinkSoon = false,
   comingUp = [],
   today = null,
   waitingOnLetter = [],
@@ -90,6 +94,7 @@ export function HomeView({
   sampleStars?: number;
   safeToSpend?: SafeToSpend | null;
   bankSandbox?: boolean;
+  bankLinkSoon?: boolean;
   comingUp?: ComingUpRow[];
   today?: string | null;
   waitingOnLetter?: readonly string[];
@@ -141,6 +146,7 @@ export function HomeView({
               <>
                 {money}
                 {nextStep ? <NextStepCard step={nextStep} /> : null}
+                {bankLinkSoon ? <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.linkSoon}</p> : null}
               </>
             }
             ahead={<ComingUp rows={comingUp} />}

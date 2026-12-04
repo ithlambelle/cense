@@ -34,6 +34,13 @@ describe("ConnectView", () => {
     ]);
   });
 
+  it("says the bank sign-in goes through Plaid, right above the button (Ben, Dec 4)", () => {
+    render(<ConnectView sandbox={false} />);
+    const trust = screen.getByText("Your bank sign-in goes through Plaid, not Cense.");
+    const button = screen.getByRole("button", { name: "Link your bank" });
+    expect(trust.nextElementSibling).toBe(button);
+  });
+
   it("offers Link your bank, Skip for now to Home, and no back arrow", () => {
     render(<ConnectView sandbox />);
     expect(screen.getByRole("button", { name: "Link your bank" })).toBeTruthy();
