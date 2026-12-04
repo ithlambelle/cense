@@ -42,3 +42,9 @@ export function safeIssuerUrl(value: string): string | null {
   }
   return url.protocol === "https:" ? url.toString() : null;
 }
+
+// A card the issuer no longer opens (openToNewApplicants false): kept in the
+// catalog so a student who has it can still find it, with no hand-off.
+export function closedLine(issuer: string): string {
+  return `${issuer} no longer takes applications for this card.`;
+}

@@ -598,6 +598,44 @@ describe("Your money, switching tabs while a save is on its way", () => {
     expect(last.setAsideCents).toBe(30000);
   });
 
+  // CI flake, Dec 3: This month opened before Today's phone save landed and
+  // kept showing the old Rent and bills for good, and Enter there saved it.
+  it("shows a phone bill saved on Today on This month when the save lands after the switch", async () => {
+    const phone = deferred();
+    saveSafeToSpendAnswers.mockReturnValueOnce(phone.promise);
+    render(<YourMoneyView tab="today" data={DATA} budget={budget({ bills: DATA.bills })} today="2026-11-05" />);
+    type("Phone each month", "45");
+    await commit("Phone each month");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("link", { name: "This month" }));
+    });
+    const rent = () => screen.getByLabelText("Rent and bills each month") as HTMLInputElement;
+    expect(rent().value).toBe("740");
+    await act(async () => phone.resolve({ kind: "ok", data: DATA }));
+    expect(rent().value).toBe("745");
+    expect(hero().textContent).toContain("$735");
+    // Nothing was typed on the line, so Enter there saves nothing.
+    await commit("Rent and bills each month");
+    expect(saveBudgetLine).not.toHaveBeenCalled();
+  });
+
+  it("shows a savings goal saved on This month on Today when the save lands after the switch", async () => {
+    const goal = deferred();
+    saveSafeToSpendAnswers.mockReturnValueOnce(goal.promise);
+    render(<YourMoneyView tab="month" data={DATA} budget={budget()} today="2026-11-05" />);
+    type("Savings goal", "300");
+    await commit("Savings goal");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("link", { name: "Today" }));
+    });
+    await act(async () => goal.resolve({ kind: "ok", data: DATA }));
+    expect((screen.getByLabelText("Savings goal") as HTMLInputElement).value).toBe("300");
+    // 2,100 - 240 - 650 - 40 - 300 = 870 left
+    expect(screen.getByRole("list", { name: "From you" }).textContent).toContain("$870");
+    await commit("Savings goal");
+    expect(saveSafeToSpendAnswers).toHaveBeenCalledTimes(1);
+  });
+
   it("runs a save from one tab only after the other tab's save is done", async () => {
     const rent = deferred();
     saveSafeToSpendAnswers.mockReturnValueOnce(rent.promise);
