@@ -15,7 +15,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(68);
+select plan(78);
 
 -- ana and ben have a linked bank, cap fills up to the limit, nobank has none,
 -- and relink disconnects and links a new bank while a sync is in flight.
@@ -97,9 +97,72 @@ select ok(not has_function_privilege('anon', 'public.apply_plaid_transactions_sy
 select ok(has_function_privilege('service_role', 'public.apply_plaid_transactions_sync_as(uuid, text, text, jsonb, jsonb, jsonb, text)', 'execute'),
   'the server can save');
 -- Long digit runs keep only their last 4 (account and reference numbers).
-select is(plaid.mask_digit_runs('ACH DEBIT 004417839921'), 'ACH DEBIT ****9921', 'a 12-digit number keeps only its last 4');
-select is(plaid.mask_digit_runs('STORE 02134 ZIP 12345'), 'STORE 02134 ZIP 12345', 'runs of 5 or fewer digits are kept');
-select is(plaid.mask_digit_runs(plaid.mask_digit_runs('REF 123456')), 'REF ****3456', 'masking twice changes nothing');
+select is(plaid.mask_digit_runs('ACH DEBIT 004417839921'), 'ACH DEBIT …9921', 'a 12-digit number keeps only its last 4');
+select is(plaid.mask_digit_runs('STORE 02134 ZIP 12345 ON 2026-12-04'), 'STORE 02134 ZIP 12345 ON 2026-12-04',
+  'runs of 5 or fewer digits and dashed dates are kept');
+select is(plaid.mask_digit_runs(plaid.mask_digit_runs('REF 123456')), 'REF …3456', 'masking twice changes nothing');
+select is(plaid.mask_digit_runs('CARD 4111 1111 1111 1111 / ACCT 0044-1783-9921'), 'CARD …1111 / ACCT …9921',
+  'a number written in groups is masked as one number');
+select is(plaid.mask_digit_runs('REF ４４１７８３９９２１'), 'REF …９９２１', 'full-width digits are masked too');
+-- Right after a letter, "*" or "#" the number keeps its last 4 with no "…",
+-- so "TO X1234..." still reads as the student's own account and "ZELLE123..."
+-- does not turn into the word ZELLE.
+select is(plaid.mask_digit_runs('TO X123456789 / #1234567 / *00123456 / ZELLE123456789'), 'TO X6789 / #4567 / *3456 / ZELLE6789',
+  'a number after a letter, "*" or "#" keeps its last 4 with nothing added');
+select is((select count(*)::int from unnest(array['ACH DEBIT 004417839921', 'CARD 4111 1111 1111 1111', '12 3456 789', '123456 78 901',
+    'TO X123456789', 'x****99211234', 'é123456', '…123456', repeat('9', 1000), repeat('d', 195) || '4111111111111111']) d
+  where plaid.mask_digit_runs(plaid.mask_digit_runs(d)) is distinct from plaid.mask_digit_runs(d)
+     or char_length(plaid.mask_digit_runs(d)) > char_length(d)
+     or plaid.mask_digit_runs(d) ~ '[0-9０-９]{5}'), 0,
+  'masking is idempotent, never lengthens text, and never leaves 5 digits in a row');
+
+-- Masked text classifies exactly like the original: every rule that reads
+-- the text (own account, cash-out, payment app, income, spending) gives the
+-- same answer for each description, as money in and as money out.
+create temp table mask_cases on commit drop as
+select d, money.cents, money.category, money.detail, merchant
+from unnest(array[
+  'PAYROLL FROM ACME CORP TO 000123456789',
+  'ZELLE PAYMENT FROM JANE DOE TO 4417839921',
+  'ZELLE PAYMENT TO MAYA PATEL 0044-1783-9921',
+  'PAYMENT TO 000123456789 MAYA',
+  'ONLINE TRANSFER TO X123456789',
+  'TRANSFER FROM X 123456 DAD',
+  'TRANSFER FROM #1234567',
+  'TRANSFER TO *00123456',
+  'TRANSFER FROM MY 123456789',
+  'TRANSFER FROM CHK 4111 1111 1111 1111',
+  'TRANSFER FROM 4111 1111 1111 1111 ACME',
+  'ZELLE123456789 FROM MOM',
+  'VENMO 123456 CASHOUT',
+  'VENMO123456CASHOUT',
+  'TOPUP123456 FROM SAM',
+  'DEPOSIT FROM ４４１７８３９９２１ ACME',
+  'TO123456 SAM',
+  'REF#123456 FROM LEE'
+]) d,
+(values (-5000, 'TRANSFER_IN', 'TRANSFER_IN_ACCOUNT_TRANSFER'), (5000, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER')) money(cents, category, detail),
+unnest(array[null, 'ZELLE 123456789']) merchant;
+create function pg_temp.mask_row(p_description text, p_merchant text, p_cents int, p_category text, p_detail text)
+returns plaid.transactions language sql as $$
+  select jsonb_populate_record(null::plaid.transactions, jsonb_build_object('transaction_id', 'm', 'account_id', 'acc-1',
+    'posted_on', current_date, 'amount_cents', p_cents, 'pending', false, 'category', p_category, 'category_detailed', p_detail,
+    'merchant_name', p_merchant, 'description', p_description));
+$$;
+create function pg_temp.verdicts(p_description text, p_merchant text, p_cents int, p_category text, p_detail text)
+returns text language sql as $$
+  select concat_ws(',', plaid.names_own_account(p_description), plaid.is_cash_out(concat_ws(' ', p_merchant, p_description)),
+    plaid.payment_app_of(r), plaid.is_income(r), plaid.is_spending(r))
+  from pg_temp.mask_row(p_description, p_merchant, p_cents, p_category, p_detail) r;
+$$;
+select is((select count(*)::int from mask_cases
+  where pg_temp.verdicts(d, merchant, cents, category, detail)
+    is distinct from pg_temp.verdicts(plaid.mask_digit_runs(d), plaid.mask_digit_runs(merchant), cents, category, detail)), 0,
+  'masked descriptions and merchant names classify exactly like the originals');
+select is((select count(*)::int from mask_cases where plaid.mask_digit_runs(d) = d), 0, 'and every one of them was masked');
+select is(plaid.is_income(pg_temp.mask_row(plaid.mask_digit_runs('PAYROLL FROM ACME CORP TO 000123456789'), null, -5000,
+    'TRANSFER_IN', 'TRANSFER_IN_ACCOUNT_TRANSFER')), true,
+  'payroll paid "to" a long account number still counts as income once masked');
 -- Rows stay while the bank is linked (20261119000000): no delete by age.
 select ok(to_regprocedure('public.purge_old_plaid_transactions()') is null, 'there is no daily purge by age');
 
@@ -237,6 +300,26 @@ reset role;
 select is((select count(*)::int from plaid.transactions
            where student_id = 'd0000000-0000-4000-8000-000000000005' and transaction_id = 'pending-1'), 0,
   'and the removed pending row does not come back');
+
+-- Masking runs before the cut to each column's length, so a number at the
+-- edge never leaves its first digits and a full-length field never grows past
+-- its check (which would refuse every later sync for that student).
+set local role authenticated;
+set local "request.jwt.claims" to '{"sub": "d0000000-0000-4000-8000-000000000005", "role": "authenticated"}';
+select is(pg_temp.save('item-new', 'C2', jsonb_build_array(
+    pg_temp.txn('long-1', 1, 100) || jsonb_build_object('description', 'ACH DEBIT ' || repeat('X', 183) || ' 123456',
+      'merchant_name', repeat('M', 92) || ' 1234567', 'counterparty_name', repeat('P', 84) || ' 4111 1111 1111 1111'),
+    pg_temp.txn('long-2', 1, 100) || jsonb_build_object('description', repeat('d', 195) || ' 4111111111111111',
+      'merchant_name', repeat('m', 95) || '4111111111111111')),
+  '[]', '[]', 'C3'), true, 'full-length fields ending in long numbers are saved');
+reset role;
+select is((select string_agg(transaction_id || ' ' || char_length(description) || ' ' || char_length(merchant_name)
+    || ' ' || coalesce(char_length(counterparty_name)::text, '-'), '; ' order by transaction_id)
+  from plaid.transactions where transaction_id in ('long-1', 'long-2')), 'long-1 199 98 90; long-2 200 99 -',
+  'each fits its column once masked');
+select is((select count(*)::int from plaid.transactions where transaction_id in ('long-1', 'long-2')
+    and concat_ws(' ', description, merchant_name, counterparty_name) ~ '[0-9]{5}'), 0,
+  'and no number cut at the edge keeps its first digits');
 
 -- a student calling the save directly with the public key is refused
 set local role authenticated;
