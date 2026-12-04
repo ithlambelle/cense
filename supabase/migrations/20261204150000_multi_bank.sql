@@ -267,7 +267,8 @@ create policy "Students can read their own account choices"
 -- answers. unique_violation (23505) when the Item or the institution is
 -- already the caller's; the app then removes the new Item at Plaid. 22023 for
 -- a value not shaped like a sealed token (20261117110000), 54000 past 10
--- banks. Calls for the same student run one at a time.
+-- banks. Calls for the same student run one at a time, and never alongside a
+-- disconnect.
 drop function if exists public.save_bank_link(text, text, text);
 create or replace function public.save_bank_link(p_item_id text, p_token_ciphertext text, p_institution_name text, p_institution_id text)
 returns uuid
@@ -285,7 +286,9 @@ begin
   if p_token_ciphertext is null or p_token_ciphertext !~ '^v1\.[A-Za-z0-9_-]{39,}$' then
     raise exception 'not a sealed token' using errcode = '22023';
   end if;
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('save_bank_link:' || v_student::text, 0));
+  -- the same lock as disconnecting, so a bank added while the last one is
+  -- disconnected waits for it instead of losing its bank_links row
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('disconnect_bank_link:' || v_student::text, 0));
   if (select count(*) from plaid.items where student_id = v_student) >= 10 then
     raise exception 'too many banks' using errcode = '54000';
   end if;

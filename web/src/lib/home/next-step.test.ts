@@ -239,6 +239,19 @@ describe("nextStepInputs", () => {
     expect(inputs.goal).toEqual({ preset: "emergency_fund", name: "Emergency fund", accepted: false });
   });
 
+  it("savings is what the student does not count in safe to spend (Dec 4): a counted money market is not savings, an unticked checking is", () => {
+    const chosen = {
+      ...money,
+      accounts: [
+        { name: "Checking", mask: "0000", kind: "cash", balanceCents: 124_000, counted: false },
+        { name: "Saving", mask: "1111", kind: "other", balanceCents: 50_000, counted: false },
+        { name: "Money market", mask: "2222", kind: "other", balanceCents: 10_000, counted: true },
+        { name: "Card", mask: "3333", kind: "card", balanceCents: 31_000, counted: null },
+      ],
+    } as SafeToSpend;
+    expect(nextStepInputs({ ...base, safeToSpend: chosen }).bank?.savingsCents).toBe(174_000);
+  });
+
   it("no savings account is null, not $0; no bank is null; a budget with no bank data is no month", () => {
     const checkingOnly = { ...money, accounts: money.accounts.filter((account) => account.kind === "cash") };
     const inputs = nextStepInputs({ ...base, safeToSpend: checkingOnly, budgetChecked: false, lastMonth: { ...budget, hasBankData: false } });

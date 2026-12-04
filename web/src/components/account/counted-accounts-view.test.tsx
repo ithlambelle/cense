@@ -103,11 +103,22 @@ describe("Safe to spend (Settings)", () => {
     expect(replace.mock.calls[0][0]).toContain(encodeURIComponent("/settings/safe-to-spend"));
   });
 
-  it("waits for a refresh before offering a box on an account read before Dec 4", () => {
+  it("reads a bank linked before Dec 4 again on open, so its box can be changed, saying so meanwhile", async () => {
     const legacy = { ...DATA, accounts: [{ ...DATA.accounts[0], accountId: null, subtype: null }] };
-    render(<CountedAccountsView data={legacy} save={vi.fn()} />);
-    const checkbox = screen.getByRole("checkbox", { name: COUNT_LABEL }) as HTMLInputElement;
-    expect(checkbox.checked).toBe(true);
-    expect(checkbox.disabled).toBe(true);
+    const read = vi.fn(async () => ({ kind: "ok" as const, data: DATA }));
+    render(<CountedAccountsView data={legacy} save={vi.fn()} refresh={read} />);
+    expect((screen.getByRole("checkbox", { name: COUNT_LABEL }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("Reading your accounts…");
+    await act(async () => {});
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("never reads again when every account already has its id", () => {
+    const read = vi.fn();
+    render(<CountedAccountsView data={DATA} save={vi.fn()} refresh={read} />);
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

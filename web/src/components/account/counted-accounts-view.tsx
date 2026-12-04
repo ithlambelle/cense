@@ -7,12 +7,12 @@
 // with no Save button. No Figma frame yet. A card is not a choice: its balance
 // owed is always subtracted, so it shows as a fixed line.
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { AppHeader } from "@/components/ui/app-header";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { SENSITIVE } from "@/lib/analytics";
-import { saveAccountCounted, type SafeToSpendData } from "@/lib/api-client/safe-to-spend";
+import { refreshBank, saveAccountCounted, type SafeToSpendData } from "@/lib/api-client/safe-to-spend";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -30,9 +30,10 @@ type Props = {
   data: SafeToSpendData;
   // Replaced in tests, so they never call the API.
   save?: typeof saveAccountCounted;
+  refresh?: typeof refreshBank;
 };
 
-export function CountedAccountsView({ data, save = saveAccountCounted }: Props) {
+export function CountedAccountsView({ data, save = saveAccountCounted, refresh = refreshBank }: Props) {
   const router = useRouter();
   // The choices as last saved (or being saved), by account id.
   const [counted, setCounted] = useState<Record<string, boolean>>(() =>
@@ -41,6 +42,21 @@ export function CountedAccountsView({ data, save = saveAccountCounted }: Props) 
   // Accounts whose save is in flight; each is locked until its answer arrives.
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  // An account read before Dec 4 has no Plaid id, so its box cannot be
+  // changed until the bank is read again: read it now, once, rather than
+  // leave a box that does nothing.
+  const unread = data.accounts.some((account) => account.kind !== "card" && !account.accountId);
+  const [reading, setReading] = useState(unread);
+  // Once per visit, however often the screen draws again.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!unread || started.current) return;
+    started.current = true;
+    void refresh().then((result) => {
+      setReading(false);
+      if (result.kind === "ok") router.refresh();
+    });
+  }, [unread, refresh, router]);
 
   function setPending(accountId: string, pending: boolean) {
     setSaving((current) => {
@@ -100,6 +116,11 @@ export function CountedAccountsView({ data, save = saveAccountCounted }: Props) 
               </section>
             );
           })}
+          {reading ? (
+            <p role="status" className="text-body-s text-indigo-black/75">
+              Reading your accounts…
+            </p>
+          ) : null}
           {error ? <ErrorMessage>{error}</ErrorMessage> : null}
         </main>
       </div>

@@ -112,6 +112,29 @@ describe("POST /bank-link", () => {
     expect(plaid.exchangePublicToken).not.toHaveBeenCalled();
   });
 
+  it("reads a bank linked before Dec 4 (no institution id yet) first, so the same bank is refused before a slot or an exchange", async () => {
+    const legacy = { ...LINKED, institutionId: null };
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [legacy] });
+    plaid.getAccounts.mockResolvedValue({ ok: true, data: { ...ACCOUNTS.data, item: { institution_name: "First Platypus Bank", institution_id: "ins_1" } } });
+    const response = await post({ publicToken: "public-sandbox-good", institutionId: "ins_1" });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatchObject({ code: "already_linked" });
+    // its institution is saved with its balances, so the database's own check covers it from now on
+    expect(store.saveBalances).toHaveBeenCalledWith(expect.anything(), legacy.bankId, expect.any(Array), "ins_1");
+    expect(plaid.exchangePublicToken).not.toHaveBeenCalled();
+    expect(store.saveBankLink).not.toHaveBeenCalled();
+  });
+
+  it("catches the same bank after the exchange too when Link gave no institution, for a bank linked before Dec 4", async () => {
+    const legacy = { ...LINKED, institutionId: null };
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [legacy] });
+    plaid.getAccounts.mockResolvedValue({ ok: true, data: { ...ACCOUNTS.data, item: { institution_name: "First Platypus Bank", institution_id: "ins_1" } } });
+    const response = await post({ publicToken: "public-sandbox-good" });
+    expect(response.status).toBe(409);
+    expect(plaid.removeItem).toHaveBeenCalledWith(CONFIG, "access-sandbox-new");
+    expect(store.saveBankLink).not.toHaveBeenCalled();
+  });
+
   it("removes the new Item when Plaid says it is a bank already linked, though Link said otherwise", async () => {
     store.readAccessTokens.mockResolvedValue({ ok: true, value: [LINKED] });
     plaid.getAccounts.mockResolvedValue({ ...ACCOUNTS, data: { ...ACCOUNTS.data, item: { institution_name: "First Platypus Bank", institution_id: "ins_1" } } });

@@ -63,10 +63,22 @@ export async function POST(request: Request): Promise<Response> {
   if (access.value === "none") return pilotOnly();
 
   // Before the slot and the exchange: the same bank again, or too many.
-  const linked = await readAccessTokens(student, null);
+  const linked = await readAccessTokens(student, config);
   if (!linked.ok) return databaseError("bank_link_read", linked.error);
   if (linked.value.length >= MAX_BANKS) return bankLimit();
   const institutionIds = new Set(linked.value.map((item) => item.institutionId).filter((id) => id !== null));
+  // A bank linked before Dec 4 has no institution id until it is read again,
+  // and the database's duplicate check skips it, so it is read now: otherwise
+  // the same bank could be linked twice and its money counted twice.
+  for (const item of linked.value) {
+    if (item.institutionId !== null || item.kind !== "token") continue;
+    const read = await getAccounts(config, item.accessToken);
+    const found = read.ok ? read.data.item.institution_id?.trim().slice(0, 100) || null : null;
+    if (!read.ok || !found) continue;
+    institutionIds.add(found);
+    const kept = await saveBalances(student, item.bankId, balanceRows(read.data.accounts), found);
+    if (!kept.ok) return databaseError("bank_balances_save", kept.error);
+  }
   if (parsed.data.institutionId && institutionIds.has(parsed.data.institutionId)) return alreadyLinked();
 
   // Last step before Plaid makes an access token, which counts against the

@@ -171,7 +171,11 @@ export function nextStepInputs({
   quiz: NextStepInputs["quiz"];
   goal: Goal | null;
 }): NextStepInputs {
-  const savings = safeToSpend?.accounts.filter((account) => account.kind === "other") ?? [];
+  // Savings: the accounts not counted in safe to spend (the student's choice
+  // or the default, Dec 4), so a counted money market account is never also
+  // "your savings". A row read before Dec 4 has no choice yet: kind other.
+  const savings =
+    safeToSpend?.accounts.filter((account) => account.kind !== "card" && (account.counted === false || (account.counted == null && account.kind === "other"))) ?? [];
   const spent = lastMonth ? [...lastMonth.needs, ...lastMonth.wants].reduce((sum, line) => sum + line.amountCents, 0) : 0;
   return {
     bank: safeToSpend && {
