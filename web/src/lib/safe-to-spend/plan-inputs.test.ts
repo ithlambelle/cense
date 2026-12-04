@@ -28,11 +28,11 @@ describe("incomeFromTransactions", () => {
 
   it("is too new right after linking: no rows, or under three weeks of history", () => {
     expect(MIN_HISTORY_DAYS).toBe(21);
-    expect(incomeFromTransactions([], "2026-12-03")).toEqual({ income: [], incomeRead: "too_new" });
+    expect(incomeFromTransactions([], "2026-12-03")).toEqual({ income: [], foundBills: [], incomeRead: "too_new" });
     // Oldest Nov 20: 13 days. A pending row alone never counts as history.
     expect(incomeFromTransactions([row("2026-11-20", 2_000, { category: "FOOD_AND_DRINK" }), row("2026-10-01", -50_000, { pending: true })], "2026-12-03").incomeRead).toBe("too_new");
     // Oldest Nov 12: 21 days is enough, and no paycheck is no income.
-    expect(incomeFromTransactions([row("2026-11-12", 2_000, { category: "FOOD_AND_DRINK" })], "2026-12-03")).toEqual({ income: [], incomeRead: "ok" });
+    expect(incomeFromTransactions([row("2026-11-12", 2_000, { category: "FOOD_AND_DRINK" })], "2026-12-03")).toEqual({ income: [], foundBills: [], incomeRead: "ok" });
   });
 });
 

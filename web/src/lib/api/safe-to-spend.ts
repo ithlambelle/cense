@@ -14,7 +14,7 @@ import {
   type Bill,
   type CoveredBy,
 } from "@/lib/safe-to-spend/compute";
-import { planSafeToSpend, type IncomeStream, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
+import { planSafeToSpend, type FoundBill, type IncomeStream, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 
 extendZodWithOpenApi(z);
 
@@ -164,9 +164,14 @@ export const safeToSpendPlanSchema = z
     ),
     incomeMonthlyCents: z.int(),
     billsMonthlyCents: z.int(),
+    // Monthly payments found in the bank that no answer covers (rent sent by
+    // Zelle, a subscription, a loan), each with its next date.
+    foundBills: z.array(z.strictObject({ name: z.string(), amountCents: z.int(), nextDate: isoDate })),
+    foundBillsMonthlyCents: z.int(),
     savingsMonthlyCents: z.int(),
-    // Income − bills − savings a month; below 0 is short. Null with no income.
-    leftMonthlyCents: z.int().nullable(),
+    // Income − bills − found bills − savings a month; below 0 is short. With
+    // no income found, income is $0.
+    leftMonthlyCents: z.int(),
     daysPerMonth: z.number(),
     paceDailyCents: z.int().nullable(),
     cashCents: z.int(),
@@ -180,6 +185,7 @@ export const safeToSpendPlanSchema = z
     protecting: z
       .discriminatedUnion("kind", [
         z.strictObject({ kind: z.literal("bill"), bill: billSchema, amountCents: z.int(), date: isoDate }),
+        z.strictObject({ kind: z.literal("found"), name: z.string(), amountCents: z.int(), date: isoDate }),
         z.strictObject({ kind: z.literal("cards"), amountCents: z.int() }),
         z.strictObject({ kind: z.literal("overdrawn"), amountCents: z.int() }),
         z.strictObject({ kind: z.literal("savings"), amountCents: z.int() }),
@@ -322,7 +328,7 @@ export function safeToSpendFromRows(
   today: string = todayDate(),
   // Safe to spend v2's extra inputs, read only when it is on and the student
   // has answered (loadSafeToSpend). Left out: today's model.
-  v2?: { income: IncomeStream[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null },
+  v2?: { income: IncomeStream[]; foundBills?: FoundBill[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null },
 ): SafeToSpend {
   const banks = [...bankRows]
     .sort((a, b) => Date.parse(a.linked_at) - Date.parse(b.linked_at) || a.id.localeCompare(b.id))

@@ -21,7 +21,7 @@ import { parseAmount, refreshBank, saveSafeToSpendAnswers, type SafeToSpendData 
 import { cardNameLine, cardsTotalLine, ordinalDay, YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
-import { BILL_COPY, PLAN_COPY, planHeadline, SAFE_TO_SPEND_COPY, windowLeftLabel } from "@/lib/safe-to-spend/copy";
+import { BILL_COPY, foundBillsLine, PLAN_COPY, planHeadline, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 import { billTimesDue, computeSafeToSpend, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useNow } from "@/lib/use-now";
@@ -106,11 +106,8 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
   // after each save, so a typed amount shows in it once saved.
   const plan = data.plan;
   // The total under From you, and the number beside it.
-  const total = plan
-    ? plan.leftMonthlyCents !== null
-      ? { label: PLAN_COPY.leftEachMonth, cents: plan.leftMonthlyCents }
-      : { label: windowLeftLabel(plan), cents: plan.windowLeftCents }
-    : { label: `Left for ${sum.days} days`, cents: sum.leftCents };
+  const total = plan ? { label: PLAN_COPY.leftEachMonth, cents: plan.leftMonthlyCents } : { label: `Left for ${sum.days} days`, cents: sum.leftCents };
+  const cardCents = plan ? plan.cardCents : sum.cardCents;
   const dailyCents = plan ? plan.dailyCents : sum.dailyCents;
 
   // Saves run one after another in the page's queue, each with the fields as
@@ -216,7 +213,11 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
         {broken ? <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.lastNumbers}</p> : null}
         <ul aria-labelledby="from-bank" className="flex flex-col gap-2">
           <ReadRow label={YOUR_MONEY_COPY.cash} value={moneyAmount(plan ? plan.cashCents : sum.cashCents)} />
-          <ReadRow label={cards.length === 1 ? YOUR_MONEY_COPY.card : YOUR_MONEY_COPY.cards} sub={cardSub} value={minusMoney(plan ? plan.cardCents : sum.cardCents)} />
+          {/* $0 owed is "$0", never "−$0" (walk, Dec 4: no card left after a disconnect). */}
+          <ReadRow label={cards.length === 1 ? YOUR_MONEY_COPY.card : YOUR_MONEY_COPY.cards} sub={cardSub} value={cardCents === 0 ? moneyAmount(0) : minusMoney(cardCents)} />
+          {plan && plan.foundBills.length > 0 ? (
+            <ReadRow label={PLAN_COPY.foundBills} sub={foundBillsLine(plan)} value={minusMoney(plan.foundBillsMonthlyCents)} />
+          ) : null}
         </ul>
       </section>
 

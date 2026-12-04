@@ -17,7 +17,7 @@ import {
 import type { RecurringTransaction } from "@/lib/budget/recurring";
 import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
 import { safeToSpendModel } from "@/lib/safe-to-spend/model";
-import { spentThisMonth, type IncomeStream } from "@/lib/safe-to-spend/plan";
+import { spentThisMonth, type FoundBill, type IncomeStream } from "@/lib/safe-to-spend/plan";
 import { incomeFromTransactions, monthTransactions, type MyTransactionRow } from "@/lib/safe-to-spend/plan-inputs";
 
 import type { PlaidConfig } from "./config";
@@ -70,17 +70,17 @@ async function planInputs(
   student: Student,
   today: string,
   bills: BillAnswer[],
-): Promise<{ income: IncomeStream[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null }> {
+): Promise<{ income: IncomeStream[]; foundBills: FoundBill[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null }> {
   const [rows, month] = await Promise.all([
     recentTransactions(student, V2_READ_DAYS),
     student.supabase.rpc("my_transactions", { p_month: `${today.slice(0, 7)}-01` }),
   ]);
   if (!rows.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "transactions" }));
   if (month.error) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "month" }));
-  const income = rows.ok ? incomeFromTransactions(rows.value, today) : { income: [], incomeRead: "failed" as const };
+  const income = rows.ok ? incomeFromTransactions(rows.value, today) : { income: [], foundBills: [], incomeRead: "failed" as const };
   return {
     ...income,
-    spentThisMonthCents: month.error ? null : spentThisMonth(monthTransactions((month.data ?? []) as MyTransactionRow[]), bills),
+    spentThisMonthCents: month.error ? null : spentThisMonth(monthTransactions((month.data ?? []) as MyTransactionRow[]), bills, income.foundBills),
   };
 }
 

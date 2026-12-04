@@ -5,7 +5,7 @@ import "server-only";
 
 import { detectRecurringTransactions, type RecurringTransaction } from "@/lib/budget/recurring";
 
-import { incomeStreams, withPendingPaychecks, type IncomeStream, type MonthTransaction } from "./plan";
+import { foundBillsFrom, incomeStreams, withPendingPaychecks, type FoundBill, type IncomeStream, type MonthTransaction } from "./plan";
 
 // Less history than this (right after linking, before Plaid's first full
 // sync) is too little to say there is no paycheck: income is unknown, not
@@ -14,18 +14,20 @@ export const MIN_HISTORY_DAYS = 21;
 
 const DAY_MS = 86_400_000;
 
-export type IncomeRead = { income: IncomeStream[]; incomeRead: "ok" | "too_new" };
+export type IncomeRead = { income: IncomeStream[]; foundBills: FoundBill[]; incomeRead: "ok" | "too_new" };
 
 // The income streams on a schedule, with any paycheck already pending moved
-// past, or "too_new" when the bank has not sent three weeks yet.
+// past, and the monthly bills found, or "too_new" when the bank has not sent
+// three weeks yet.
 export function incomeFromTransactions(rows: readonly RecurringTransaction[], today: string): IncomeRead {
   const posted = rows.filter((row) => !row.pending);
   const oldest = posted.reduce<string | null>((min, row) => (min === null || row.posted_on < min ? row.posted_on : min), null);
   if (oldest === null || (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${oldest}T00:00:00Z`)) / DAY_MS < MIN_HISTORY_DAYS) {
-    return { income: [], incomeRead: "too_new" };
+    return { income: [], foundBills: [], incomeRead: "too_new" };
   }
   const pending = rows.filter((row) => row.pending && row.amount_cents < 0 && (row.category === "INCOME" || row.category === "TRANSFER_IN"));
-  return { income: withPendingPaychecks(incomeStreams(detectRecurringTransactions(rows, today)), pending), incomeRead: "ok" };
+  const candidates = detectRecurringTransactions(rows, today);
+  return { income: withPendingPaychecks(incomeStreams(candidates), pending), foundBills: foundBillsFrom(candidates), incomeRead: "ok" };
 }
 
 // my_transactions() rows (bigint amounts may arrive as strings).

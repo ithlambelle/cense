@@ -100,7 +100,21 @@ export const PLAN_COPY = {
   leftEachMonth: "Left each month",
   pace: "Your pace",
   coveringCards: "Covering your card balance",
+  // Monthly payments found in the bank that no answer covers.
+  foundBills: "Bills we found",
+  // Ben, Dec 4: "estimate the lowest... and then note that clearly".
+  lowestPay: "Counted at your lowest pay, so you’re never short. Extra pay is a bonus.",
 } as const;
+
+// The detector names a payment sent by transfer "Recurring payment".
+const GENERIC_FOUND = "Recurring payment";
+
+// "Recurring payment and Spotify": the found bills by name.
+export function foundBillsLine(plan: SafeToSpendPlan): string | null {
+  const names = plan.foundBills.map((bill) => bill.name);
+  if (names.length === 0) return null;
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
 
 // A stream's row: "$1,000 twice a month". Weekly and every two weeks say how
 // many paychecks a month are counted, since some months have more:
@@ -113,15 +127,6 @@ export function streamLine(stream: PlanStream): string {
 // "Left ÷ 30.4 days", "Left ÷ 35 days".
 export function perDayLine(days: number): string {
   return `Left ÷ ${days} days`;
-}
-
-// "Bills until Jan 7", or with the savings goal in it "Bills and savings until Jan 7".
-export function windowBillsLabel(plan: SafeToSpendPlan): string {
-  return `${plan.savingsMonthlyCents > 0 ? "Bills and savings" : "Bills"} until ${shortDate(plan.windowEnd)}`;
-}
-
-export function windowLeftLabel(plan: SafeToSpendPlan): string {
-  return `Left until ${shortDate(plan.windowEnd)}`;
 }
 
 // "Keeping $650 for rent on Jan 1", or null when nothing is being kept.
@@ -137,6 +142,8 @@ export function protectingLine(plan: SafeToSpendPlan): string | null {
       return `Keeping ${moneyAmount(kept.amountCents)} for your savings goal`;
     case "undated":
       return `Keeping ${moneyAmount(kept.amountCents)} a month for ${BILL_COPY[kept.bill].label.toLowerCase()}`;
+    case "found":
+      return `Keeping ${moneyAmount(kept.amountCents)} for ${kept.name === GENERIC_FOUND ? "a payment" : kept.name} on ${shortDate(kept.date)}`;
     default:
       return `Keeping ${moneyAmount(kept.amountCents)} for ${BILL_COPY[kept.bill].label.toLowerCase()} on ${shortDate(kept.date)}`;
   }
@@ -158,11 +165,10 @@ export function planHeadline(plan: SafeToSpendPlan): string {
 // At most three short notes under How it adds up (ruthless brevity).
 export function planNotes(plan: SafeToSpendPlan): string[] {
   const notes: string[] = [];
-  // With no income used, the headline is about income, so what is kept back
-  // is a note; an overdrawn balance is already the headline.
-  const kept = plan.limitedBy === "no_income" && plan.protecting?.kind !== "overdrawn" ? protectingLine(plan) : null;
-  if (kept) notes.push(kept);
+  // With no income used, the number is $0 and the headline says why; an
+  // overdrawn balance takes the headline, so the income line is a note.
   if (plan.protecting?.kind === "overdrawn" && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
+  if (plan.incomeFound) notes.push(PLAN_COPY.lowestPay);
   if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS) {
     notes.push(`${dollarsDown(plan.beyondCushionCents)} beyond your bill cushion isn’t counted`);
   }

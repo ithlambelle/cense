@@ -1069,12 +1069,29 @@ components:
           type: integer
         billsMonthlyCents:
           type: integer
+        foundBills:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              amountCents:
+                type: integer
+              nextDate:
+                type: string
+                format: date
+            required:
+              - name
+              - amountCents
+              - nextDate
+            additionalProperties: false
+        foundBillsMonthlyCents:
+          type: integer
         savingsMonthlyCents:
           type: integer
         leftMonthlyCents:
-          type:
-            - integer
-            - "null"
+          type: integer
         daysPerMonth:
           type: number
         paceDailyCents:
@@ -1120,6 +1137,25 @@ components:
               required:
                 - kind
                 - bill
+                - amountCents
+                - date
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - found
+                name:
+                  type: string
+                amountCents:
+                  type: integer
+                date:
+                  type: string
+                  format: date
+              required:
+                - kind
+                - name
                 - amountCents
                 - date
               additionalProperties: false
@@ -1203,6 +1239,8 @@ components:
         - streams
         - incomeMonthlyCents
         - billsMonthlyCents
+        - foundBills
+        - foundBillsMonthlyCents
         - savingsMonthlyCents
         - leftMonthlyCents
         - daysPerMonth

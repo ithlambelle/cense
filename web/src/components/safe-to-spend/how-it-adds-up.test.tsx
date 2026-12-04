@@ -195,7 +195,8 @@ describe("How it adds up, v2", () => {
       { label: "Safe to spendLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
     ]);
     // Cushion 51,407¢ → $514; over pace 30,000 − 4 × 1,348.68 = 24,605¢ → $246.
-    expect(notes()).toEqual(["$514 beyond your bill cushion isn’t counted", "$246 over pace this month"]);
+    // The lowest-pay note first (Ben, Dec 4), at most three notes.
+    expect(notes()).toEqual(["Counted at your lowest pay, so you’re never short. Extra pay is a bonus.", "$514 beyond your bill cushion isn’t counted", "$246 over pace this month"]);
   });
 
   it("Maya on Dec 31 with $560: the number keeps rent covered and says so", () => {
@@ -209,19 +210,42 @@ describe("How it adds up, v2", () => {
     ]);
   });
 
-  it("Jordan: no paycheck found, so cash − cards − bills until the window's end, spread over it", () => {
+  it("Jordan: no paycheck found, so pay is $0 and so is the number; cash is never spread", () => {
     const bills: BillAnswer[] = [{ bill: "rent", coveredBy: "me", monthlyCents: 60000, dueDay: 1 }, ...NO_BILLS];
     const plan = planSafeToSpend({ today: "2026-12-04", accounts: [{ kind: "cash", counted: true, balanceCents: 90000 }], bills, savingsMonthlyCents: 0, income: [], spentThisMonthCents: null });
+    // $0: open on arrival, so a $0 never looks broken.
     render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={bills} today="2026-12-04" />);
-    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     expect(amounts()).toEqual([
-      { label: "Cash in checking", value: "$900" },
-      { label: "Card balance", value: "$0" },
-      { label: "Bills until Jan 7Rent", value: "−$600" },
-      { label: "Left until Jan 7", value: "$300" },
-      { label: "Safe to spendLeft ÷ 35 days", value: "$8.57\u00a0a\u00a0day" },
+      { label: "PayWe couldn’t find your paycheck", value: "$0" },
+      { label: "Bills each monthRent", value: "−$600" },
+      { label: "Savings goal", value: "$0" },
+      { label: "Left each month", value: "−$600" },
+      { label: "Safe to spendWe couldn’t find your paycheck", value: "$0\u00a0a\u00a0day" },
     ]);
-    expect(notes()).toEqual(["Keeping $600 for rent on Jan 1"]);
+    expect(screen.queryByRole("list", { name: "About this number" })).toBeNull();
+  });
+
+  it("bills found in the bank are their own line, by name", () => {
+    const plan = planSafeToSpend({
+      today: "2026-12-04",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 64000 }],
+      bills: NO_BILLS,
+      savingsMonthlyCents: 0,
+      income: [{ name: "Campus Dining", familySupport: false, amountCents: 60000, cadence: "biweekly", nextDate: "2026-12-11" }],
+      foundBills: [
+        { name: "Recurring payment", amountCents: 65000, nextDate: "2027-01-01", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" },
+        { name: "Spotify", amountCents: 1200, nextDate: "2026-12-14", categoryDetailed: null },
+      ],
+      spentThisMonthCents: null,
+    });
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={NO_BILLS} today="2026-12-04" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    expect(amounts().slice(0, 4)).toEqual([
+      { label: "Pay$600 every two weeks, counted 2 a month", value: "$1,200" },
+      { label: "Bills each month", value: "$0" },
+      { label: "Bills we foundRecurring payment and Spotify", value: "−$662" },
+      { label: "Savings goal", value: "$0" },
+    ]);
   });
 
   it("Your money, Today shows the plan's number and total, not today's model's", async () => {

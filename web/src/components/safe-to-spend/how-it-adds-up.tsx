@@ -16,8 +16,8 @@
 //
 // Safe to spend v2 (SAFE_TO_SPEND_MODEL=v2): with `plan`, every line is a
 // field of the planner's output instead (lib/safe-to-spend/plan.ts): pay -
-// bills - savings goal = left each month, then / 30.4 days. With no paycheck
-// found: cash - cards - bills until the look-ahead's last day, spread over it.
+// bills - bills we found - savings goal = left each month, then / 30.4 days.
+// With no paycheck found, pay is $0 and so is the number.
 import ChevronDown from "@gravity-ui/icons/ChevronDown";
 import { useId, useState } from "react";
 
@@ -25,16 +25,7 @@ import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
 import { SENSITIVE } from "@/lib/analytics";
 import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
-import {
-  BILL_COPY,
-  PLAN_COPY,
-  perDayLine,
-  planNotes,
-  protectingLine,
-  streamLine,
-  windowBillsLabel,
-  windowLeftLabel,
-} from "@/lib/safe-to-spend/copy";
+import { BILL_COPY, foundBillsLine, incomeLine, PLAN_COPY, perDayLine, planNotes, protectingLine, streamLine } from "@/lib/safe-to-spend/copy";
 import { billCents, billTimesDue, type BillAnswer, type SafeToSpendSum } from "@/lib/safe-to-spend/compute";
 import type { SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 import { cn } from "@/lib/utils";
@@ -85,41 +76,35 @@ function sumWorking(sum: SafeToSpendSum, cardCount: number, bills: BillAnswer[],
   };
 }
 
-// The v2 plan's working: every amount is one of its fields.
-function planWorking(plan: SafeToSpendPlan, cardCount: number, bills: BillAnswer[]): Working {
-  const notes = planNotes(plan);
-  if (plan.incomeFound && plan.leftMonthlyCents !== null) {
-    const left = plan.leftMonthlyCents;
-    return {
-      lines: [
-        ...plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) })),
-        { label: PLAN_COPY.billsEachMonth, sub: paidBillsLine(bills), value: minus(plan.billsMonthlyCents) },
-        { label: YOUR_MONEY_COPY.setAside, value: minus(plan.savingsMonthlyCents) },
-      ],
-      total: { label: PLAN_COPY.leftEachMonth, value: signedMoney(left) },
-      pace: plan.limitedBy === "safety" && plan.paceDailyCents !== null ? { cents: plan.paceDailyCents, sub: perDayLine(plan.daysPerMonth) } : undefined,
-      daily: {
-        cents: plan.dailyCents,
-        sub:
-          plan.limitedBy === "safety"
+// The v2 plan's working: every amount is one of its fields. With no paycheck
+// found, pay is $0 and the number is $0 (Ben, Dec 4): cash is never spread.
+function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[]): Working {
+  const left = plan.leftMonthlyCents;
+  const pay: Line[] = plan.incomeFound
+    ? plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) }))
+    : [{ label: PLAN_COPY.pay, sub: incomeLine(plan), value: moneyAmount(0) }];
+  const found: Line[] = plan.foundBills.length > 0 ? [{ label: PLAN_COPY.foundBills, sub: foundBillsLine(plan), value: minus(plan.foundBillsMonthlyCents) }] : [];
+  return {
+    lines: [
+      ...pay,
+      { label: PLAN_COPY.billsEachMonth, sub: paidBillsLine(bills), value: minus(plan.billsMonthlyCents) },
+      ...found,
+      { label: YOUR_MONEY_COPY.setAside, value: minus(plan.savingsMonthlyCents) },
+    ],
+    total: { label: PLAN_COPY.leftEachMonth, value: signedMoney(left) },
+    pace: plan.limitedBy === "safety" && plan.paceDailyCents !== null ? { cents: plan.paceDailyCents, sub: perDayLine(plan.daysPerMonth) } : undefined,
+    daily: {
+      cents: plan.dailyCents,
+      sub:
+        plan.limitedBy === "no_income"
+          ? incomeLine(plan)
+          : plan.limitedBy === "safety"
             ? (protectingLine(plan) ?? perDayLine(plan.daysPerMonth))
             : left < 0
               ? YOUR_MONEY_COPY.neverBelowZero
               : perDayLine(plan.daysPerMonth),
-      },
-      notes,
-    };
-  }
-  return {
-    lines: [
-      { label: YOUR_MONEY_COPY.cash, value: signedMoney(plan.cashCents) },
-      { label: cardCount > 1 ? YOUR_MONEY_COPY.cards : YOUR_MONEY_COPY.card, value: minus(plan.cardCents) },
-      { label: windowBillsLabel(plan), sub: paidBillsLine(bills), value: minus(plan.heldInWindowCents) },
-    ],
-    total: { label: windowLeftLabel(plan), value: signedMoney(plan.windowLeftCents) },
-    daily: { cents: plan.dailyCents, sub: plan.windowLeftCents < 0 ? YOUR_MONEY_COPY.neverBelowZero : perDayLine(plan.windowDays) },
-    // "We couldn't find your paycheck" is the line under the number itself.
-    notes,
+    },
+    notes: planNotes(plan),
   };
 }
 
@@ -143,7 +128,7 @@ export function HowItAddsUp({
   plan?: SafeToSpendPlan;
 }) {
   const id = useId();
-  const working = plan ? planWorking(plan, cardCount, bills) : sumWorking(sum, cardCount, bills, today);
+  const working = plan ? planWorking(plan, bills) : sumWorking(sum, cardCount, bills, today);
   // Open on arrival when the number is $0; the student can still close it.
   const [open, setOpen] = useState(openAtZero && working.daily.cents === 0);
   const lines = working.lines;

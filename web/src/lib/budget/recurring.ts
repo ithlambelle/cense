@@ -23,6 +23,10 @@ export type RecurringCandidate = {
   amountCents: number;
   // The smallest amount matched (never under 70% of amountCents).
   lowestCents: number;
+  // Plaid's detailed category of the latest payment, when it has one: safe
+  // to spend v2 leaves out a found bill the student already answered for
+  // (rent, phone), by this category.
+  categoryDetailed?: string;
   nextDate: string;
   occurrences: number;
 } & (
@@ -112,7 +116,7 @@ function plusMonths(day: number, months: number): number {
 export function detectRecurringTransactions(rows: readonly RecurringTransaction[], asOf: string): RecurringCandidate[] {
   const today = dayOf(asOf);
   if (today === null) throw new RangeError("Expected a valid YYYY-MM-DD date");
-  type Observation = { day: number; amount: number; name: string };
+  type Observation = { day: number; amount: number; name: string; detail: string | null };
   type Group = { kind: RecurringCandidate["kind"]; familySupport: boolean; unnamed: boolean; observations: Observation[] };
   const groups = new Map<string, Group>();
   const transfers = new Map<number, Map<number, Set<string>>>();
@@ -185,7 +189,7 @@ export function detectRecurringTransactions(rows: readonly RecurringTransaction[
     const unnamed = !knownSource;
     const identity = JSON.stringify([row.account_id, kind, source, ...(unnamed || familySupport ? [unnamed, familySupport] : [])]);
     const group = groups.get(identity) ?? { kind, familySupport, unnamed, observations: [] };
-    group.observations.push({ day, amount, name });
+    group.observations.push({ day, amount, name, detail: detail ?? null });
     groups.set(identity, group);
   }
 
@@ -257,7 +261,7 @@ function estimateCandidate(
   identity: string,
   kind: RecurringCandidate["kind"],
   familySupport: boolean,
-  observations: { day: number; amount: number; name: string }[],
+  observations: { day: number; amount: number; name: string; detail: string | null }[],
   today: number,
 ): RecurringCandidate | undefined {
   if (observations.length < 3) return;
@@ -272,6 +276,7 @@ function estimateCandidate(
     key: createHash("sha256").update(identity).digest("hex"),
     name: last.name, kind, amountCents, lowestCents: amounts[0], occurrences: observations.length,
     ...(familySupport ? { familySupport: true } as const : {}),
+    ...(last.detail ? { categoryDetailed: last.detail } : {}),
   };
   const dates = observations.map(({ day }) => day);
   const semi = kind === "income" ? semimonthlyFit(dates, today) : undefined;

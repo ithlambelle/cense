@@ -20,8 +20,10 @@ import {
   paydaysBetween,
   planSafeToSpend,
   spentThisMonth,
-  noIncomeStartingCents,
   PAYCHECK_AMOUNT,
+  foundBillsFrom,
+  uncoveredFoundBills,
+  type FoundBill,
   withPendingPaychecks,
   type IncomeStream,
   type MonthTransaction,
@@ -121,7 +123,7 @@ describe("Jordan, gig pay with no schedule", () => {
     expect(incomeStreams(detectRecurringTransactions(rows, "2026-12-04"))).toEqual([]);
   });
 
-  it("the number comes from the look-ahead alone: cash minus the window's bills, spread over it", () => {
+  it("with no paycheck found the number is $0: cash is never spread as a budget (Ben, Dec 4)", () => {
     const result = plan({
       today: "2026-12-04",
       accounts: [cash(90_000)],
@@ -129,17 +131,20 @@ describe("Jordan, gig pay with no schedule", () => {
       income: incomeStreams(detectRecurringTransactions(rows, "2026-12-04")),
       spentThisMonthCents: 5_000,
     });
-    // No income: 35 days, Dec 4 to Jan 7. (90,000 − 60,000) ÷ 35 = 857.1¢.
+    // No income: pay is $0, so left each month is −$600 and the number $0.
+    // The look-ahead still runs (35 days, Dec 4 to Jan 7) to name what cash holds.
     expect(result).toMatchObject({
       incomeFound: false,
       limitedBy: "no_income",
-      leftMonthlyCents: null,
+      incomeMonthlyCents: 0,
+      leftMonthlyCents: -60_000,
       paceDailyCents: null,
       windowEnd: "2027-01-07",
       windowDays: 35,
       heldInWindowCents: 60_000,
       windowLeftCents: 30_000,
-      dailyCents: 857,
+      safetyDailyCents: 857,
+      dailyCents: 0,
       protecting: { kind: "bill", bill: "rent", amountCents: 60_000, date: "2027-01-01" },
       beyondCushionCents: null,
       // No pace to be over.
@@ -276,7 +281,7 @@ describe("schedules", () => {
   it("spreads a bill with no date (tuition) and the savings goal day by day", () => {
     const result = plan({ today: "2026-12-04", accounts: [cash(100_000)], bills: [due("tuition", 30_400, null)], savingsMonthlyCents: 3_040 });
     // 33,440 ÷ 30.4 = 1,100¢ a day for 35 days = 38,500. (100,000 − 38,500) ÷ 35 = 1,757.1¢.
-    expect(result).toMatchObject({ heldInWindowCents: 38_500, windowLeftCents: 61_500, dailyCents: 1_757 });
+    expect(result).toMatchObject({ heldInWindowCents: 38_500, windowLeftCents: 61_500, safetyDailyCents: 1_757 });
   });
 });
 
@@ -349,10 +354,11 @@ describe("income unknown", () => {
   it.each([
     ["failed", "read_failed"],
     ["too_new", "reading"],
-  ] as const)("a %s read uses no income, the cautious number, and says so", (incomeRead, incomeStatus) => {
-    const result = plan({ today: "2026-12-04", accounts: [cash(90_000)], bills: [due("rent", 60_000, 1)], income: [job], incomeRead });
-    // As Jordan: (90,000 − 60,000) ÷ 35 = 857.1¢, never today's model's savings-inflated number.
-    expect(result).toMatchObject({ incomeStatus, incomeFound: false, limitedBy: "no_income", dailyCents: 857, streams: [] });
+  ] as const)("a %s read uses no income, so $0, and says so", (incomeRead, incomeStatus) => {
+    const found = [{ name: "Spotify", amountCents: 1_200, nextDate: "2026-12-14", categoryDetailed: null }];
+    const result = plan({ today: "2026-12-04", accounts: [cash(90_000)], bills: [due("rent", 60_000, 1)], income: [job], foundBills: found, incomeRead });
+    // Never today's model's savings-inflated number, and found bills wait for a read too.
+    expect(result).toMatchObject({ incomeStatus, incomeFound: false, limitedBy: "no_income", dailyCents: 0, streams: [], foundBills: [] });
   });
 
   it("a read with no paycheck found is not_found", () => {
@@ -362,18 +368,19 @@ describe("income unknown", () => {
 });
 
 describe("decisions for Ben, one place each", () => {
-  it("no paycheck found: every counted dollar is spread over 35 days ($15,500 + $300 → $451 a day)", () => {
-    expect(noIncomeStartingCents(1_580_000)).toBe(1_580_000);
+  it("no paycheck found: $15,500 counted is $0 a day, never $451 (Ben, Dec 4: \"unacceptable\")", () => {
     const result = plan({ today: "2026-12-04", accounts: [{ kind: "other", counted: true, balanceCents: 1_550_000 }, cash(30_000)] });
-    // (1,550,000 + 30,000) ÷ 35 = 45,142.9¢: $451.42 a day.
-    expect(result.dailyCents).toBe(45_142);
+    expect(result).toMatchObject({ dailyCents: 0, limitedBy: "no_income", incomeStatus: "not_found" });
+    // No cliff: $200 a month of family money and no income at all both give $0.
+    const family: IncomeStream = { name: "Family support", familySupport: true, amountCents: 20_000, cadence: "monthly", nextDate: "2026-12-20" };
+    expect(plan({ today: "2026-12-04", accounts: [cash(1_580_000)], bills: [due("groceries", 27_000, null)], income: [family] }).dailyCents).toBe(0);
   });
 
-  it("a paycheck is the detector's median until Ben chooses the lowest", () => {
-    expect(PAYCHECK_AMOUNT).toBe("median");
+  it("a paycheck is the lowest the detector matched (Ben, Dec 4)", () => {
+    expect(PAYCHECK_AMOUNT).toBe("lowest");
     expect(
       incomeStreams([{ key: "a", name: "Cafe", kind: "income", amountCents: 52_000, lowestCents: 40_000, nextDate: "2026-12-04", occurrences: 3, cadence: "biweekly" }])[0].amountCents,
-    ).toBe(52_000);
+    ).toBe(40_000);
   });
 });
 
@@ -579,15 +586,12 @@ describe("properties over six months", () => {
     }
   });
 
-  it("with no income, spending exactly the number covers every bill in the look-ahead, then reaches $0", () => {
-    // No money comes in, so the cash is spread over each 35-day window and
-    // runs down. Every bill inside the first window is covered; after that the
-    // number falls toward $0 and says so, because nothing is assumed to come.
+  it("with no income the number is $0 every day, however much cash", () => {
+    // No money comes in, so nothing is spread: the cash is a cushion.
     const sim: Sim = { name: "no income", checking: 400_000, bills: [due("rent", 60_000, 1), due("phone", 4_000, 12)], savings: 5_000, pays: [] };
     const days = simulate(sim, "2026-12-04", 182);
     for (const day of days.slice(0, LOOKAHEAD_DAYS)) expect(day.balance, day.date).toBeGreaterThanOrEqual(-1e-6);
-    for (let d = 1; d < days.length; d += 1) expect(days[d].dailyCents).toBeLessThanOrEqual(days[d - 1].dailyCents + 1);
-    expect(days[days.length - 1].dailyCents).toBe(0);
+    for (const day of days) expect(day.dailyCents, day.date).toBe(0);
   });
 
   it("random students: never below $0 when the first day can be covered", () => {
@@ -632,8 +636,82 @@ describe("incomeStreams", () => {
         { key: "c", name: "Netflix", kind: "bill", amountCents: 1_500, lowestCents: 1_500, nextDate: "2026-12-20", occurrences: 3, cadence: "monthly" },
       ]),
     ).toEqual([
-      { name: "Payroll", familySupport: false, amountCents: 60_000, nextDate: "2026-12-15", cadence: "semimonthly", paydayDays: [1, 15] },
+      { name: "Payroll", familySupport: false, amountCents: 58_000, nextDate: "2026-12-15", cadence: "semimonthly", paydayDays: [1, 15] },
       { name: "Family support", familySupport: true, amountCents: 30_000, nextDate: "2027-01-01", cadence: "monthly" },
     ]);
+  });
+});
+
+// Walk, Dec 4: rent sent by Zelle is not one of the reading's five bills, so
+// "Looks right" left it out and the number was $30.59 a day instead of
+// $9.21. The detector found it as a monthly bill; the planner now counts
+// every monthly bill found that no answer covers.
+describe("bills found in the bank", () => {
+  const zelleRent: FoundBill = { name: "Recurring payment", amountCents: 65_000, nextDate: "2027-01-01", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" };
+  const spotify: FoundBill = { name: "Spotify", amountCents: 1_200, nextDate: "2026-12-14", categoryDetailed: "ENTERTAINMENT_MUSIC_AND_AUDIO" };
+  const job: IncomeStream = { name: "Campus Dining", familySupport: false, amountCents: 60_000, cadence: "biweekly", nextDate: "2026-12-11" };
+  const groceries: BillAnswer = { bill: "groceries", coveredBy: "me", monthlyCents: 27_000, dueDay: null };
+
+  it("only monthly bills: weekly and every-two-weeks habits are left to the number", () => {
+    expect(
+      foundBillsFrom([
+        { key: "a", name: "Recurring payment", kind: "bill", amountCents: 65_000, lowestCents: 65_000, nextDate: "2027-01-01", occurrences: 5, cadence: "monthly", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" },
+        { key: "b", name: "Trader Joe's", kind: "bill", amountCents: 5_500, lowestCents: 5_000, nextDate: "2026-12-08", occurrences: 16, cadence: "weekly" },
+        { key: "c", name: "Campus Dining", kind: "income", amountCents: 60_000, lowestCents: 60_000, nextDate: "2026-12-11", occurrences: 9, cadence: "biweekly" },
+      ]),
+    ).toEqual([zelleRent]);
+  });
+
+  it("the walk's student: $1,200 pay − $270 groceries − $650 Zelle rent − $12 Spotify = $268 a month, $8.81 a day", () => {
+    const result = plan({ today: "2026-12-04", accounts: [cash(64_000), { kind: "card", counted: false, balanceCents: 31_000 }], bills: [groceries], income: [job], foundBills: [zelleRent, spotify] });
+    // 26,800 ÷ 30.4 = 881.57¢.
+    expect(result).toMatchObject({ foundBillsMonthlyCents: 66_200, leftMonthlyCents: 26_800, paceDailyCents: 881 });
+    expect(result.foundBills).toEqual([
+      { name: "Recurring payment", amountCents: 65_000, nextDate: "2027-01-01" },
+      { name: "Spotify", amountCents: 1_200, nextDate: "2026-12-14" },
+    ]);
+    // The look-ahead takes Spotify on Dec 14 and Jan 14 and rent on Jan 1.
+    expect(result.heldInWindowCents).toBeGreaterThanOrEqual(65_000 + 2 * 1_200);
+    expect(result.dailyCents).toBeLessThanOrEqual(881);
+  });
+
+  it("is the answered bill when the student answered for it: by category, or within 10% and 5 days", () => {
+    const rent = due("rent", 65_000, 1);
+    expect(uncoveredFoundBills([zelleRent], [rent])).toEqual([]);
+    // $680 on the 3rd is still the $650 rent due the 1st; $800 is not.
+    expect(uncoveredFoundBills([{ ...zelleRent, amountCents: 68_000, nextDate: "2027-01-03" }], [rent])).toEqual([]);
+    expect(uncoveredFoundBills([{ ...zelleRent, amountCents: 80_000 }], [rent])).toHaveLength(1);
+    // Day 30 and day 2 are 3 days apart around the month's end.
+    expect(uncoveredFoundBills([{ ...zelleRent, nextDate: "2026-12-30" }], [due("rent", 65_000, 2)])).toEqual([]);
+    // The phone bill on its own category, even at another amount (the student pays $80 and is paid back half).
+    const verizon: FoundBill = { name: "Verizon", amountCents: 8_000, nextDate: "2026-12-20", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" };
+    expect(uncoveredFoundBills([verizon], [{ bill: "phone", coveredBy: "split", monthlyCents: 4_000, dueDay: 20 }])).toEqual([]);
+    // Family covering the phone is still an answer for it.
+    expect(uncoveredFoundBills([verizon], [{ bill: "phone", coveredBy: "family", monthlyCents: null, dueDay: null }])).toEqual([]);
+    // One answer covers one found bill: two $650 payments are one rent and one more bill.
+    expect(uncoveredFoundBills([zelleRent, { ...zelleRent, name: "Other" }], [rent])).toHaveLength(1);
+  });
+
+  it("a found bill already late is kept back today, and names itself when it holds the number down", () => {
+    const result = plan({ today: "2026-12-04", accounts: [cash(70_000)], income: [job], foundBills: [{ ...zelleRent, nextDate: "2026-12-02" }] });
+    expect(result.protecting).toEqual({ kind: "found", name: "Recurring payment", amountCents: 65_000, date: "2026-12-04" });
+    expect(result.limitedBy).toBe("safety");
+  });
+
+  it("spending this month leaves out payments of found bills, which the pace already budgets", () => {
+    const rows: MonthTransaction[] = [
+      { postedOn: "2026-12-01", amountCents: 65_000, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER", inSpending: true },
+      { postedOn: "2026-12-02", amountCents: 1_800, category: "FOOD_AND_DRINK", categoryDetailed: "FOOD_AND_DRINK_RESTAURANT", inSpending: true },
+    ];
+    expect(spentThisMonth(rows, [], [zelleRent])).toBe(1_800);
+    expect(spentThisMonth(rows, [], [])).toBe(66_800);
+  });
+
+  it("adding a found bill never raises the number", () => {
+    for (const balance of [0, 20_000, 64_000, 300_000, 1_550_000]) {
+      const base = plan({ today: "2026-12-04", accounts: [cash(balance)], bills: [groceries], income: [job] });
+      const more = plan({ today: "2026-12-04", accounts: [cash(balance)], bills: [groceries], income: [job], foundBills: [zelleRent, spotify] });
+      expect(more.dailyCents, String(balance)).toBeLessThanOrEqual(base.dailyCents);
+    }
   });
 });

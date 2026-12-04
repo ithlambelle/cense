@@ -1245,8 +1245,15 @@ export interface components {
             }[];
             incomeMonthlyCents: number;
             billsMonthlyCents: number;
+            foundBills: {
+                name: string;
+                amountCents: number;
+                /** Format: date */
+                nextDate: string;
+            }[];
+            foundBillsMonthlyCents: number;
             savingsMonthlyCents: number;
-            leftMonthlyCents: number | null;
+            leftMonthlyCents: number;
             daysPerMonth: number;
             paceDailyCents: number | null;
             cashCents: number;
@@ -1262,6 +1269,13 @@ export interface components {
                 kind: "bill";
                 /** @enum {string} */
                 bill: "rent" | "phone" | "tuition" | "groceries" | "car";
+                amountCents: number;
+                /** Format: date */
+                date: string;
+            } | {
+                /** @enum {string} */
+                kind: "found";
+                name: string;
                 amountCents: number;
                 /** Format: date */
                 date: string;
