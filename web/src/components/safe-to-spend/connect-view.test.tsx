@@ -28,9 +28,9 @@ describe("ConnectView", () => {
     expect(screen.getByText("So Cense can find your next step and what’s safe to spend.")).toBeTruthy();
     const rows = within(screen.getByRole("list", { name: "What Cense reads and keeps" })).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
-      "Read onlyWe read balances and keep up to 2 years of transactions to find your bills and income. We can’t move money.",
+      "Read onlyWe read balances and up to 2 years of transactions to find your bills and income. We can’t move money.",
       "PrivateWe never see your bank login.",
-      "Yours to deleteDisconnect anytime and we delete it all.",
+      "Yours to deleteWe keep it only while you’re linked. Disconnect anytime and we delete it all.",
     ]);
   });
 

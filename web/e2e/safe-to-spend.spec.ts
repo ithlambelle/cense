@@ -292,9 +292,9 @@ test("Link your bank: the three rows survive a reload, and Skip for now goes Hom
     await expect(page.getByText("So Cense can find your next step and what’s safe to spend.")).toBeVisible();
     await expect(rows).toHaveCount(3);
     const drawn = [
-      ["Read only", "We read balances and keep up to 2 years of transactions to find your bills and income. We can’t move money."],
+      ["Read only", "We read balances and up to 2 years of transactions to find your bills and income. We can’t move money."],
       ["Private", "We never see your bank login."],
-      ["Yours to delete", "Disconnect anytime and we delete it all."],
+      ["Yours to delete", "We keep it only while you’re linked. Disconnect anytime and we delete it all."],
     ];
     for (const [index, [title, body]] of drawn.entries()) {
       await expect(rows.nth(index)).toContainText(title);
@@ -469,11 +469,24 @@ test("This month counts the phone bill Today keeps back, after a reload, a chang
   await expect(hero).toContainText("$629");
 
   // A new phone amount on Today shows on This month at once, and after a reload.
+  // The save is held until the student is on This month, as on a slow phone:
+  // This month opened before the save landed and kept $690 for good (CI, Dec 3).
+  let releaseSave!: () => void;
+  const saveHeld = new Promise<void>((resolve) => (releaseSave = resolve));
+  await page.route("**/api/v1/safe-to-spend/answers", async (route) => {
+    await saveHeld;
+    await route.continue();
+  }, { times: 1 });
   await page.getByRole("link", { name: "Today" }).click();
   await page.getByLabel("Phone each month").fill("45");
+  const phoneSaved = page.waitForResponse((response) =>
+    response.url().endsWith("/api/v1/safe-to-spend/answers") && response.request().method() === "PUT");
   await page.getByLabel("Phone each month").press("Enter");
   await expect(page.getByRole("list", { name: "From you", exact: true }).getByRole("listitem").filter({ hasText: "Left for 30 days" })).toContainText("$185");
   await page.getByRole("link", { name: "This month" }).click();
+  await expect(page.getByRole("link", { name: "This month" })).toHaveAttribute("aria-current", "page");
+  releaseSave();
+  expect((await phoneSaved).status()).toBe(200);
   await expect(rent).toHaveValue("695");
   await expect(hero).toContainText("$624");
   await page.reload();
