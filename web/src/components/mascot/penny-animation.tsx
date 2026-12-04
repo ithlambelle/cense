@@ -1,0 +1,42 @@
+import type { PennyAnimationPose } from "./penny-animations";
+
+type Props = {
+  pose: PennyAnimationPose;
+  size: number;
+  height?: number;
+  className?: string;
+  priority?: boolean;
+  animate?: boolean;
+  // Only the review gallery uses this to explicitly replay a finite animation.
+  replay?: number;
+};
+
+// Decorative art only. No JS animation runtime, timers, data reads or writes.
+// Each WebP plays once (~2.4s), then holds its last frame. Reading stays calm.
+export function PennyAnimation({ pose, size, height = size, className, priority = false, animate = true, replay }: Props) {
+  const base = `/mascot/astro-pig/animations/${pose}`;
+  // Small Penny uses a 256px export for crisp 128px Retina rendering.
+  // Welcome's larger art can select the original 512px export; icons never
+  // request that larger file. The browser chooses using the actual slot size.
+  const hero = size > 128 && (pose === "hello" || pose === "proud");
+  const play = replay === undefined ? "" : `?play=${replay}`;
+  const still = `${base}-still.png`;
+  const stillSet = hero ? `${still} 256w, ${base}-still@2x.png 512w` : undefined;
+  return (
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcSet={stillSet ?? still} sizes={hero ? `${size}px` : undefined} />
+      <img
+        src={animate ? `${base}.webp${play}` : still}
+        srcSet={hero ? (animate ? `${base}.webp${play} 256w, ${base}@2x.webp${play} 512w` : stillSet) : undefined}
+        sizes={hero ? `${size}px` : undefined}
+        width={size}
+        height={height}
+        alt=""
+        className={className}
+        loading={priority ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : undefined}
+        decoding="async"
+      />
+    </picture>
+  );
+}
