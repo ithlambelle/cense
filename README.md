@@ -2,13 +2,25 @@
 
 CENSE helps students choose a first credit card with clear, personalized guidance, understand their spending, and build healthy credit habits afterward.
 
+Try it live at [censefinance.com](https://censefinance.com) on your phone.
+
+<p>
+  <img src="docs/screenshots/start.png" width="190" alt="Cense start screen with Get started and sign-in options">
+  <img src="docs/screenshots/card-match.png" width="190" alt="An example card match with reasons and issuer links">
+  <img src="docs/screenshots/home.png" width="190" alt="Example Home screen with safe to spend and a next step">
+  <img src="docs/screenshots/your-money.png" width="190" alt="Example Your money screen showing how safe to spend is calculated">
+</p>
+
+Screens captured December 3, 2026, from the team's demo flow at 390 × 844. These are example amounts and an earlier UI snapshot, not a promise of a card match or current bank calculation.
+
+
 **Demo platform: the mobile-first web app.** The native iOS target is a buildable SwiftUI shell; it does not yet implement the web app’s flows.
 
 **On this page**
 
 | If you are | Read |
 | --- | --- |
-| Judging or reviewing the project | [For judges: start here](#for-judges-start-here), [Try it](#try-it), [Where things stand](#where-things-stand-december-3-2026), [Architecture](#architecture) |
+| Judging or reviewing the project | [For judges: start here](#for-judges-start-here), [Try it](#try-it), [Where things stand](#where-things-stand-december-4-2026), [Architecture](#architecture) |
 | Running it on your laptop | [Local setup](#local-setup), [Run the app and journey tests locally](#run-the-app-and-journey-tests-locally), [Quality checks](#quality-checks) |
 | Configuring or operating a feature | [docs/operations.md](docs/operations.md): Ask Penny, safe to spend and the Plaid pilot, reminder emails, Google sign-in, deleting an account, accounts and keys, packages |
 | Contributing | [How we work](#how-we-work) and [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -17,9 +29,9 @@ CENSE helps students choose a first credit card with clear, personalized guidanc
 
 Cense is built by our student team as a course project. If you are reading this repository to see how we work, the process is as much the point as the code, and all of it is in the open here:
 
-- **Every change went through a pull request.** 166 opened, 136 merged as of Dec 3. Each one says what it changed, what was walked through as a student, and which AI tool helped and what a person checked. [Merged pull requests](https://github.com/ithlambelle/cense/pulls?q=is%3Apr+is%3Amerged).
+- **Changes go through pull requests.** The current totals and review history are on GitHub. Each one says what it changed, what was walked through as a student, and which AI tool helped and what a person checked. [Merged pull requests](https://github.com/ithlambelle/cense/pulls?q=is%3Apr+is%3Amerged).
 - **Every pull request is reviewed by a teammate who did not write it,** and the review threads stay on the pull request. Good ones to read: [#157](https://github.com/ithlambelle/cense/pull/157) (four review findings fixed before merge), [#169](https://github.com/ithlambelle/cense/pull/169) (card data audited against each issuer's own page), [#148](https://github.com/ithlambelle/cense/pull/148) (fixes from walking the app as five student personas), [#146](https://github.com/ithlambelle/cense/pull/146) and [#150](https://github.com/ithlambelle/cense/pull/150) (fixes from our testathon).
-- **Five checks run on every pull request:** `web` (typecheck, lint, about 2,470 unit tests), `e2e` (38 Playwright journey files, run as a student against a local Supabase stack, with stand-ins for Plaid and Claude), `api-contract` (the OpenAPI contract), `secret-scan` and `ios`. 26 database test files check row level security and that disconnecting a bank empties every bank table.
+- **Five checks run on every pull request:** `web` (typecheck, lint, unit tests and a production build), `e2e` (38 Playwright journey files, run as a student against a local Supabase stack, with stand-ins for Plaid and Claude), `api-contract` (the OpenAPI contract), `secret-scan` and `ios`. 26 database test files check row level security and that disconnecting a bank empties every bank table.
 - **A screen is done when someone used it as a student,** not when it compiles. The rule and the Oct 24 bugs that led to it are in [CONTRIBUTING.md, Testing a screen change](CONTRIBUTING.md#testing-a-screen-change).
 - **Card facts come from the issuers.** Every rate and bonus cites the issuer's page and the date it was read, and a weekly job re-reads all of them ([docs/card-data.md](docs/card-data.md)).
 - **AI use is disclosed.** The team uses Claude Code throughout; the [AI usage log](docs/ai-usage-log.md) and each pull request's "AI use" section say what it did and what a person checked.
@@ -35,9 +47,9 @@ The live app is **[censefinance.com](https://censefinance.com)**. It is built fo
 3. **Open a card's page** for its rates, fees and what to watch for, and add it as one you applied for to see Home, reminders and status.
 4. **Learn:** tap a question for Penny's checked answer.
 
-### Where things stand: December 3, 2026
+### Where things stand: December 4, 2026
 
-This describes code on `main` at `517a842`. A merged feature still needs its environment variables and database migrations applied on the deployment being shown.
+This describes code on `main` at `16f2c92`. A merged feature still needs its environment variables and database migrations applied on the deployment being shown.
 
 | Area | Current scope |
 | --- | --- |
@@ -46,10 +58,10 @@ This describes code on `main` at `517a842`. A merged feature still needs its env
 | Goals and next step | A student picks a goal and gets a plan that sets money aside for it (#147); Home shows one next step chosen by priority rules (#152). |
 | Home and setup | Coming up, safe to spend, applied and approved card status, reminders, and the fixes from the persona walks (#148). |
 | Penny | Checked education answers, and optional typed questions routed to vetted content (needs server configuration). Animated Penny and lesson illustrations are in review (#160, #163, #164, #170). |
-| Still open | Application check-ins (#153), card matching v1.5 (#155), consent wording for two years of history (#168), rules wording (#171). |
+| Recent merges and current work | Application check-ins (#153) and consent wording (#168) are merged. Card matching v1.5 (#155), rules wording (#171), multi-bank support (#190) and the income-driven safe-to-spend revision (#191) remain under review. |
 | Native iOS | Placeholder shell only; a successful simulator build does not establish product parity. |
 
-Screenshots of the demo flow, larger-component refactoring and native iOS feature work remain outstanding review items.
+The demo screenshots above address the README illustration request. Larger-component refactoring and native iOS feature work remain outstanding review items.
 
 ## Repository layout
 
@@ -67,7 +79,7 @@ Screenshots of the demo flow, larger-component refactoring and native iOS featur
 | Frontend | Next.js 16 and TypeScript, styled with Tailwind CSS. Mobile-first web app that can be installed to the Home Screen. The native SwiftUI target is currently a placeholder; sharing this API is planned. |
 | Backend | TypeScript on Node.js. Next.js route handlers under `/api/v1`, described by `api/openapi.yaml`. Business rules run on the server only. The reminder job runs once a day on Vercel Cron (see [Reminder emails](docs/operations.md#reminder-emails)). |
 | Database | Supabase Postgres. Schema changes only through SQL migrations in this repo. Row level security on every table that holds user data. |
-| Auth | Supabase Auth with Google and an emailed sign-in code (6 digits, or 8 once the hosted setting is raised), plus optional password sign-in. Sign in with Apple is added later. |
+| Auth | Supabase Auth with Google and an emailed sign-in code, plus optional password sign-in. The client accepts 6 or 8 digits; hosted code length and expiry are operational settings (see docs/operations.md). Sign in with Apple is planned after Demo Day. |
 | Hosting | Vercel. Every pull request gets a preview deployment; `main` is production. |
 | Email | Resend, for sign-in codes and reminders. |
 | Analytics and errors | PostHog, with pseudonymous IDs. |
@@ -84,7 +96,7 @@ flowchart TB
 
     subgraph FE["1. Frontend"]
         web["Web app<br/>Next.js + TypeScript<br/>mobile first, installable to Home Screen"]
-        ios["iOS shell, planned client<br/>Swift and SwiftUI<br/>API integration not implemented"]
+        ios["iOS shell, after Demo Day<br/>Swift and SwiftUI<br/>API integration not implemented"]
     end
 
     subgraph BE["2. Backend: Next.js route handlers on Vercel"]
@@ -92,7 +104,7 @@ flowchart TB
         authz["Authorization<br/>checked in server code on every request"]
         rules["Rules engine<br/>eligibility, ranking and fit tiers<br/>runs on the server only"]
         remind["Reminder jobs<br/>each reminder sent once"]
-        notify["notify()<br/>email now, push at MVP2"]
+        notify["notify()<br/>email now, push after Demo Day"]
         cron["Vercel Cron, once a day"]
     end
 
@@ -107,7 +119,7 @@ flowchart TB
         posthog["PostHog<br/>product analytics and error tracking"]
         issuers["Card issuers<br/>preapproval check and application"]
         plaid["Plaid<br/>linked bank data"]
-        apns["Apple Push, planned<br/>iOS notifications"]
+        apns["Apple Push, after Demo Day<br/>iOS notifications"]
         ai["Anthropic Claude<br/>question router over vetted content"]
     end
 
@@ -170,7 +182,7 @@ flowchart TB
 
 | Risk | Mitigation |
 | --- | --- |
-| Google sign-in may not work inside the app once it is saved to the iPhone Home Screen. An installed web app keeps its own storage, separate from Safari, and redirect-based sign-in has reported failures there. | The emailed sign-in code works in that setting and is always offered. Google sign-in is tested on a real iPhone, in Safari and from the Home Screen, before MVP1. |
+| Google sign-in may not work inside the app once it is saved to the iPhone Home Screen. An installed web app keeps its own storage, separate from Safari, and redirect-based sign-in has reported failures there. | The emailed sign-in code is always offered. A successful desktop or simulator test does not establish installed-iPhone behavior; record Safari and Home Screen checks before relying on Google sign-in in a demo. |
 | A signed-in user can reach Supabase's data API directly, without going through our server. | Row level security on every table that holds user data, plus a test in CI (`web/e2e/cross-student.spec.ts`) that signs in as two students and proves neither can read or change the other's records, through the API or straight to the database. Narrowing the default table grants to what the API uses is still open. |
 | Card terms and links go stale, so a recommendation could rest on old facts. | Card data lives in typed files in this repo, each card with a last-verified date. It is validated in CI and changes only through a reviewed pull request. |
 | The reminder job could send a reminder twice, or stop without anyone noticing. | Each reminder is claimed once by a unique key, so a rerun cannot send it again. Each run pings a Healthchecks.io check (`REMINDER_HEARTBEAT_URL`), which emails the team when a send fails or a day passes with no run (see [Reminder emails](docs/operations.md#reminder-emails)). With the variable unset, nothing alerts. |
@@ -183,12 +195,12 @@ Comments from our mentors on Oct 5, 2026, and what we did with each.
 | --- | --- | --- |
 | Steven (Slack) | The diagram showed no backend | Redrew it to show the route handlers, rules and reminder jobs. |
 | Steven (Slack) | Had you considered Flutter | Staying with Next.js and eventually SwiftUI for higher quality UX at the cost of managing multiple languages and temporarily excluding Android. |
-| Steven (meeting) | Wants more backend detail: monolith or microservices, tiers | Diagram to be refined. Workshop meeting with mentors to be scheduled to improve specificity. |
+| Steven (meeting) | Wants more backend detail: monolith or microservices, tiers | The diagram above identifies the Next.js route-handler backend and its authorization, rules, reminder and data boundaries. This is one web application, not a set of deployed microservices. |
 | Kumar (meeting) | Vercel plus Supabase is right for an MVP; moving to AWS later is common | No change. |
 
 ## Local setup
 
-Use **Node.js 24.x**, the same supported major as CI. The repository-root `.nvmrc` selects that major; CI reads the same file. Patch releases remain eligible within 24.x. This is a major-version pin, not an exact patch pin.
+Use **Node.js 24.15.0 or later within 24.x** (`^24.15.0` in `web/package.json` and its lockfile). The repository-root `.nvmrc` and CI select the latest 24.x release. Node 25 is outside the declared range; some locked test dependencies do not support it. npm may only warn about an unsupported engine unless engine-strict is enabled.
 
 ```bash
 # From the repository root, if using nvm:
@@ -197,9 +209,9 @@ nvm use
 cd web
 cp .env.example .env.local
 npm ci
-# Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-# in .env.local for your local stack or an authorized development project.
-npm run dev
+# Start the local Supabase stack as described below, then copy its API URL
+# and publishable key into .env.local.
+npm run dev:local
 ```
 
 **The full app requires configured Supabase authentication and a migrated database.** Copying `.env.example` alone does not produce a working signed-in demo. Students need a Cense sign-in to save their quiz, cards and budget. Email delivery or the local Mailpit inbox is needed for email-code sign-in; Google sign-in requires an enabled provider and registered redirect URLs.
