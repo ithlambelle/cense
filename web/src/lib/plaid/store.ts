@@ -10,11 +10,14 @@ import {
   type BankAccountRow,
   type BankItemRow,
   type BankLinkRow,
+  todayDate,
   type BillCoverageRow,
   type SafeToSpend,
 } from "@/lib/api/safe-to-spend";
-import type { RecurringTransaction } from "@/lib/budget/recurring";
-import type { BalanceRow } from "@/lib/safe-to-spend/compute";
+import { detectRecurringTransactions, type RecurringTransaction } from "@/lib/budget/recurring";
+import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
+import { safeToSpendModel } from "@/lib/safe-to-spend/model";
+import { incomeStreams, spentThisMonth, type IncomeStream } from "@/lib/safe-to-spend/plan";
 
 import type { PlaidConfig } from "./config";
 import { openToken, sealToken } from "./token-box";
@@ -42,9 +45,48 @@ export async function loadSafeToSpend(student: Student): Promise<StoreResult<Saf
   if (error) return { ok: false, error };
   const bankRows = (banks.data ?? []) as BankItemRow[];
   if (!link.data || bankRows.length === 0) return { ok: true, value: null };
+  const linkRow = link.data as BankLinkRow;
+  const accountRows = (accounts.data ?? []) as BankAccountRow[];
+  const coverageRows = (coverage.data ?? []) as BillCoverageRow[];
+  const today = todayDate();
+  const v1 = safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today);
+  if (safeToSpendModel() !== "v2" || !v1.answered) return { ok: true, value: v1 };
+  const v2 = await planInputs(student, today, v1.bills);
+  return { ok: true, value: v2 ? safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today, v2) : v1 };
+}
+
+// How far back v2 reads for pay schedules: the detector needs three sightings
+// of a monthly paycheck, as the bank findings do (findings.ts).
+const V2_READ_DAYS = 124;
+
+// What safe to spend v2 needs beyond the stored balances and answers: the
+// income streams the detector finds in the student's own transactions, and
+// spending since the 1st by This month's rule. Null when either read fails:
+// the student then sees today's model rather than "We couldn't find your
+// paycheck" from a read that never happened.
+async function planInputs(
+  student: Student,
+  today: string,
+  bills: BillAnswer[],
+): Promise<{ income: IncomeStream[]; spentThisMonthCents: number | null } | null> {
+  const [rows, month] = await Promise.all([
+    recentTransactions(student, V2_READ_DAYS),
+    student.supabase.rpc("spending_by_detailed_category", { p_month: `${today.slice(0, 7)}-01` }),
+  ]);
+  if (!rows.ok || month.error) {
+    console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed" }));
+    return null;
+  }
+  type DetailedRow = { category: string | null; category_detailed: string | null; out_cents: number | string; in_cents: number | string };
+  const totals = ((month.data ?? []) as DetailedRow[]).map((row) => ({
+    category: row.category,
+    categoryDetailed: row.category_detailed,
+    outCents: Number(row.out_cents),
+    inCents: Number(row.in_cents),
+  }));
   return {
-    ok: true,
-    value: safeToSpendFromRows(link.data as BankLinkRow, bankRows, (accounts.data ?? []) as BankAccountRow[], (coverage.data ?? []) as BillCoverageRow[]),
+    income: incomeStreams(detectRecurringTransactions(rows.value, today)),
+    spentThisMonthCents: spentThisMonth(totals, bills),
   };
 }
 

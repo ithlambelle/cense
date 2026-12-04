@@ -1,4 +1,7 @@
+import { moneyAmount } from "@/lib/money";
+
 import type { Bill, CoveredBy } from "./compute";
+import { BEYOND_CUSHION_MIN_CENTS, OVER_PACE_MIN_CENTS, type PayCadence, type PlanStream, type SafeToSpendPlan } from "./plan";
 
 // The words of the safe-to-spend screens, from Flow C (Figma 222:2041,
 // 222:2090, 222:2133). Kept short: in-app copy is read on a phone.
@@ -65,3 +68,82 @@ export const SAFE_TO_SPEND_COPY = {
   lastNumbers: "Until then, these are the last numbers we read.",
   plaidCopy: "Plaid keeps its own copy of what it shared. Manage it at my.plaid.com.",
 } as const;
+
+// Safe to spend v2 (plan.ts): the words around the planner's numbers. Each
+// takes the plan's own fields; nothing here works a number out again.
+const CADENCE_WORDS: Record<PayCadence, string> = {
+  weekly: "every week",
+  biweekly: "every two weeks",
+  semimonthly: "twice a month",
+  monthly: "every month",
+};
+
+// "Jan 1"
+export function shortDate(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+// Whole dollars, rounded down: a note is never more generous than the math.
+const dollarsDown = (cents: number) => moneyAmount(Math.floor(cents / 100) * 100);
+
+export const PLAN_COPY = {
+  noPaycheck: "We couldn’t find your paycheck",
+  fromPay: "From your pay",
+  pay: "Pay",
+  family: "Family money",
+  billsEachMonth: "Bills each month",
+  leftEachMonth: "Left each month",
+  pace: "Your pace",
+  coveringCards: "Covering your card balance",
+} as const;
+
+// A stream's row: "$1,000 twice a month". Weekly and every two weeks say how
+// many paychecks a month are counted, since some months have more:
+// "$500 every two weeks, counted 2 a month".
+export function streamLine(stream: PlanStream): string {
+  const line = `${moneyAmount(stream.amountCents)} ${CADENCE_WORDS[stream.cadence]}`;
+  return stream.cadence === "weekly" || stream.cadence === "biweekly" ? `${line}, counted ${stream.paychecksPerMonth} a month` : line;
+}
+
+// "Left ÷ 30.4 days", "Left ÷ 35 days".
+export function perDayLine(days: number): string {
+  return `Left ÷ ${days} days`;
+}
+
+// "Bills until Jan 7", or with the savings goal in it "Bills and savings until Jan 7".
+export function windowBillsLabel(plan: SafeToSpendPlan): string {
+  return `${plan.savingsMonthlyCents > 0 ? "Bills and savings" : "Bills"} until ${shortDate(plan.windowEnd)}`;
+}
+
+export function windowLeftLabel(plan: SafeToSpendPlan): string {
+  return `Left until ${shortDate(plan.windowEnd)}`;
+}
+
+// "Keeping $650 for rent on Jan 1", or null when nothing is being kept.
+export function protectingLine(plan: SafeToSpendPlan): string | null {
+  const kept = plan.protecting;
+  if (kept === null) return null;
+  if (kept.kind === "cards") return PLAN_COPY.coveringCards;
+  return `Keeping ${moneyAmount(kept.amountCents)} for ${BILL_COPY[kept.bill].label.toLowerCase()} on ${shortDate(kept.date)}`;
+}
+
+// Under the number on Home and Your money: why it is what it is, in one line.
+export function planHeadline(plan: SafeToSpendPlan): string {
+  if (plan.limitedBy === "no_income") return PLAN_COPY.noPaycheck;
+  if (plan.limitedBy === "safety") return protectingLine(plan) ?? PLAN_COPY.fromPay;
+  return PLAN_COPY.fromPay;
+}
+
+// At most three short notes under How it adds up (ruthless brevity).
+export function planNotes(plan: SafeToSpendPlan): string[] {
+  const notes: string[] = [];
+  const kept = plan.limitedBy === "no_income" ? protectingLine(plan) : null;
+  if (kept) notes.push(kept);
+  if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS) {
+    notes.push(`${dollarsDown(plan.beyondCushionCents)} beyond your bill cushion isn’t counted`);
+  }
+  if (plan.overPaceCents !== null && plan.overPaceCents >= OVER_PACE_MIN_CENTS) {
+    notes.push(`${dollarsDown(plan.overPaceCents)} over pace this month`);
+  }
+  return notes.slice(0, 3);
+}

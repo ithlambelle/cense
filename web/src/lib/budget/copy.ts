@@ -25,6 +25,8 @@ export const YOUR_MONEY_COPY = {
   safeToSpend: "Safe to spend",
   perDayLine: "Left ÷ 30 days",
   neverBelowZero: "Never below $0",
+  // Safe to spend v2's notes under How it adds up.
+  aboutNumber: "About this number",
   // This month: the payments behind a line, behind a tap (D44).
   fromBankTotal: "From your bank",
   noTransactions: "No transactions this month",

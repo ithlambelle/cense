@@ -907,6 +907,8 @@ components:
             - 30
         dailyCents:
           type: integer
+        plan:
+          $ref: "#/components/schemas/SafeToSpendPlan"
       required:
         - institutionName
         - status
@@ -1000,6 +1002,169 @@ components:
         - subtype
         - balanceCents
         - counted
+      additionalProperties: false
+    SafeToSpendPlan:
+      type: object
+      properties:
+        model:
+          type: string
+          enum:
+            - v2
+        today:
+          type: string
+          format: date
+        dailyCents:
+          type: integer
+          minimum: 0
+        limitedBy:
+          type: string
+          enum:
+            - pace
+            - safety
+            - no_income
+        incomeFound:
+          type: boolean
+        streams:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              familySupport:
+                type: boolean
+              cadence:
+                type: string
+                enum:
+                  - weekly
+                  - biweekly
+                  - semimonthly
+                  - monthly
+              amountCents:
+                type: integer
+              paychecksPerMonth:
+                type: integer
+              monthlyCents:
+                type: integer
+              nextPayday:
+                type: string
+                format: date
+            required:
+              - name
+              - familySupport
+              - cadence
+              - amountCents
+              - paychecksPerMonth
+              - monthlyCents
+              - nextPayday
+            additionalProperties: false
+        incomeMonthlyCents:
+          type: integer
+        billsMonthlyCents:
+          type: integer
+        savingsMonthlyCents:
+          type: integer
+        leftMonthlyCents:
+          type:
+            - integer
+            - "null"
+        daysPerMonth:
+          type: number
+        paceDailyCents:
+          type:
+            - integer
+            - "null"
+        cashCents:
+          type: integer
+        cardCents:
+          type: integer
+        windowEnd:
+          type: string
+          format: date
+        windowDays:
+          type: integer
+        heldInWindowCents:
+          type: integer
+        windowLeftCents:
+          type: integer
+        safetyDailyCents:
+          type: integer
+        protecting:
+          oneOf:
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - bill
+                bill:
+                  type: string
+                  enum:
+                    - rent
+                    - phone
+                    - tuition
+                    - groceries
+                    - car
+                amountCents:
+                  type: integer
+                date:
+                  type: string
+                  format: date
+              required:
+                - kind
+                - bill
+                - amountCents
+                - date
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - cards
+                amountCents:
+                  type: integer
+              required:
+                - kind
+                - amountCents
+              additionalProperties: false
+            - type: "null"
+        beyondCushionCents:
+          type:
+            - integer
+            - "null"
+        spentThisMonthCents:
+          type:
+            - integer
+            - "null"
+        overPaceCents:
+          type:
+            - integer
+            - "null"
+      required:
+        - model
+        - today
+        - dailyCents
+        - limitedBy
+        - incomeFound
+        - streams
+        - incomeMonthlyCents
+        - billsMonthlyCents
+        - savingsMonthlyCents
+        - leftMonthlyCents
+        - daysPerMonth
+        - paceDailyCents
+        - cashCents
+        - cardCents
+        - windowEnd
+        - windowDays
+        - heldInWindowCents
+        - windowLeftCents
+        - safetyDailyCents
+        - protecting
+        - beyondCushionCents
+        - spentThisMonthCents
+        - overPaceCents
       additionalProperties: false
     LinkToken:
       type: object

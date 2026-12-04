@@ -21,7 +21,7 @@ import { parseAmount, refreshBank, saveSafeToSpendAnswers, type SafeToSpendData 
 import { cardNameLine, cardsTotalLine, ordinalDay, YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
-import { BILL_COPY, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
+import { BILL_COPY, PLAN_COPY, planHeadline, SAFE_TO_SPEND_COPY, windowLeftLabel } from "@/lib/safe-to-spend/copy";
 import { billTimesDue, computeSafeToSpend, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useNow } from "@/lib/use-now";
@@ -38,7 +38,8 @@ function paidBills(bills: BillAnswer[]): BillAnswer[] {
 // "Your share · due the 15th" for a split bill. The row shows one month's
 // amount, so a bill the sum counts twice or not at all says so. A bill with no
 // due day (tuition) has no line, or just "Your share".
-function billLine(answer: BillAnswer, today: string): string | null {
+// `v2`: safe to spend v2 reads each bill on its own date, so no 30-day note.
+function billLine(answer: BillAnswer, today: string, v2 = false): string | null {
   const share = answer.coveredBy === "split" ? "Your share" : null;
   if (answer.dueDay === null) return answer.bill === "groceries" || answer.bill === "car"
     ? (share ? `${share} · through the month` : "Through the month") : share;
@@ -46,7 +47,7 @@ function billLine(answer: BillAnswer, today: string): string | null {
   // with day 31 (lib/safe-to-spend/infer.ts), which is not a date to show.
   if (answer.bill === "groceries" && answer.dueDay === 31) return share ? `${share} · through the month` : "Through the month";
   const day = ordinalDay(answer.dueDay);
-  const times = billTimesDue(answer, today);
+  const times = v2 ? 1 : billTimesDue(answer, today);
   const note = times === 0 ? ", after these 30 days" : times > 1 ? ", twice in these 30 days" : "";
   return share ? `${share} · due ${day}${note}` : `Due ${day}${note}`;
 }
@@ -100,6 +101,17 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
   // The sum as the student types.
   const current = answersFrom(edits, savedIn);
   const sum = computeSafeToSpend({ accounts: data.accounts, ...current, today });
+  // Safe to spend v2 (SAFE_TO_SPEND_MODEL=v2): the server's plan is the
+  // number and every amount around it. It is worked out again on the server
+  // after each save, so a typed amount shows in it once saved.
+  const plan = data.plan;
+  // The total under From you, and the number beside it.
+  const total = plan
+    ? plan.leftMonthlyCents !== null
+      ? { label: PLAN_COPY.leftEachMonth, cents: plan.leftMonthlyCents }
+      : { label: windowLeftLabel(plan), cents: plan.windowLeftCents }
+    : { label: `Left for ${sum.days} days`, cents: sum.leftCents };
+  const dailyCents = plan ? plan.dailyCents : sum.dailyCents;
 
   // Saves run one after another in the page's queue, each with the fields as
   // they are when it runs, so a quick second edit is never dropped or
@@ -187,15 +199,15 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
       {broken ? null : <BankUpdateNotice updatedAt={data.bankUpdateAt} />}
       <MoneyHero
         label={YOUR_MONEY_COPY.todayLabel}
-        amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(sum.dailyCents)}
+        amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(dailyCents)}
         unit={broken ? undefined : " a day"}
-        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : `For the next ${sum.days} days`}
+        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : plan ? planHeadline(plan) : `For the next ${sum.days} days`}
         // Home's label: the time when read today, the day when not.
         right={broken ? null : <span suppressHydrationWarning>{now && data.refreshedAt ? updatedLabel(data.refreshedAt, now) : ""}</span>}
       >
         {/* The same sum as the number, as the student types. Closed at $0
             too: the rows below already show the working open. */}
-        {broken ? null : <HowItAddsUp sum={sum} cardCount={cards.length} bills={current.bills} today={today} openAtZero={false} />}
+        {broken ? null : <HowItAddsUp sum={sum} cardCount={cards.length} bills={current.bills} today={today} openAtZero={false} plan={plan} />}
       </MoneyHero>
       <MoneyTabs active="today" />
 
@@ -203,8 +215,8 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
         <GroupHeading id="from-bank">{YOUR_MONEY_COPY.fromBank}</GroupHeading>
         {broken ? <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.lastNumbers}</p> : null}
         <ul aria-labelledby="from-bank" className="flex flex-col gap-2">
-          <ReadRow label={YOUR_MONEY_COPY.cash} value={moneyAmount(sum.cashCents)} />
-          <ReadRow label={cards.length === 1 ? YOUR_MONEY_COPY.card : YOUR_MONEY_COPY.cards} sub={cardSub} value={minusMoney(sum.cardCents)} />
+          <ReadRow label={YOUR_MONEY_COPY.cash} value={moneyAmount(plan ? plan.cashCents : sum.cashCents)} />
+          <ReadRow label={cards.length === 1 ? YOUR_MONEY_COPY.card : YOUR_MONEY_COPY.cards} sub={cardSub} value={minusMoney(plan ? plan.cardCents : sum.cardCents)} />
         </ul>
       </section>
 
@@ -212,7 +224,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
         <GroupHeading id="from-you">{YOUR_MONEY_COPY.fromYou}</GroupHeading>
         <ul aria-labelledby="from-you" className="flex flex-col gap-2">
           {paidBills(bills).map((answer) =>
-            field(answer.bill, BILL_COPY[answer.bill].label, billLine(answer, today), `${BILL_COPY[answer.bill].label} each month`),
+            field(answer.bill, BILL_COPY[answer.bill].label, billLine(answer, today, plan !== undefined), `${BILL_COPY[answer.bill].label} each month`),
           )}
           {field(
             SET_ASIDE,
@@ -224,9 +236,9 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
             YOUR_MONEY_COPY.setAside,
           )}
           {/* No line break inside "$4.33 a day" at 320. */}
-          <TotalRow label={`Left for ${sum.days} days · ${moneyAmount(sum.dailyCents)}\u00a0a\u00a0day`} value={signedMoney(sum.leftCents)} />
+          <TotalRow label={`${total.label} · ${moneyAmount(dailyCents)}\u00a0a\u00a0day`} value={signedMoney(total.cents)} />
         </ul>
-        {sum.leftCents < 0 ? <p className="text-body-s text-indigo-black">Cards, bills and your savings goal are more than your checking.</p> : null}
+        {!plan && sum.leftCents < 0 ? <p className="text-body-s text-indigo-black">Cards, bills and your savings goal are more than your checking.</p> : null}
       </section>
 
       {refreshError ? <ErrorMessage>{refreshError}</ErrorMessage> : null}

@@ -34,6 +34,16 @@ export type Bill = (typeof BILLS)[number];
 // The questions' steps: 1 to 5 are the bills, 6 is the set-aside.
 export const SET_ASIDE_STEP = BILLS.length + 1;
 
+// Plaid's detailed categories for each bill: how Cense reads a bill from the
+// bank (infer.ts), and which spending a bill already budgets (plan.ts).
+export const BILL_CATEGORIES: Record<Bill, readonly string[]> = {
+  rent: ["RENT_AND_UTILITIES_RENT"],
+  phone: ["RENT_AND_UTILITIES_TELEPHONE"],
+  tuition: ["GENERAL_SERVICES_EDUCATION"],
+  groceries: ["FOOD_AND_DRINK_GROCERIES"],
+  car: ["LOAN_PAYMENTS_CAR_PAYMENT", "TRANSPORTATION_GAS", "TRANSPORTATION_PARKING"],
+};
+
 export const COVERED_BY = ["me", "family", "split", "none"] as const;
 export type CoveredBy = (typeof COVERED_BY)[number];
 

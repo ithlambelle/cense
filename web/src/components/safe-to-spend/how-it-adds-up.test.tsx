@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refres
 
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import { computeSafeToSpend, type BalanceRow, type BillAnswer } from "@/lib/safe-to-spend/compute";
+import { planSafeToSpend } from "@/lib/safe-to-spend/plan";
 
 import { SafeToSpendHome } from "./home-card";
 import { dueBillsLine, HowItAddsUp } from "./how-it-adds-up";
@@ -28,6 +29,7 @@ const ACCOUNTS: BalanceRow[] = [
   { name: "Checking", mask: "0000", kind: "cash", balanceCents: 90000 },
   { name: "Credit Card", mask: "3333", kind: "card", balanceCents: 30000 },
 ];
+const BANK_ID = "00000000-0000-4000-8000-000000000001";
 const BILLS: BillAnswer[] = [{ bill: "rent", coveredBy: "me", monthlyCents: 65000, dueDay: 10 }, ...NO_BILLS];
 const ZERO = computeSafeToSpend({ accounts: ACCOUNTS, bills: BILLS, setAsideCents: 0, today: "2026-12-04" });
 
@@ -114,7 +116,8 @@ describe("Home's safe to spend card", () => {
     linkedAt: "2026-11-01T12:00:00.000Z",
     refreshedAt: new Date().toISOString(),
     answered: true,
-    accounts: ACCOUNTS,
+    banks: [{ id: BANK_ID, institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, bankUpdateAt: null }],
+    accounts: ACCOUNTS.map((account) => ({ bankId: BANK_ID, accountId: null, subtype: null, counted: account.kind === "card" ? null : true, ...account })),
     bills: BILLS,
     ...sum,
   });
@@ -163,3 +166,95 @@ describe("Your money, Today", () => {
     expect(hero.textContent).toContain("$8.33 a day");
   });
 });
+
+// Safe to spend v2 (SAFE_TO_SPEND_MODEL=v2): with a plan, every line is one
+// of the planner's own fields. Students and arithmetic as in plan.test.ts.
+describe("How it adds up, v2", () => {
+  const MAYA_BILLS: BillAnswer[] = [{ bill: "rent", coveredBy: "me", monthlyCents: 50000, dueDay: 1 }, { bill: "phone", coveredBy: "me", monthlyCents: 4000, dueDay: 15 }, ...NO_BILLS.slice(1)];
+  const maya = (today: string, checking: number, nextDate: string) =>
+    planSafeToSpend({
+      today,
+      accounts: [{ kind: "cash", counted: true, balanceCents: checking }],
+      bills: MAYA_BILLS,
+      savingsMonthlyCents: 5000,
+      income: [{ name: "Campus cafe", familySupport: false, amountCents: 50000, cadence: "biweekly", nextDate }],
+      spentThisMonthCents: 30000,
+    });
+  const notes = () => within(screen.getByRole("list", { name: "About this number" })).getAllByRole("listitem").map((item) => item.textContent);
+
+  it("Maya: pay − bills − savings goal = left each month, ÷ 30.4 days", () => {
+    const plan = maya("2026-12-04", 62000, "2026-12-11");
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={MAYA_BILLS} today="2026-12-04" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    expect(amounts()).toEqual([
+      { label: "Pay$500 every two weeks, counted 2 a month", value: "$1,000" },
+      { label: "Bills each monthRent and phone", value: "−$540" },
+      { label: "Savings goal", value: "−$50" },
+      { label: "Left each month", value: "$410" },
+      { label: "Safe to spendLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
+    ]);
+    // Cushion 51,407¢ → $514; over pace 30,000 − 4 × 1,348.68 = 24,605¢ → $246.
+    expect(notes()).toEqual(["$514 beyond your bill cushion isn’t counted", "$246 over pace this month"]);
+  });
+
+  it("Maya on Dec 31 with $560: the number keeps rent covered and says so", () => {
+    const plan = maya("2026-12-31", 56000, "2027-01-08");
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={MAYA_BILLS} today="2026-12-31" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    // The pace stays in view, so the drop to the number is explained.
+    expect(amounts().slice(-2)).toEqual([
+      { label: "Your paceLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
+      { label: "Safe to spendKeeping $500 for rent on Jan 1", value: "$5.85\u00a0a\u00a0day" },
+    ]);
+  });
+
+  it("Jordan: no paycheck found, so cash − cards − bills until the window's end, spread over it", () => {
+    const bills: BillAnswer[] = [{ bill: "rent", coveredBy: "me", monthlyCents: 60000, dueDay: 1 }, ...NO_BILLS];
+    const plan = planSafeToSpend({ today: "2026-12-04", accounts: [{ kind: "cash", counted: true, balanceCents: 90000 }], bills, savingsMonthlyCents: 0, income: [], spentThisMonthCents: null });
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={bills} today="2026-12-04" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    expect(amounts()).toEqual([
+      { label: "Cash in checking", value: "$900" },
+      { label: "Card balance", value: "$0" },
+      { label: "Bills until Jan 7Rent", value: "−$600" },
+      { label: "Left until Jan 7", value: "$300" },
+      { label: "Safe to spendLeft ÷ 35 days", value: "$8.57\u00a0a\u00a0day" },
+    ]);
+    expect(notes()).toEqual(["Keeping $600 for rent on Jan 1"]);
+  });
+
+  it("Your money, Today shows the plan's number and total, not today's model's", async () => {
+    const { YourMoneyView } = await import("@/components/your-money/your-money-view");
+    const plan = maya("2026-12-04", 62000, "2026-12-11");
+    const data = { ...homeData(), accounts: [{ bankId: BANK_ID, accountId: null, subtype: null, counted: true, name: "Checking", mask: "0000", kind: "cash" }], bills: MAYA_BILLS, dailyCents: plan.dailyCents, plan } as never;
+    render(<YourMoneyView tab="today" data={data} budget={null} today="2026-12-04" />);
+    const hero = screen.getByRole("region", { name: "Safe to spend today" });
+    expect(hero.textContent).toContain("$13.48");
+    expect(hero.textContent).toContain("From your pay");
+    expect(screen.getByText(/^Left each month · \$13\.48.a.day$/)).toBeTruthy();
+    expect(screen.getByText("$410")).toBeTruthy();
+    expect(screen.queryByText("Cards, bills and your savings goal are more than your checking.")).toBeNull();
+  });
+
+  it("Home says why under the number", () => {
+    const plan = planSafeToSpend({ today: "2026-12-04", accounts: [{ kind: "cash", counted: true, balanceCents: 90000 }], bills: BILLS, savingsMonthlyCents: 0, income: [], spentThisMonthCents: null });
+    render(<SafeToSpendHome safeToSpend={{ ...homeData(), dailyCents: plan.dailyCents, plan }} />);
+    const card = screen.getByRole("region", { name: "Safe to spend" });
+    expect(card.textContent).toContain("We couldn’t find your paycheck");
+    expect(card.textContent).not.toContain("For the next 30 days");
+  });
+});
+
+function homeData(): SafeToSpend {
+  return {
+    institutionName: "Bank",
+    status: "active",
+    linkedAt: "2026-11-01T12:00:00.000Z",
+    refreshedAt: new Date().toISOString(),
+    answered: true,
+    banks: [{ id: BANK_ID, institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, bankUpdateAt: null }],
+    accounts: ACCOUNTS.map((account) => ({ bankId: BANK_ID, accountId: null, subtype: null, counted: account.kind === "card" ? null : true, ...account })),
+    bills: BILLS,
+    ...ZERO,
+  };
+}
