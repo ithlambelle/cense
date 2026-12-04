@@ -51,9 +51,10 @@ export const SAFE_TO_SPEND_COPY = {
   connectSkip: "Skip for now",
   securedBy: "Secured by Plaid.",
   // By the Link button (Ben, Dec 4): who takes the sign-in. Plaid Link takes
-  // it, or hands it to the bank's own site; either way it never reaches
-  // Cense. The Private row above already says we never see the login.
-  connectTrust: "Your bank sign-in goes through Plaid, not Cense.",
+  // it, or for OAuth banks (Chase, Bank of America and most large banks) hands
+  // it to the bank's own site; either way it never reaches Cense. The Private
+  // row above already says we never see the login.
+  connectTrust: "You sign in to your bank through Plaid or your bank, never Cense.",
   // Plaid's notice (its launch checklist asks apps to give one before Link).
   plaidPrivacy: "How Plaid handles your data",
   // Home, in production, for a student who cannot link a bank yet. One quiet

@@ -34,9 +34,9 @@ describe("ConnectView", () => {
     ]);
   });
 
-  it("says the bank sign-in goes through Plaid, under the button with Secured by Plaid, so the button fits a small phone (Ben, Dec 4)", () => {
+  it("says the bank sign-in goes through Plaid or the bank, never Cense, under the button with Secured by Plaid (Ben, Dec 4)", () => {
     render(<ConnectView sandbox={false} />);
-    const trust = screen.getByText("Your bank sign-in goes through Plaid, not Cense.");
+    const trust = screen.getByText("You sign in to your bank through Plaid or your bank, never Cense.");
     expect(trust.previousElementSibling?.textContent).toBe("Secured by Plaid.");
   });
 

@@ -82,8 +82,11 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
     <div className="flex min-h-dvh justify-center bg-background">
       <div className="flex w-full max-w-phone flex-col">
         {/* App header (821:9651): Penny's small avatar (371:3344) on the light
-            blue tint, as drawn, with no back arrow: Skip for now leaves. */}
-        <header className="box-content flex h-12 items-center px-6 pt-8">
+            blue tint, as drawn, with no back arrow: Skip for now leaves.
+            On short screens (600px tall or less) the space above it and
+            between the rows tightens, so Link your bank is wholly on a
+            320x568 screen; taller screens are as drawn. */}
+        <header className="box-content flex h-12 items-center px-6 pt-8 [@media(max-height:600px)]:pt-4">
           <Image
             src="/mascot/astro-pig/avatar.png"
             alt=""
@@ -97,7 +100,7 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
           <h1 className="font-heading text-h1 font-medium text-navy">{SAFE_TO_SPEND_COPY.connectTitle}</h1>
           <p className="text-body-m text-indigo-black">{SAFE_TO_SPEND_COPY.connectBody}</p>
           {/* Three List rows, Divider, no chevron (371:3199). */}
-          <ul aria-label="What Cense reads and keeps" className="flex flex-col gap-4">
+          <ul aria-label="What Cense reads and keeps" className="flex flex-col gap-4 [@media(max-height:600px)]:gap-2">
             {SAFE_TO_SPEND_COPY.consent.map((row) => (
               <li key={row.title} className="flex items-center gap-3 border-b border-off-white py-3.5">
                 <ListRowText title={row.title} subtitle={row.body} />
@@ -135,8 +138,7 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
             <p>{SAFE_TO_SPEND_COPY.securedBy}</p>
             {/* Who takes the bank sign-in (Ben, Dec 4), and Plaid's End User
                 Privacy Policy in the frame's Privacy Policy slot (Plaid's launch
-                checklist). Here, under the button, so Link your bank still fits
-                a 320x568 screen. */}
+                checklist). Here, under the button, so they never push it down. */}
             <p>{SAFE_TO_SPEND_COPY.connectTrust}</p>
             <p>
               <a
