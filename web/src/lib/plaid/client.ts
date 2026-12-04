@@ -183,6 +183,19 @@ export async function getAccounts(config: PlaidConfig, accessToken: string) {
   );
 }
 
+// Which bank an Item is at, without reading any product. It still answers
+// when the bank wants a new sign-in, where /accounts/get does not, so it is
+// how the same bank is caught before a second Item is made for it.
+// https://plaid.com/docs/api/items/#itemget
+export async function getItem(config: PlaidConfig, accessToken: string) {
+  return call(
+    config,
+    "/item/get",
+    { access_token: accessToken },
+    z.object({ item: z.object({ institution_id: z.string().nullable().optional(), institution_name: z.string().nullable().optional() }) }),
+  );
+}
+
 // Ends the Item at Plaid: the token stops working and, outside the sandbox,
 // billing stops.
 export async function removeItem(config: PlaidConfig, accessToken: string) {

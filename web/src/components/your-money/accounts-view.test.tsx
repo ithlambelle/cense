@@ -139,6 +139,13 @@ describe("Add another bank", () => {
     expect(screen.queryByRole("button", { name: "Add another bank" })).toBeNull();
   });
 
+  it("is not offered at 10 banks, where every new bank is refused, though Connect again still is", () => {
+    const banks = Array.from({ length: 10 }, (_, i) => bank(`${i}${PLATYPUS.slice(1)}`, `Bank ${i}`, i === 0 ? "relink_needed" : "active"));
+    render(<AccountsView data={{ ...DATA, banks, accounts: [] }} />);
+    expect(screen.queryByRole("button", { name: "Add another bank" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Connect again" })).toBeTruthy();
+  });
+
   it("keeps the one-bank screen as drawn: one list, Disconnect bank at the bottom", () => {
     render(<AccountsView data={ONE_BANK} />);
     expect(screen.getByRole("list", { name: "Your bank" })).toBeTruthy();

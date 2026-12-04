@@ -54,7 +54,7 @@ describe("How it adds up", () => {
     render(<HowItAddsUp sum={ZERO} cardCount={1} bills={BILLS} today="2026-12-04" />);
     expect(screen.getByRole("button", { name: "How it adds up" }).getAttribute("aria-expanded")).toBe("true");
     expect(amounts()).toEqual([
-      { label: "Cash in checking", value: "$900" },
+      { label: "Everyday cash", value: "$900" },
       { label: "Card balance", value: "−$300" },
       { label: "Bills due in 30 daysRent", value: "−$650" },
       { label: "Savings goal", value: "$0" },
@@ -70,7 +70,7 @@ describe("How it adds up", () => {
     render(<HowItAddsUp sum={sum} cardCount={2} bills={bills} today="2026-12-04" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     const rows = amounts();
-    expect(rows.map((row) => row.label)).toEqual(["Cash in checking", "Card balances", "Bills due in 30 daysRent and phone", "Savings goal", "Left for 30 days", "Safe to spendLeft ÷ 30 days"]);
+    expect(rows.map((row) => row.label)).toEqual(["Everyday cash", "Card balances", "Bills due in 30 daysRent and phone", "Savings goal", "Left for 30 days", "Safe to spendLeft ÷ 30 days"]);
     const [cash, card, billsLine, aside, left, daily] = rows.map((row) => cents(row.value));
     expect(cash + card + billsLine + aside).toBe(left);
     expect(left).toBe(sum.leftCents);
@@ -142,6 +142,21 @@ describe("Home's safe to spend card", () => {
     expect(screen.getByText("Left for 30 days")).toBeTruthy();
   });
 
+  it("says under a $0 that no account is counted, linking to where the student chooses", () => {
+    const none = home(ZERO);
+    render(<SafeToSpendHome safeToSpend={{ ...none, accounts: none.accounts.map((account) => (account.kind === "card" ? account : { ...account, counted: false })) }} />);
+    const card = screen.getByRole("region", { name: "Safe to spend" });
+    expect(card.textContent).toContain("No account counted. Choose in Profile.");
+    expect(card.textContent).not.toContain("For the next 30 days");
+    expect(within(card).getByRole("link", { name: "Choose in Profile." }).getAttribute("href")).toBe("/settings/safe-to-spend");
+  });
+
+  it("says nothing about counting while an account counts", () => {
+    render(<SafeToSpendHome safeToSpend={home(ZERO)} />);
+    expect(screen.queryByText(/No account counted/)).toBeNull();
+    expect(screen.getByText("For the next 30 days")).toBeTruthy();
+  });
+
   it("shows no working for a broken link, only what to do", () => {
     render(<SafeToSpendHome safeToSpend={{ ...home(ZERO), status: "reconnect_needed" }} />);
     expect(screen.queryByRole("button", { name: "How it adds up" })).toBeNull();
@@ -149,6 +164,17 @@ describe("Home's safe to spend card", () => {
 });
 
 describe("Your money, Today", () => {
+  it("says under a $0 that no account is counted, linking to where the student chooses", async () => {
+    const { YourMoneyView } = await import("@/components/your-money/your-money-view");
+    const accounts = ACCOUNTS.map((account) => ({ ...account, counted: account.kind === "card" ? null : false }));
+    const sum = computeSafeToSpend({ accounts, bills: BILLS, setAsideCents: 0, today: "2026-12-04" });
+    const data = { institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, answered: true, accounts, bills: BILLS, ...sum } as never;
+    render(<YourMoneyView tab="today" data={data} budget={null} today="2026-12-04" />);
+    const hero = screen.getByRole("region", { name: "Safe to spend today" });
+    expect(hero.textContent).toContain("$0 a day");
+    expect(within(hero).getByRole("link", { name: "Choose in Profile." }).getAttribute("href")).toBe("/settings/safe-to-spend");
+  });
+
   it("keeps it one tap away in the hero (the rows below show the working open), and it follows what the student types", async () => {
     const { YourMoneyView } = await import("@/components/your-money/your-money-view");
     const data = { institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, answered: true, accounts: ACCOUNTS, bills: BILLS, ...ZERO } as never;
@@ -157,7 +183,7 @@ describe("Your money, Today", () => {
     const button = within(hero).getByRole("button", { name: "How it adds up" });
     expect(button.getAttribute("aria-expanded")).toBe("false");
     // The rows under the hero already show it: total and the line saying why.
-    expect(screen.getByText("Cards, bills and your savings goal are more than your checking.")).toBeTruthy();
+    expect(screen.getByText("Cards, bills and your savings goal are more than your everyday cash.")).toBeTruthy();
     fireEvent.click(button);
     expect(within(hero).getByText("−$50")).toBeTruthy();
     // Rent typed down to $350: the working and the number change together.

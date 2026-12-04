@@ -41,18 +41,37 @@
 --    counted, savings and anything else not. Cards are null: always
 --    subtracted, never a choice. A row saved before this migration (no
 --    subtype yet) keeps the old rule: cash counted, other not.
--- 7. Every function that acted on "the" Item now names one: save_bank_link
---    (now returns the new bank's id, and the institution), bank_link_secret
+-- 7. Every function that acted on "the" Item now names one: saving a link
+--    (now save_bank_link_as, item 8: the new bank's id, and the institution), bank_link_secret
 --    (every bank), save_bank_balances, mark_bank_link_status and
 --    clear_bank_update_notice (one bank, the caller's own), the server-only
 --    apply_plaid_transactions_sync_as (that Item, for that student, under a
 --    per-student lock so two banks' syncs count the 100,000-row cap one at a
 --    time) and apply_plaid_bank_notice (the Item's own bank).
 --    disconnect_bank(bank, done ids) disconnects one bank; the existing
---    disconnect_bank_link(done ids) disconnects all of them. Either deletes
+--    disconnect_bank_link(done ids) disconnects all of them, and the old
+--    delete_bank_link() now does the same, queueing every Item. Either deletes
 --    bank_links (and with it the answers) once no bank is left.
---    save_bank_link refuses an 11th bank (54000), so a student calling it
---    directly cannot fill the tables.
+-- 8. Saving a link is server-only: save_bank_link_as(student, ...), for the
+--    service role, as 20261204120000 did for the transactions sync. A
+--    student could otherwise save made-up Items shaped like sealed tokens,
+--    with no pilot slot and no Plaid call, and one disconnect of ten such
+--    banks would queue ten unopenable rows past the 3-row cap of
+--    20261118200000_disconnect_never_blocked.sql. It refuses an 11th bank
+--    (54000), and the same Item or bank again (23505) first.
+-- 9. The pilot slot (20261125120000_plaid_pilot.sql) names the bank:
+--    claim_plaid_bank_slot(institution) takes a slot under the same
+--    per-student lock as linking and disconnecting, and refuses, taking
+--    nothing, a bank already linked or being linked (two Link sessions at
+--    once each cost a Trial slot), and a student at 10 banks. Each slot
+--    taken is held as a pending bank for 2 minutes (longer than one link
+--    request may run), until save_bank_link_as saves it.
+--    plaid_pilot_access() answers full at 10 banks.
+--
+-- Locks: every function that writes a student's banks, balances or choices
+-- takes the student's 'disconnect_bank_link:' advisory lock first, so they
+-- run one at a time and always take rows in the same order (a refresh that
+-- fills an institution id could otherwise deadlock with a disconnect).
 --
 -- Security: every function keeps `set search_path = ''`; nothing is granted
 -- to anon or public; nothing in the plaid schema is granted to students.
@@ -141,6 +160,8 @@ create table if not exists public.bank_items (
   constraint bank_items_id_student_key unique (id, student_id)
 );
 create index if not exists bank_items_student_id on public.bank_items (student_id);
+alter table public.bank_items drop constraint if exists bank_items_institution_name_blank;
+alter table public.bank_items add constraint bank_items_institution_name_blank check (btrim(institution_name) <> '');
 
 -- The one bank each student had, from bank_links. Run only while bank_links
 -- still has the moved columns (the first run), so running again is safe.
@@ -260,28 +281,47 @@ create policy "Students can read their own account choices"
 
 -- 7. Functions ---------------------------------------------------------------
 
--- Link a bank for the caller: the Item, the token ciphertext, the bank's
--- name and Plaid's institution id (null when Plaid gave none). Answers the
--- new bank's id. The first bank starts a fresh bank_links row (as before: a
--- row left without a token is replaced); a later one keeps the student's
--- answers. unique_violation (23505) when the Item or the institution is
--- already the caller's; the app then removes the new Item at Plaid. 22023 for
--- a value not shaped like a sealed token (20261117110000), 54000 past 10
--- banks. Calls for the same student run one at a time, and never alongside a
--- disconnect.
-drop function if exists public.save_bank_link(text, text, text);
-create or replace function public.save_bank_link(p_item_id text, p_token_ciphertext text, p_institution_name text, p_institution_id text)
+-- Pending pilot slots: a slot taken for a bank Link is about to exchange,
+-- until that bank is saved (or 2 minutes pass). In the pilot schema, with no
+-- grants, like the rest of the pilot's numbers.
+create table if not exists pilot.plaid_pending_banks (
+  id bigint generated always as identity primary key,
+  student_id uuid not null references auth.users (id) on delete cascade,
+  -- Plaid's institution, as Link named it; null when Link named none
+  institution_id text check (char_length(institution_id) between 1 and 100),
+  claimed_at timestamptz not null default now()
+);
+create index if not exists plaid_pending_banks_student_id on pilot.plaid_pending_banks (student_id);
+alter table pilot.plaid_pending_banks enable row level security;
+revoke all on table pilot.plaid_pending_banks from public, anon, authenticated, service_role;
+
+-- Link a bank for the student the server names (service role only): the
+-- Item, the token ciphertext, the bank's name and Plaid's institution id
+-- (null when Plaid gave none; trimmed). Answers the new bank's id. The first
+-- bank starts a fresh bank_links row (as before: a row left without a token
+-- is replaced); a later one keeps the student's answers. unique_violation
+-- (23505) when the Item or the institution is already the student's, checked
+-- before the cap so the app says "already linked"; the app then removes the
+-- new Item at Plaid. 22023 for a value not shaped like a sealed token
+-- (20261117110000), 54000 past 10 banks. Calls for the same student run one
+-- at a time, and never alongside a disconnect. The pending pilot slot it
+-- used is released.
+drop function if exists public.save_bank_link(text, text, text, text);
+create or replace function public.save_bank_link_as(
+  p_student_id uuid, p_item_id text, p_token_ciphertext text, p_institution_name text, p_institution_id text
+)
 returns uuid
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_student uuid := auth.uid();
+  v_student uuid := p_student_id;
+  v_institution text := nullif(btrim(p_institution_id), '');
   v_bank uuid;
 begin
   if v_student is null then
-    raise exception 'not signed in' using errcode = '28000';
+    raise exception 'no student' using errcode = '28000';
   end if;
   if p_token_ciphertext is null or p_token_ciphertext !~ '^v1\.[A-Za-z0-9_-]{39,}$' then
     raise exception 'not a sealed token' using errcode = '22023';
@@ -289,6 +329,10 @@ begin
   -- the same lock as disconnecting, so a bank added while the last one is
   -- disconnected waits for it instead of losing its bank_links row
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('disconnect_bank_link:' || v_student::text, 0));
+  if exists (select 1 from plaid.items where item_id = p_item_id)
+    or exists (select 1 from plaid.items where student_id = v_student and institution_id = v_institution) then
+    raise exception 'bank already linked' using errcode = '23505';
+  end if;
   if (select count(*) from plaid.items where student_id = v_student) >= 10 then
     raise exception 'too many banks' using errcode = '54000';
   end if;
@@ -297,12 +341,99 @@ begin
     insert into public.bank_links (student_id) values (v_student);
   end if;
   insert into plaid.items (student_id, item_id, token_ciphertext, institution_id)
-  values (v_student, p_item_id, p_token_ciphertext, nullif(p_institution_id, ''));
+  values (v_student, p_item_id, p_token_ciphertext, v_institution);
   insert into public.bank_items (student_id, item_id, institution_name)
   values (v_student, p_item_id, p_institution_name)
   returning id into v_bank;
+  -- the pending slot for this bank, or else one Link named no bank for
+  delete from pilot.plaid_pending_banks
+  where id = (
+    select q.id from pilot.plaid_pending_banks q
+    where q.student_id = v_student and (q.institution_id = v_institution or q.institution_id is null)
+    order by q.institution_id is null, q.claimed_at
+    limit 1
+  );
   return v_bank;
 end;
+$$;
+
+-- Takes one pilot slot for a bank the student is about to link (Link's
+-- institution, or null when Link named none), as claim_plaid_item_slot()
+-- (20261125120000) did, under the student's linking lock. Answers 'claimed';
+-- 'already_linked' or 'bank_limit', taking nothing, for a bank the student
+-- already has or is linking in another Link session, or at 10 banks (pending
+-- slots count); 'full' when the allowance or the budget is used, or the
+-- caller is not in the pilot.
+create or replace function public.claim_plaid_bank_slot(p_institution_id text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_student uuid := (select auth.uid());
+  v_institution text := nullif(btrim(p_institution_id), '');
+  v_budget pilot.plaid_item_budget%rowtype;
+  v_pilot pilot.plaid_students%rowtype;
+begin
+  if v_student is null then
+    return 'full';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('disconnect_bank_link:' || v_student::text, 0));
+  -- a link request runs at most 60 seconds (maxDuration in the app)
+  delete from pilot.plaid_pending_banks where student_id = v_student and claimed_at < now() - interval '2 minutes';
+  if exists (select 1 from plaid.items where student_id = v_student and institution_id = v_institution)
+    or exists (select 1 from pilot.plaid_pending_banks where student_id = v_student and institution_id = v_institution) then
+    return 'already_linked';
+  end if;
+  if (select count(*) from plaid.items where student_id = v_student)
+    + (select count(*) from pilot.plaid_pending_banks where student_id = v_student) >= 10 then
+    return 'bank_limit';
+  end if;
+  -- always the budget first, as 20261125120000
+  select * into v_budget from pilot.plaid_item_budget where id = 1 for update;
+  select * into v_pilot from pilot.plaid_students where student_id = v_student for update;
+  if v_pilot.student_id is null or v_budget.id is null
+    or v_pilot.claimed >= v_pilot.allowance or v_budget.used >= v_budget.budget then
+    return 'full';
+  end if;
+  update pilot.plaid_item_budget set used = used + 1 where id = 1;
+  update pilot.plaid_students set claimed = claimed + 1 where student_id = v_student;
+  insert into pilot.plaid_pending_banks (student_id, institution_id) values (v_student, v_institution);
+  return 'claimed';
+end;
+$$;
+
+-- The old claim, for the app before this migration: a bank not named.
+create or replace function public.claim_plaid_item_slot()
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  return public.claim_plaid_bank_slot(null) = 'claimed';
+end;
+$$;
+
+-- What the signed-in student may do (20261125120000), now also 'full' at 10
+-- banks, where every new bank would be refused.
+create or replace function public.plaid_pilot_access()
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when s.student_id is null then 'none'
+    when (select count(*) from plaid.items i where i.student_id = s.student_id) >= 10 then 'full'
+    when s.claimed < s.allowance and b.used < b.budget then 'open'
+    else 'full'
+  end
+  from pilot.plaid_item_budget b
+  left join pilot.plaid_students s on s.student_id = (select auth.uid())
+  where b.id = 1;
 $$;
 
 -- Every bank of the caller's with its Item and token ciphertext, for the app
@@ -337,11 +468,14 @@ as $$
 declare
   v_student uuid := auth.uid();
   v_item text;
+  v_institution text := nullif(btrim(p_institution_id), '');
 begin
   if v_student is null then
     raise exception 'not signed in' using errcode = '28000';
   end if;
-  -- held until the end, so a disconnect cannot land halfway through
+  -- the student's linking lock first, as a disconnect takes it, so the two
+  -- take bank_items and plaid.items in the same order
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('disconnect_bank_link:' || v_student::text, 0));
   select b.item_id into v_item from public.bank_items b
   where b.id = p_bank_id and b.student_id = v_student for update;
   if not found then
@@ -355,10 +489,10 @@ begin
   update public.bank_items
   set refreshed_at = now(), status = 'active'
   where id = p_bank_id;
-  if nullif(p_institution_id, '') is not null then
-    update plaid.items i set institution_id = p_institution_id
+  if v_institution is not null then
+    update plaid.items i set institution_id = v_institution
     where i.item_id = v_item and i.institution_id is null
-      and not exists (select 1 from plaid.items o where o.student_id = v_student and o.institution_id = p_institution_id);
+      and not exists (select 1 from plaid.items o where o.student_id = v_student and o.institution_id = v_institution);
   end if;
   return true;
 end;
@@ -397,6 +531,9 @@ begin
   if v_student is null then
     raise exception 'not signed in' using errcode = '28000';
   end if;
+  -- so a disconnect cannot remove the account (or the last bank's
+  -- bank_links row) between the check and the save
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('disconnect_bank_link:' || v_student::text, 0));
   if p_counted is null or not exists (
     select 1 from public.bank_balances b
     where b.student_id = v_student and b.account_id = p_account_id and b.kind <> 'card'
@@ -441,16 +578,16 @@ begin
     and (p_item_ids is null or i.item_id = any (p_item_ids))
     and not coalesce(i.item_id = any (p_done_item_ids), false)
   on conflict (item_id) do nothing;
-  -- the choices for those banks' accounts
-  delete from public.account_choices c
-  using public.bank_balances bb
-  join public.bank_items b on b.id = bb.bank_id
-  where c.student_id = p_student and bb.student_id = p_student and c.account_id = bb.account_id
-    and (p_item_ids is null or b.item_id = any (p_item_ids));
   -- takes the transactions, the bank_items rows and their balances
   delete from plaid.items i
   where i.student_id = p_student and (p_item_ids is null or i.item_id = any (p_item_ids));
   get diagnostics v_items = row_count;
+  -- the choices for accounts no bank left shows, so none outlives its bank
+  -- (a choice is kept by account, not bank, and its account may already
+  -- have left the bank's last read)
+  delete from public.account_choices c
+  where c.student_id = p_student
+    and not exists (select 1 from public.bank_balances bb where bb.student_id = p_student and bb.account_id = c.account_id);
   if not exists (select 1 from plaid.items where student_id = p_student) then
     delete from public.bank_links where student_id = p_student;
     get diagnostics v_links = row_count;
@@ -499,6 +636,26 @@ begin
     return false;
   end if;
   return plaid.disconnect_items(v_student, array[v_item], p_done_item_ids);
+end;
+$$;
+
+-- The disconnect before 20261118200000, still granted to students: it now
+-- queues every Item for removal at Plaid as disconnect_bank_link does,
+-- instead of deleting up to 10 live Items with no token kept.
+create or replace function public.delete_bank_link()
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_student uuid := auth.uid();
+begin
+  if v_student is null then
+    raise exception 'not signed in' using errcode = '28000';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('disconnect_bank_link:' || v_student::text, 0));
+  return plaid.disconnect_items(v_student, null, null);
 end;
 $$;
 
@@ -569,10 +726,10 @@ begin
      description, payment_app, counterparty_name, location_city, location_state)
   select distinct on (x.transaction_id)
     v_student, p_item_id, x.transaction_id, x.account_id, x.posted_on, x.amount_cents, coalesce(x.pending, false),
-    x.category, x.category_detailed, nullif(plaid.mask_digit_runs(left(x.merchant_name, 100)), ''),
-    nullif(plaid.mask_digit_runs(left(x.description, 200)), ''),
+    x.category, x.category_detailed, nullif(left(plaid.mask_digit_runs(x.merchant_name), 100), ''),
+    nullif(left(plaid.mask_digit_runs(x.description), 200), ''),
     case when x.payment_app in ('venmo', 'zelle', 'cash_app', 'paypal', 'apple_cash') then x.payment_app end,
-    nullif(plaid.mask_digit_runs(left(x.counterparty_name, 100)), ''), nullif(left(x.location_city, 100), ''), nullif(left(x.location_state, 50), '')
+    nullif(left(plaid.mask_digit_runs(x.counterparty_name), 100), ''), nullif(left(x.location_city, 100), ''), nullif(left(x.location_state, 50), '')
   from (
     select r.*, 1 as source, e.ord
     from jsonb_array_elements(coalesce(p_added, '[]'::jsonb)) with ordinality as e(item, ord),
@@ -621,9 +778,29 @@ begin
 end;
 $$;
 
+-- The student's sync before 20261204120000, kept (revoked from students) so
+-- that migration's rollback can grant it back. Its old body saves no item_id,
+-- which plaid.transactions now needs, so it is the server-only save for the
+-- signed-in caller.
+create or replace function public.apply_plaid_transactions_sync(
+  p_item_id text, p_start_cursor text, p_added jsonb, p_modified jsonb, p_removed jsonb, p_cursor text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  return public.apply_plaid_transactions_sync_as(auth.uid(), p_item_id, p_start_cursor, p_added, p_modified, p_removed, p_cursor);
+end;
+$$;
+
 -- Who can run what: signed-in students only, never anon; the server-only
 -- functions keep the service role only.
-revoke execute on function public.save_bank_link(text, text, text, text) from public, anon;
+revoke execute on function public.save_bank_link_as(uuid, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.save_bank_link_as(uuid, text, text, text, text) to service_role;
+revoke all on function public.claim_plaid_bank_slot(text) from public, anon, authenticated, service_role;
+grant execute on function public.claim_plaid_bank_slot(text) to authenticated;
 revoke execute on function public.bank_link_secret() from public, anon;
 revoke execute on function public.save_bank_balances(uuid, jsonb, text) from public, anon;
 revoke execute on function public.mark_bank_link_status(uuid, text) from public, anon;
@@ -631,7 +808,6 @@ revoke execute on function public.set_account_counted(text, boolean) from public
 revoke execute on function public.disconnect_bank_link(text[]) from public, anon;
 revoke execute on function public.disconnect_bank(uuid, text[]) from public, anon;
 revoke execute on function public.clear_bank_update_notice(uuid, timestamptz) from public, anon;
-grant execute on function public.save_bank_link(text, text, text, text) to authenticated;
 grant execute on function public.bank_link_secret() to authenticated;
 grant execute on function public.save_bank_balances(uuid, jsonb, text) to authenticated;
 grant execute on function public.mark_bank_link_status(uuid, text) to authenticated;

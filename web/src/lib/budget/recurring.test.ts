@@ -243,4 +243,29 @@ describe("recurring transaction suggestions", () => {
     ];
     expect(detectRecurringTransactions(inputs, "2026-11-11")).toEqual([]);
   });
+
+  // The database keeps only the last 4 digits of long numbers
+  // (plaid.mask_digit_runs, 20261204120000_bank_data_hardening.sql), so this
+  // reads masked descriptions. Each pair is a description and the database's
+  // masked form of it; both must give the same suggestions.
+  it.each([
+    ["PAYROLL FROM ACME CORP TO 000123456789", "PAYROLL FROM ACME CORP TO …6789"],
+    ["ZELLE PAYMENT TO MAYA PATEL 0044-1783-9921", "ZELLE PAYMENT TO MAYA PATEL …9921"],
+    ["ONLINE TRANSFER TO X123456789", "ONLINE TRANSFER TO X6789"],
+    ["TRANSFER FROM #1234567", "TRANSFER FROM #4567"],
+    ["TRANSFER TO *00123456", "TRANSFER TO *3456"],
+    ["TRANSFER FROM 4111 1111 1111 1111 ACME", "TRANSFER FROM …1111 ACME"],
+    ["ZELLE PAYMENT FROM JANE DOE REF 123456789", "ZELLE PAYMENT FROM JANE DOE REF …6789"],
+    ["VENMO123456CASHOUT FROM SAM", "VENMO3456CASHOUT FROM SAM"],
+    ["ZELLE PAYMENT FROM MY 123456789", "ZELLE PAYMENT FROM MY …6789"],
+  ])("%s gives the same suggestions once masked", (original, masked) => {
+    const dates = ["2026-08-05", "2026-09-05", "2026-10-05"];
+    const flows = [
+      { category: "TRANSFER_IN", category_detailed: "TRANSFER_IN_ACCOUNT_TRANSFER", amount_cents: -15000, merchant_name: null },
+      { category: "TRANSFER_OUT", category_detailed: "TRANSFER_OUT_ACCOUNT_TRANSFER", amount_cents: 15000, merchant_name: null },
+    ];
+    const shape = (description: string) => flows.map((flow) =>
+      detectRecurringTransactions(series(dates, { ...flow, description }), "2026-10-20").map((candidate) => ({ ...candidate, key: "" })));
+    expect(shape(masked)).toEqual(shape(original));
+  });
 });

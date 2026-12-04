@@ -11,7 +11,7 @@ import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
+import { minusMoney, NoneCounted, signedMoney } from "@/components/safe-to-spend/parts";
 import { updatedLabel } from "@/components/safe-to-spend/updated-time";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
@@ -22,7 +22,7 @@ import { cardNameLine, cardsTotalLine, ordinalDay, YOUR_MONEY_COPY } from "@/lib
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
 import { BILL_COPY, foundBillsLine, PLAN_COPY, planHeadline, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
-import { billTimesDue, computeSafeToSpend, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
+import { billTimesDue, computeSafeToSpend, noneCounted, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useNow } from "@/lib/use-now";
 
@@ -198,7 +198,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
         label={YOUR_MONEY_COPY.todayLabel}
         amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(dailyCents)}
         unit={broken ? undefined : " a day"}
-        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : plan ? planHeadline(plan) : `For the next ${sum.days} days`}
+        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : noneCounted(data.accounts) ? <NoneCounted /> : plan ? planHeadline(plan) : `For the next ${sum.days} days`}
         // Home's label: the time when read today, the day when not.
         right={broken ? null : <span suppressHydrationWarning>{now && data.refreshedAt ? updatedLabel(data.refreshedAt, now) : ""}</span>}
       >
@@ -240,7 +240,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
           {/* No line break inside "$4.33 a day" at 320. */}
           <TotalRow label={`${total.label} · ${moneyAmount(dailyCents)}\u00a0a\u00a0day`} value={signedMoney(total.cents)} />
         </ul>
-        {!plan && sum.leftCents < 0 ? <p className="text-body-s text-indigo-black">Cards, bills and your savings goal are more than your checking.</p> : null}
+        {!plan && sum.leftCents < 0 ? <p className="text-body-s text-indigo-black">Cards, bills and your savings goal are more than your everyday cash.</p> : null}
       </section>
 
       {refreshError ? <ErrorMessage>{refreshError}</ErrorMessage> : null}

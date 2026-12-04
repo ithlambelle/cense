@@ -54,7 +54,7 @@ async function refreshBank(student: Student, config: PlaidConfig, item: StoredIt
   const synced = await syncStudentTransactions(student, config, { itemId: item.itemId, accessToken: item.accessToken });
   if (synced.kind !== "synced") {
     // The kind only: never an amount, a merchant or an id.
-    console.error(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: synced.kind }));
+    console.error(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: synced.kind, code: synced.kind === "database" ? synced.code : undefined }));
   }
   const filled = await fillCardDueDays(student, config, {
     accessToken: item.accessToken,
@@ -81,8 +81,11 @@ async function refreshBank(student: Student, config: PlaidConfig, item: StoredIt
 // Every bank the student linked (Dec 4), at the same time, or with
 // { bankId } just that one. Each bank's trouble is saved on that bank and the
 // others are still read; the answer is safe to spend when at least one bank
-// was read, and otherwise the first bank's trouble (409 reconnect_needed or
-// relink_needed, 502 bank_unavailable), as with one bank.
+// was read (a bank whose save failed then counts as unreachable, and is
+// logged), and otherwise the trouble the student can act on first, whichever
+// bank has it: 409 relink_needed, 409 reconnect_needed, 404 not_linked, then
+// 503 for the database and 502 bank_unavailable. The screens read the page
+// again on a 409, so the notice saved on the bank shows.
 export async function POST(request: Request): Promise<Response> {
   const student = await authenticatedStudent();
   if (!student) return apiError(401, "unauthorized", "Sign in to continue.");
@@ -101,19 +104,20 @@ export async function POST(request: Request): Promise<Response> {
   const notices = new Map((before.ok ? (before.value?.banks ?? []) : []).map((bank) => [bank.id, bank.bankUpdateAt]));
   const outcomes = await Promise.all(items.map((item) => refreshBank(student, config, item, notices.get(item.bankId) ?? null)));
 
+  const has = (kind: Outcome["kind"]) => outcomes.some((outcome) => outcome.kind === kind);
   const failed = outcomes.find((outcome) => outcome.kind === "database");
-  if (failed?.kind === "database") return databaseError(failed.operation, failed.error);
-  if (!outcomes.some((outcome) => outcome.kind === "read")) {
-    switch (outcomes[0].kind) {
-      case "reconnect":
-        return reconnectNeeded();
-      case "relink":
-        return relinkNeeded();
-      case "gone":
-        return notLinked();
-      default:
-        return bankUnreachable();
+  if (has("read")) {
+    // The other banks' numbers are new: one bank's failed save is like that
+    // bank being unreachable.
+    for (const outcome of outcomes) {
+      if (outcome.kind === "database") console.error(JSON.stringify({ event: "database_error", operation: outcome.operation, code: outcome.error.code }));
     }
+  } else {
+    if (has("relink")) return relinkNeeded();
+    if (has("reconnect")) return reconnectNeeded();
+    if (has("gone")) return notLinked();
+    if (failed?.kind === "database") return databaseError(failed.operation, failed.error);
+    return bankUnreachable();
   }
 
   const loaded = await loadSafeToSpend(student);

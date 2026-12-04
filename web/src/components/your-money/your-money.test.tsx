@@ -129,7 +129,7 @@ describe("Your money, Today (709:1520)", () => {
     expect(screen.getByRole("link", { name: "Today" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("link", { name: "This month" }).getAttribute("href")).toBe("/safe-to-spend?tab=month");
     const bank = within(screen.getByRole("list", { name: "From your bank" }));
-    expect(bank.getByText("Cash in checking").closest("li")!.textContent).toBe("Cash in checking$2,100");
+    expect(bank.getByText("Everyday cash").closest("li")!.textContent).toBe("Everyday cash$2,100");
     // One card: which card it is (persona walk, Nov 25: "which card?").
     expect(bank.getByText("Card balance").closest("li")!.textContent).toBe("Card balancePlaid Credit Card ending in 3333−$240");
     expect(screen.getByText("Due the 15th")).toBeTruthy();
@@ -233,7 +233,7 @@ describe("Your money, Today (709:1520)", () => {
   it("says when cards, bills and the savings goal are more than checking", () => {
     render(<YourMoneyView tab="today" data={DATA} budget={null} today="2026-11-05" />);
     type("Savings goal", "5000");
-    expect(screen.getByText("Cards, bills and your savings goal are more than your checking.")).toBeTruthy();
+    expect(screen.getByText("Cards, bills and your savings goal are more than your everyday cash.")).toBeTruthy();
   });
 
   it("says the card balance is the total when there is more than one card", () => {

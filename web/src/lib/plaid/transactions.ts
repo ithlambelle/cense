@@ -57,8 +57,8 @@ export type StoredTransaction = {
   category: string | null;
   category_detailed: string | null;
   merchant_name: string | null;
-  // The bank's description, up to 200 characters, and the payment app that
-  // carried the money, if any.
+  // The bank's description (the database keeps up to 200 characters) and the
+  // payment app that carried the money, if any.
   description: string | null;
   payment_app: PaymentApp | null;
   counterparty_name: string | null;
@@ -91,11 +91,17 @@ function clip(text: string | null | undefined, max: number): string | null {
 // Plaid's transaction as Cense keeps it, or null for one it does not keep: in
 // a currency other than dollars, or without a usable date. Any age is kept:
 // rows stay while the bank is linked (20261119000000).
+// The merchant name, description and other party are sent a little past their
+// column's length (100, 200, 100): the database masks long numbers first and
+// then cuts (plaid.mask_digit_runs, 20261204120000_bank_data_hardening.sql),
+// so a cut here never leaves the first digits of a number at the edge.
+const MASK_MARGIN = 40;
+
 export function toStoredTransaction(transaction: PlaidTransaction): StoredTransaction | null {
   if (transaction.iso_currency_code !== "USD" || !DATE.test(transaction.date)) return null;
   const category = transaction.personal_finance_category ?? null;
-  const merchant = clip(transaction.merchant_name, 100);
-  const description = clip(transaction.name, 200);
+  const merchant = clip(transaction.merchant_name, 100 + MASK_MARGIN);
+  const description = clip(transaction.name, 200 + MASK_MARGIN);
   // Plaid's counterparty marked as a payment app first, then the names.
   const app =
     (transaction.counterparties ?? [])
@@ -116,7 +122,7 @@ export function toStoredTransaction(transaction: PlaidTransaction): StoredTransa
     payment_app: app,
     counterparty_name: (transaction.counterparties ?? [])
       .filter((party) => party.type !== "payment_app" && party.type !== "financial_institution")
-      .map((party) => clip(party.name, 100))
+      .map((party) => clip(party.name, 100 + MASK_MARGIN))
       .find((name) => name !== null) ?? null,
     location_city: clip(transaction.location?.city, 100),
     location_state: clip(transaction.location?.region, 50),
@@ -189,6 +195,10 @@ export async function syncStudentTransactions(
       p_removed: removed,
       p_cursor: cursor ?? "",
     };
+    // Without the key the save can only go through the student's client,
+    // which the migration refuses (42501): say why, or every link and
+    // refresh would save nothing with only a bare database failure logged.
+    if (!server) console.error(JSON.stringify({ event: "plaid_transactions_not_configured", missing: ["SUPABASE_SERVICE_ROLE_KEY"] }));
     let result = server ? await server.rpc("apply_plaid_transactions_sync_as", { p_student_id: student.studentId, ...args }) : null;
     if (!result || result.error?.code === FUNCTION_MISSING) {
       result = await student.supabase.rpc("apply_plaid_transactions_sync", args);

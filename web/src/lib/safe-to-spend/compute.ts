@@ -51,6 +51,9 @@ export type AccountKind = "cash" | "card" | "other";
 
 export const SPREAD_DAYS = 30;
 
+// The most banks one student may link (save_bank_link, 20261204150000).
+export const MAX_BANKS = 10;
+
 // The largest monthly amount a student can enter for one bill or the set-aside.
 export const MAX_MONTHLY_CENTS = 10_000_000;
 
@@ -73,6 +76,12 @@ export function isCounted(account: Pick<BalanceRow, "kind" | "counted">): boolea
   if (account.kind === "card") return false;
   return account.counted ?? account.kind === "cash";
 }
+// The bank shows money accounts, and the student counts none of them: the
+// number is $0 because of that choice, which the screens then say.
+export function noneCounted(accounts: Pick<BalanceRow, "kind" | "counted">[]): boolean {
+  return accounts.some((account) => account.kind !== "card") && !accounts.some(isCounted);
+}
+
 // dueDay: the day of the month the bill is due (1 to 31), for the bills the
 // student pays; null for tuition and for bills they do not pay.
 export type BillAnswer = { bill: Bill; coveredBy: CoveredBy; monthlyCents: number | null; dueDay: number | null };

@@ -732,7 +732,7 @@ export interface paths {
         put?: never;
         /**
          * Link a bank, the first or another: exchange Link's public token on the server and read the balances once
-         * @description A student may link several banks, each one Plaid Item, but never the same bank (Plaid institution) twice: 409 already_linked, before the exchange when institutionId (from Link's onSuccess metadata) names a bank already linked, after it when Plaid's own answer does (the new Item is removed at Plaid). At most 10 banks (409 bank_limit). With PLAID_ENV production, only pilot students may link (403 pilot_only), and each exchange first takes one slot of their allowance and of the pilot's Item budget, never given back (503 bank_link_full when none is left; the public token is not exchanged). A failed exchange after the slot was taken answers 502 pilot_link_failed, since trying again would only meet bank_link_full.
+         * @description A student may link several banks, each one Plaid Item, but never the same bank (Plaid institution) twice: 409 already_linked, before the exchange when institutionId (from Link's onSuccess metadata) names a bank already linked, after it when Plaid's own answer does (the new Item is removed at Plaid). A bank linked before Dec 4 has no institution id saved, so it is named with Plaid's /item/get first: while one cannot be named, every new bank is refused before the slot (502 bank_unavailable, try again; 409 relink_needed when its token cannot be opened or its Item is gone). A new Item Plaid cannot name while another bank is linked is removed at Plaid, and the answer is 502 bank_unavailable. At most 10 banks (409 bank_limit). With PLAID_ENV production, only pilot students may link (403 pilot_only), and each exchange first takes one slot of their allowance and of the pilot's Item budget, never given back (503 bank_link_full when none is left; the public token is not exchanged). A failed exchange after the slot was taken answers 502 pilot_link_failed, since trying again would only meet bank_link_full.
          */
         post: operations["createBankLink"];
         /** Disconnect every bank: delete the tokens, balances, transactions and answers now; an Item Plaid did not remove is queued and removed at Plaid later */
@@ -773,7 +773,7 @@ export interface paths {
         put?: never;
         /**
          * Read the balances from Plaid again: every bank, or with { bankId } one
-         * @description Each bank's trouble is saved on that bank and the others are still read. 200 when at least one bank was read; otherwise the first bank's trouble (409 reconnect_needed or relink_needed, 502 bank_unavailable).
+         * @description Each bank's trouble is saved on that bank and the others are still read. 200 when at least one bank was read (a bank whose save failed then counts as unreachable); otherwise the trouble the student can act on first, whichever bank has it: 409 relink_needed, then 409 reconnect_needed, then 404 not_linked, then 503 data_unavailable, then 502 bank_unavailable.
          */
         post: operations["refreshBankLink"];
         delete?: never;
@@ -4060,6 +4060,15 @@ export interface operations {
                     "application/json": components["schemas"]["LinkToken"];
                 };
             };
+            /** @description Invalid bank ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Sign-in required */
             401: {
                 headers: {
@@ -4168,7 +4177,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description That bank is already linked, or 10 banks already */
+            /** @description That bank is already linked, 10 banks already, or an older bank must be linked again first */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4177,7 +4186,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Plaid unreachable, or the pilot exchange failed (pilot_link_failed) */
+            /** @description Plaid unreachable or could not name a bank (try again), or the pilot exchange failed (pilot_link_failed) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -4348,6 +4357,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+            /** @description Invalid bank ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Sign-in required */

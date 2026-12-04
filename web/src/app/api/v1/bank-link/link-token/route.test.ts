@@ -1,4 +1,8 @@
 // Created with Claude Code (2026-11-25).
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { parse } from "yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -172,5 +176,23 @@ describe("POST /bank-link/link-token", () => {
     config.plaidConfig.mockReturnValue(SANDBOX);
     store.linkedBanks.mockResolvedValue({ ok: true, value: [{ id: BANK, status: "relink_needed" }] });
     expect((await (await POST({ bankId: BANK })).json()).error.code).toBe("relink_needed");
+  });
+});
+
+describe("POST /bank-link/link-token: bad bodies", () => {
+  it.each([[{ bankId: "x" }], [{ bankId: BANK, mode: "create" }], [{ accessToken: "access-1" }], [{ bankId: null }], [[BANK]]])("answers 400 with no Plaid call: %j", async (body) => {
+    expect((await POST(body)).status).toBe(400);
+    expect(plaid.createLinkToken).not.toHaveBeenCalled();
+  });
+});
+
+// Every status these routes answer is in api/openapi.yaml.
+const spec = parse(readFileSync(resolve(__dirname, "../../../../../../../api/openapi.yaml"), "utf8")) as {
+  paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
+};
+
+describe("the contract lists the 400 for an invalid { bankId }", () => {
+  it.each(["/bank-link/link-token", "/bank-link/refresh"])("%s", (path) => {
+    expect(Object.keys(spec.paths[path].post.responses)).toContain("400");
   });
 });

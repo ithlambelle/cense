@@ -44,10 +44,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+// Each box is named for its account: "Count this account in safe to spend,
+// Checking ending in 0000".
+const named = (accountName: string) => new RegExp(`^${COUNT_LABEL}, ${accountName}\\b`);
 const box = (bankName: string, accountName: string) =>
-  within(screen.getByRole("region", { name: bankName }))
-    .getAllByRole("checkbox", { name: COUNT_LABEL })
-    .find((element) => element.getAttribute("aria-describedby") && document.getElementById(element.getAttribute("aria-describedby")!)!.textContent!.startsWith(accountName)) as HTMLInputElement;
+  within(screen.getByRole("region", { name: bankName })).getByRole("checkbox", { name: named(accountName) }) as HTMLInputElement;
+const anyBox = () => screen.getByRole("checkbox", { name: new RegExp(`^${COUNT_LABEL}`) }) as HTMLInputElement;
 
 describe("Safe to spend (Settings)", () => {
   it("lists every account by bank, with its last digits and balance, ticked as counted", () => {
@@ -107,12 +109,86 @@ describe("Safe to spend (Settings)", () => {
     const legacy = { ...DATA, accounts: [{ ...DATA.accounts[0], accountId: null, subtype: null }] };
     const read = vi.fn(async () => ({ kind: "ok" as const, data: DATA }));
     render(<CountedAccountsView data={legacy} save={vi.fn()} refresh={read} />);
-    expect((screen.getByRole("checkbox", { name: COUNT_LABEL }) as HTMLInputElement).disabled).toBe(true);
+    expect(anyBox().disabled).toBe(true);
     expect(screen.getByRole("status").textContent).toBe("Reading your accounts…");
     await act(async () => {});
     expect(read).toHaveBeenCalledTimes(1);
     expect(refresh).toHaveBeenCalled();
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows the account's real choice once the read brings its id (router.refresh keeps this screen's state)", async () => {
+    const legacy = { ...DATA, accounts: [{ ...DATA.accounts[0], accountId: null, subtype: null }] };
+    const read = vi.fn(async () => ({ kind: "ok" as const, data: DATA }));
+    const { rerender } = render(<CountedAccountsView data={legacy} save={vi.fn()} refresh={read} />);
+    await act(async () => {});
+    rerender(<CountedAccountsView data={{ ...DATA, accounts: [DATA.accounts[0]] }} save={vi.fn()} refresh={read} />);
+    expect(anyBox().disabled).toBe(false);
+    expect(anyBox().checked).toBe(true);
+  });
+
+  it("ticks a bank added in another tab as the server counts it once new data arrives", () => {
+    const { rerender } = render(<CountedAccountsView data={{ ...DATA, banks: [DATA.banks[0]], accounts: [DATA.accounts[0]] }} save={vi.fn()} />);
+    rerender(<CountedAccountsView data={DATA} save={vi.fn()} />);
+    expect(box("Wealthfront", "Cash").checked).toBe(true);
+  });
+
+  it("keeps a saved tick until new data arrives, then follows the data", async () => {
+    const save = vi.fn().mockResolvedValue({ kind: "ok", data: DATA });
+    const { rerender } = render(<CountedAccountsView data={DATA} save={save} />);
+    await act(async () => {
+      fireEvent.click(box("First Platypus Bank", "Savings"));
+    });
+    expect(box("First Platypus Bank", "Savings").checked).toBe(true);
+    // The refresh brings the server's answer (here, another tab unticked it again).
+    rerender(<CountedAccountsView data={{ ...DATA, accounts: DATA.accounts.map((account) => ({ ...account })) }} save={save} />);
+    expect(box("First Platypus Bank", "Savings").checked).toBe(false);
+  });
+
+  it("says where to fix it when the one automatic read fails, with a link to Accounts", async () => {
+    const legacy = { ...DATA, accounts: [{ ...DATA.accounts[0], accountId: null, subtype: null }] };
+    const read = vi.fn(async () => ({ kind: "failed" as const, code: "reconnect_needed", message: "Your bank needs you to sign in again." }));
+    render(<CountedAccountsView data={legacy} save={vi.fn()} refresh={read} />);
+    await act(async () => {});
+    expect(anyBox().disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toBe("Couldn’t read your bank. Fix it in Accounts.");
+    expect(screen.getByRole("link", { name: "Fix it in Accounts." }).getAttribute("href")).toBe("/settings/accounts");
+  });
+
+  it("names each box for its account, so a screen reader can tell them apart", () => {
+    render(<CountedAccountsView data={DATA} save={vi.fn()} />);
+    const names = (screen.getAllByRole("checkbox") as HTMLInputElement[]).map((element) => element.labels?.[0]?.textContent ?? "");
+    expect(names).toEqual([
+      "Count this account in safe to spend, Checking ending in 0000",
+      "Count this account in safe to spend, Savings ending in 1111",
+      "Count this account in safe to spend, Cash ending in 9921",
+    ]);
+  });
+
+  it("a double tap sends one save", async () => {
+    let answer: (value: unknown) => void = () => {};
+    const save = vi.fn().mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<CountedAccountsView data={DATA} save={save} />);
+    fireEvent.click(box("Wealthfront", "Cash"));
+    fireEvent.click(box("Wealthfront", "Cash"));
+    await act(async () => answer({ kind: "ok", data: DATA }));
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("ten banks with long names, no last digits and negative balances never show undefined, null or NaN", () => {
+    const banks = Array.from({ length: 10 }, (_, i) => bank(`${i}${PLATYPUS.slice(1)}`, `${"Very Long Credit Union Of The Commonwealth ".repeat(3)}${i}`.slice(0, 100)));
+    const accounts = banks.flatMap((b, i) => [
+      { ...DATA.accounts[0], bankId: b.id, accountId: `c${i}`, mask: null, balanceCents: -500 },
+      { ...DATA.accounts[2], bankId: b.id, accountId: `k${i}`, balanceCents: -100 },
+    ]);
+    const { container } = render(<CountedAccountsView data={{ ...DATA, banks, accounts }} save={vi.fn()} />);
+    expect(container.textContent).not.toMatch(/undefined|null|NaN/);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(10);
+  });
+
+  it("says a bank with no accounts has none read yet", () => {
+    render(<CountedAccountsView data={{ ...DATA, banks: [DATA.banks[0]], accounts: [] }} save={vi.fn()} />);
+    expect(screen.getByText("No accounts read yet. Refresh it in Accounts.")).toBeTruthy();
   });
 
   it("never reads again when every account already has its id", () => {

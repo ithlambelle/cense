@@ -57,6 +57,13 @@ describe("POST /bank-link/refresh", () => {
     expect(logged).toHaveBeenCalledWith(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: "plaid" }));
   });
 
+  it("logs the database's error code when the sync's save fails", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    transactions.syncStudentTransactions.mockResolvedValue({ kind: "database", code: "42501" });
+    expect((await POST()).status).toBe(200);
+    expect(logged).toHaveBeenCalledWith(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: "database", code: "42501" }));
+  });
+
   it("fills in the card's dates from the bank, and still answers when that fails, logging only the kind and code", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect((await POST()).status).toBe(200);
@@ -145,10 +152,42 @@ describe("POST /bank-link/refresh", () => {
     expect(transactions.syncStudentTransactions).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ itemId: "item-2" }));
   });
 
-  it("answers the first bank's trouble when no bank could be read", async () => {
+  it("answers 502 when no bank could be read and every one is down", async () => {
     store.readAccessTokens.mockResolvedValue({ ok: true, value: [ITEM, ITEM_2] });
     plaid.getAccounts.mockResolvedValue({ ok: false, kind: "plaid", code: "INSTITUTION_DOWN" });
     expect((await POST()).status).toBe(502);
+  });
+
+  it("answers the trouble the student can act on when no bank could be read, whatever order the banks are in", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [ITEM, ITEM_2] });
+    // The oldest bank is down for a moment; the second needs a new sign-in.
+    plaid.getAccounts.mockImplementation(async (_config: unknown, token: string) =>
+      token === "access-sandbox-1" ? { ok: false, kind: "network" } : { ok: false, kind: "plaid", code: "ITEM_LOGIN_REQUIRED" });
+    let response = await POST();
+    expect(store.markLinkStatus).toHaveBeenCalledWith(expect.anything(), BANK_2, "reconnect_needed");
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.code).toBe("reconnect_needed");
+    // A bank that must be linked again comes before one that needs a sign-in.
+    plaid.getAccounts.mockImplementation(async (_config: unknown, token: string) =>
+      token === "access-sandbox-1" ? { ok: false, kind: "plaid", code: "ITEM_LOGIN_REQUIRED" } : { ok: false, kind: "plaid", code: "ITEM_NOT_FOUND" });
+    response = await POST();
+    expect((await response.json()).error.code).toBe("relink_needed");
+  });
+
+  it("answers 200 when one bank was read though another bank's save failed, and logs it", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [ITEM, ITEM_2] });
+    store.saveBalances.mockImplementation(async (_student: unknown, bankId: string) =>
+      bankId === BANK ? { ok: true, value: true } : { ok: false, error: { code: "57014", message: "timeout" } });
+    expect((await POST()).status).toBe(200);
+    expect(logged).toHaveBeenCalledWith(JSON.stringify({ event: "database_error", operation: "bank_balances_save", code: "57014" }));
+  });
+
+  it("answers 503 when no bank was read and a save failed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    store.saveBalances.mockResolvedValue({ ok: false, error: { code: "57014", message: "timeout" } });
+    expect((await POST()).status).toBe(503);
   });
 
   it("reads only the named bank, and answers 404 for a bank that is not the student's", async () => {

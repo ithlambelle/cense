@@ -3,7 +3,7 @@
 //
 // 1. An API server. The app reaches it because it is started with
 //    PLAID_BASE_URL pointing here (README, "Plaid sandbox"). It answers the
-//    five endpoints the app calls, in Plaid's shapes, and records every request
+//    six endpoints the app calls, in Plaid's shapes, and records every request
 //    so a test can check what left Cense.
 // 2. A fake Plaid Link script. Link itself only loads from cdn.plaid.com, so
 //    installFakeLink() answers that address with a small Plaid.create() that
@@ -199,6 +199,27 @@ function answer(path: string, body: Record<string, unknown>): { status: number; 
             account("acc-loan", "Plaid Student Loan", "7777", "loan", "student", 6_532_000),
           ],
           item: { item_id: "item-fake", institution_id: "ins_109508", institution_name: FAKE_BANK.institution },
+          request_id: requestId(),
+        },
+      };
+    }
+    case "/item/get": {
+      // Names the bank even when it wants a new sign-in, as Plaid does.
+      if (!issuedAccessTokens.includes(String(body.access_token)) || removedAccessTokens.includes(String(body.access_token))) {
+        return plaidError(400, "INVALID_INPUT", "INVALID_ACCESS_TOKEN");
+      }
+      if (behavior.accounts === "gone") return plaidError(400, "INVALID_INPUT", "INVALID_ACCESS_TOKEN");
+      if (behavior.accounts === "down") return plaidError(502, "INSTITUTION_ERROR", "INSTITUTION_DOWN");
+      const second = secondBankTokens.has(String(body.access_token));
+      return {
+        status: 200,
+        body: {
+          item: {
+            item_id: second ? "item-fake-2" : "item-fake",
+            institution_id: second ? SECOND_BANK.institutionId : "ins_109508",
+            institution_name: second ? SECOND_BANK.institution : FAKE_BANK.institution,
+          },
+          status: null,
           request_id: requestId(),
         },
       };

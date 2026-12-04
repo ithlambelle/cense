@@ -53,8 +53,7 @@ export function alreadyLinked(): Response {
   return apiError(409, "already_linked", "That bank is already connected.");
 }
 
-// The most banks one student may link (save_bank_link, 20261204150000).
-export const MAX_BANKS = 10;
+export { MAX_BANKS } from "@/lib/safe-to-spend/compute";
 
 export function bankLimit(): Response {
   return apiError(409, "bank_limit", "You can’t add more banks.");

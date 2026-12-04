@@ -209,7 +209,7 @@ test("a student links the sandbox bank, says who covers what, and sees safe to s
   await expect(page).toHaveURL(/\/safe-to-spend$/);
   await expect(page.getByRole("heading", { level: 1, name: "Your money" })).toBeVisible();
   const bank = page.getByRole("list", { name: "From your bank" });
-  await expect(bank.getByRole("listitem").filter({ hasText: "Cash in checking" })).toContainText("$1,240");
+  await expect(bank.getByRole("listitem").filter({ hasText: "Everyday cash" })).toContainText("$1,240");
   // One card: which card it is.
   await expect(bank.getByRole("listitem").filter({ hasText: "Card balance" })).toContainText("Plaid Credit Card ending in 3333");
   await expect(bank.getByRole("listitem").filter({ hasText: "Card balance" })).toContainText("$310");

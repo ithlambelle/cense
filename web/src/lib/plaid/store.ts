@@ -19,15 +19,18 @@ import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
 import { safeToSpendModel } from "@/lib/safe-to-spend/model";
 import { spentThisMonth, type FoundBill, type IncomeStream, type Payment } from "@/lib/safe-to-spend/plan";
 import { incomeFromTransactions, monthTransactions, type MyTransactionRow } from "@/lib/safe-to-spend/plan-inputs";
+import { createServiceClient } from "@/lib/supabase/service";
 
 import type { PlaidConfig } from "./config";
 import { openToken, sealToken } from "./token-box";
 
-// Every read and write of a student's bank link, always with their own
-// session (row level security, and functions that act on auth.uid() only;
+// Every read and write of a student's bank link, with their own session
+// (row level security, and functions that act on auth.uid() only;
 // supabase/migrations/20261025210000_bank_link_safe_to_spend.sql). A student
 // may link more than one bank (20261204150000_multi_bank.sql): each is one
 // Plaid Item, named here by its bank id (bank_items.id), never its item id.
+// The one exception is saving a new link, which only the server may do
+// (saveBankLink).
 
 type DatabaseError = { code?: string; message: string };
 export type StoreResult<T> = { ok: true; value: T } | { ok: false; error: DatabaseError };
@@ -138,6 +141,19 @@ export async function readAccessTokens(student: Student, config: PlaidConfig | n
   };
 }
 
+// Only the server saves a link (save_bank_link_as, 20261204150000): it runs
+// with the service role, for the student whose session the route already
+// checked, so no student can save made-up Items with the public key. As the
+// transactions sync (lib/plaid/transactions.ts): without the service key the
+// student's own save_bank_link is tried, which the database refuses once that
+// migration is in.
+type Saver = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: DatabaseError | null }> };
+const FUNCTION_MISSING = "PGRST202";
+
+function serverSaver(serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()): Saver | null {
+  return serviceRoleKey ? (createServiceClient(serviceRoleKey) as unknown as Saver) : null;
+}
+
 // Saves a new bank with its token sealed and answers its id. "conflict" when
 // that Item or that bank (Plaid's institution) is already the student's
 // (unique_violation); "too_many" past 10 banks (54000).
@@ -145,14 +161,18 @@ export async function saveBankLink(
   student: Student,
   config: PlaidConfig,
   link: { itemId: string; accessToken: string; institutionName: string; institutionId: string | null },
+  server: Saver | null = serverSaver(),
 ): Promise<StoreResult<{ kind: "saved"; bankId: string } | { kind: "conflict" } | { kind: "too_many" }>> {
   const tokenCiphertext = sealToken(link.accessToken, config.tokenKey, { studentId: student.studentId, itemId: link.itemId });
-  const { data, error } = await student.supabase.rpc("save_bank_link", {
+  const args = {
     p_item_id: link.itemId,
     p_token_ciphertext: tokenCiphertext,
     p_institution_name: link.institutionName,
     p_institution_id: link.institutionId,
-  });
+  };
+  let result = server ? await server.rpc("save_bank_link_as", { p_student_id: student.studentId, ...args }) : null;
+  if (!result || result.error?.code === FUNCTION_MISSING) result = await student.supabase.rpc("save_bank_link", args);
+  const { data, error } = result;
   if (error?.code === "23505") return { ok: true, value: { kind: "conflict" } };
   if (error?.code === "54000") return { ok: true, value: { kind: "too_many" } };
   if (error) return { ok: false, error };

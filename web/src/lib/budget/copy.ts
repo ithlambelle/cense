@@ -10,7 +10,10 @@ export const YOUR_MONEY_COPY = {
   todayLabel: "Safe to spend today:",
   fromBank: "From your bank",
   fromYou: "From you",
-  cash: "Cash in checking",
+  // The counted accounts: says what the money is for without inviting
+  // spending, and is not tied to checking (Ben, Dec 4: his own is a
+  // high-yield cash account).
+  cash: "Everyday cash",
   cards: "Card balances",
   // One card: say which, so a student with cards Cense cannot see is not
   // left guessing (persona walk, Nov 25).
