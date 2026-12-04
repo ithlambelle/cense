@@ -158,6 +158,27 @@ describe("recurring transaction suggestions", () => {
     expect(namesInstitution("DAVID ROSS")).toBe(false);
   });
 
+  it("is lenient only when asked, and only for income: bank findings and bills keep the strict schedule", () => {
+    // Biweekly pay with one paycheck skipped, and a bill with one month skipped.
+    const skipped = ["2026-08-21", "2026-09-04", "2026-09-18", "2026-10-16", "2026-10-30", "2026-11-13"];
+    const pay = series(skipped, { category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: "Campus Cafe", amount_cents: -50000 });
+    const bill = series(["2026-07-05", "2026-08-05", "2026-10-05", "2026-11-05"], { merchant_name: "Gym", amount_cents: 3000 });
+    expect(detectRecurringTransactions([...pay, ...bill], "2026-11-20")).toEqual([]);
+    expect(detectRecurringTransactions([...pay, ...bill], "2026-11-20", { lenientIncome: true })).toMatchObject([{ kind: "income", cadence: "biweekly", nextDate: "2026-11-27" }]);
+  });
+
+  // Audit of #191: a surname that is also a bank's name is a person (D34),
+  // often the student's own family; brands that are never names count anywhere.
+  it("reads a parent named Schwab, Santander or Varo as a person, and Acorns, Coinbase, M1 or Marcus as institutions", () => {
+    for (const person of ["DAVID SCHWAB", "MARIA SANTANDER", "LUIS VARO"]) expect(namesInstitution(person), person).toBe(false);
+    for (const bank of ["SCHWAB", "XFER SCHWAB", "SANTANDER", "VARO", "CHARLES SCHWAB", "SANTANDER BANK", "VARO BANK"]) expect(namesInstitution(bank), bank).toBe(true);
+    for (const bank of ["ACORNS", "COINBASE", "M1 FINANCE", "MARCUS BY GOLDMAN"]) expect(namesInstitution(bank), bank).toBe(true);
+    const dates = ["2026-09-02", "2026-10-02", "2026-11-02"];
+    const rows = series(dates, { category: "TRANSFER_IN", category_detailed: "TRANSFER_IN_ACCOUNT_TRANSFER", merchant_name: null, amount_cents: -30000 })
+      .map((row, index) => ({ ...row, transaction_id: `schwab-${index}`, description: "ZELLE PAYMENT FROM DAVID SCHWAB" }));
+    expect(detectRecurringTransactions(rows, "2026-11-11")).toMatchObject([{ kind: "income", familySupport: true }]);
+  });
+
   it("rejects cash-outs, own account descriptions and matched linked-account transfers", () => {
     const dates = ["2026-09-03", "2026-10-03", "2026-11-03"];
     const incoming = { category: "TRANSFER_IN", category_detailed: "TRANSFER_IN_TRANSFER_IN_FROM_APPS", merchant_name: null };
