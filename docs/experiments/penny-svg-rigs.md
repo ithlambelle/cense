@@ -14,4 +14,4 @@ CENSE_PENNY_ANIMATIONS and CENSE_PENNY_LEARNING_UI remain default off. Other sta
 
 Validation: 35 focused component/asset/welcome/gallery tests, 3 importer tests, targeted ESLint and TypeScript checks passed. A lightweight static image page in Chrome confirmed correct SVG rendering beside the old WebP at 230px. Temporary static server/tab stopped and closed. No Next server, full local build, Docker or database started. Full hosted app CI, mobile/reduced-motion browser checks and performance profiling remain pending.
 
-Undo: revert this PR's isolated commits to restore the previous default, or use format="webp" at a chosen call site. No old assets are deleted. No migration, API, auth, recommendation, quiz or bank-flow change. No merge or production promotion authorized.
+Undo: revert this PR's isolated commits to restore the previous default, or use format="webp" at a chosen call site. No old assets are deleted. No migration, API, auth, recommendation, quiz or bank-flow change.
