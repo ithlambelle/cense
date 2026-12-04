@@ -53,6 +53,9 @@ export const ROUTES = {
   // Accounts (Figma E4, 709:1609): the linked bank's Refresh now, Change your
   // answers and Disconnect bank, opened from Profile once a bank is linked.
   accounts: "/settings/accounts",
+  // Safe to spend (Ben, Dec 4): every linked account, with "Count this
+  // account in safe to spend" for each. Opened from Profile once a bank is linked.
+  countedAccounts: "/settings/safe-to-spend",
   // Where a student lands, signed out, once their account is deleted.
   accountDeleted: "/account-deleted",
   // Where Log out and Switch account land (Flow F, F8): Welcome back, with
@@ -397,6 +400,7 @@ const NEXT_ALLOW_LIST: readonly string[] = [
   ROUTES.settings,
   ROUTES.reminderSettings,
   ROUTES.accounts,
+  ROUTES.countedAccounts,
   ROUTES.learn,
   ROUTES.penny,
   ROUTES.updates,

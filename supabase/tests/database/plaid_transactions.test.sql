@@ -30,11 +30,11 @@ insert into plaid.items (student_id, item_id, token_ciphertext) values
   ('d0000000-0000-4000-8000-000000000002', 'item-ben', 'v1.test'),
   ('d0000000-0000-4000-8000-000000000003', 'item-cap', 'v1.test'),
   ('d0000000-0000-4000-8000-000000000005', 'item-old', 'v1.test');
-insert into public.bank_links (student_id, institution_name) values
-  ('d0000000-0000-4000-8000-000000000001', 'First Platypus Bank'),
-  ('d0000000-0000-4000-8000-000000000002', 'First Platypus Bank'),
-  ('d0000000-0000-4000-8000-000000000003', 'First Platypus Bank'),
-  ('d0000000-0000-4000-8000-000000000005', 'First Platypus Bank');
+insert into public.bank_links (student_id) values
+  ('d0000000-0000-4000-8000-000000000001'),
+  ('d0000000-0000-4000-8000-000000000002'),
+  ('d0000000-0000-4000-8000-000000000003'),
+  ('d0000000-0000-4000-8000-000000000005');
 
 -- One row as the app sends it, posted p_days_ago days before today.
 -- Only the server saves a sync (20261204120000_bank_data_hardening.sql): it
@@ -74,11 +74,12 @@ select is(
   (select array_agg(column_name::text order by column_name::text) from information_schema.columns
    where table_schema = 'plaid' and table_name = 'transactions'),
   array['account_id', 'amount_cents', 'category', 'category_detailed', 'counterparty_name', 'description',
-    'location_city', 'location_state', 'merchant_name', 'payment_app', 'pending', 'posted_on', 'student_id',
+    'item_id', 'location_city', 'location_state', 'merchant_name', 'payment_app', 'pending', 'posted_on', 'student_id',
     'transaction_id'],
   -- The bank's description and the payment app were added on purpose (Ben,
   -- Nov 15, 20261116000000): they tell a parent's Zelle from a cash-out. The
   -- other party's name and the city and state too (Nov 18, 20261119000000).
+  -- item_id: which of the student's banks a row came from (Dec 4, 20261204150000).
   'only the kept fields exist: no street address, coordinates, counterparty list or payment details');
 
 select ok(not has_function_privilege('anon', 'public.plaid_transactions_cursor(text)', 'execute'), 'anon cannot read a cursor');
@@ -182,8 +183,8 @@ select throws_ok($$select pg_temp.save('item-none', null, '[]', '[]', '[]', 'n1'
 reset role;
 
 -- the cap: 100,000 rows per student, an abuse guard far past any real student
-insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents)
-select 'd0000000-0000-4000-8000-000000000003', 'cap-' || g, 'acc-1', current_date - 1, 100
+insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents)
+select 'd0000000-0000-4000-8000-000000000003', 'item-cap', 'cap-' || g, 'acc-1', current_date - 1, 100
 from generate_series(1, 99999) g;
 set local role authenticated;
 set local "request.jwt.claims" to '{"sub": "d0000000-0000-4000-8000-000000000003", "role": "authenticated"}';
@@ -220,7 +221,7 @@ select is(public.plaid_transactions_cursor('item-old'), null, 'the old Item has 
 select is(public.delete_bank_link(), true, 'the student disconnects while the sync is in flight');
 -- save_bank_link takes only a value shaped like a sealed token
 -- (20261117110000_security_quotas.sql), so this one is long enough to pass.
-select lives_ok($$select public.save_bank_link('item-new', 'v1.' || repeat('A', 40), 'First Platypus Bank')$$, 'and links a new bank');
+select lives_ok($$select public.save_bank_link('item-new', 'v1.' || repeat('A', 40), 'First Platypus Bank', null)$$, 'and links a new bank');
 select is(pg_temp.save('item-old', null, jsonb_build_array(pg_temp.txn('old-row', 1, 700)), '[]', '[]', 'old-c1'), false,
   'the old Item''s batch is refused on the new link');
 select is(public.plaid_transactions_cursor('item-new'), null, 'the new link keeps no cursor from the old Item');

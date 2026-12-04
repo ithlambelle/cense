@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+// Created with Claude Code (2026-12-04). Settings, Safe to spend: every linked
+// account with "Count this account in safe to spend", saved as it is ticked.
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const replace = vi.fn();
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh }) }));
+
+import type { SafeToSpendData } from "@/lib/api-client/safe-to-spend";
+
+import { COUNT_LABEL, CountedAccountsView } from "./counted-accounts-view";
+
+const PLATYPUS = "11111111-1111-4111-8111-111111111111";
+const WEALTHFRONT = "22222222-2222-4222-8222-222222222222";
+const bank = (id: string, institutionName: string) => ({ id, institutionName, status: "active" as const, linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, bankUpdateAt: null });
+const DATA: SafeToSpendData = {
+  institutionName: "First Platypus Bank",
+  status: "active",
+  linkedAt: "2026-11-01T12:00:00.000Z",
+  refreshedAt: null,
+  answered: true,
+  bankUpdateAt: null,
+  banks: [bank(PLATYPUS, "First Platypus Bank"), bank(WEALTHFRONT, "Wealthfront")],
+  accounts: [
+    { bankId: PLATYPUS, accountId: "chk", name: "Checking", mask: "0000", kind: "cash", subtype: "checking", balanceCents: 124000, counted: true },
+    { bankId: PLATYPUS, accountId: "sav", name: "Savings", mask: "1111", kind: "other", subtype: "savings", balanceCents: 50000, counted: false },
+    { bankId: PLATYPUS, accountId: "card", name: "Card", mask: "3333", kind: "card", subtype: "credit card", balanceCents: 31000, counted: null },
+    { bankId: WEALTHFRONT, accountId: "wf", name: "Cash", mask: "9921", kind: "cash", subtype: "cash management", balanceCents: 1550000, counted: true },
+  ],
+  bills: [],
+  setAsideCents: 0,
+  cashCents: 1674000,
+  cardCents: 31000,
+  billsCents: 0,
+  leftCents: 1643000,
+  days: 30,
+  dailyCents: 54766,
+};
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const box = (bankName: string, accountName: string) =>
+  within(screen.getByRole("region", { name: bankName }))
+    .getAllByRole("checkbox", { name: COUNT_LABEL })
+    .find((element) => element.getAttribute("aria-describedby") && document.getElementById(element.getAttribute("aria-describedby")!)!.textContent!.startsWith(accountName)) as HTMLInputElement;
+
+describe("Safe to spend (Settings)", () => {
+  it("lists every account by bank, with its last digits and balance, ticked as counted", () => {
+    render(<CountedAccountsView data={DATA} save={vi.fn()} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Safe to spend" })).toBeTruthy();
+    const platypus = within(screen.getByRole("region", { name: "First Platypus Bank" }));
+    expect(platypus.getByText("Checking ending in 0000")).toBeTruthy();
+    expect(platypus.getByText("$1,240")).toBeTruthy();
+    expect(box("First Platypus Bank", "Checking").checked).toBe(true);
+    expect(box("First Platypus Bank", "Savings").checked).toBe(false);
+    expect(box("Wealthfront", "Cash").checked).toBe(true);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+  });
+
+  it("shows a card as always subtracted, with no box", () => {
+    render(<CountedAccountsView data={DATA} save={vi.fn()} />);
+    const platypus = within(screen.getByRole("region", { name: "First Platypus Bank" }));
+    expect(platypus.getByText("$310 owed")).toBeTruthy();
+    expect(platypus.getByText("Always subtracted")).toBeTruthy();
+  });
+
+  it("saves a choice as it is ticked, then refreshes the screens that show the number", async () => {
+    const save = vi.fn().mockResolvedValue({ kind: "ok", data: DATA });
+    render(<CountedAccountsView data={DATA} save={save} />);
+    await act(async () => {
+      fireEvent.click(box("Wealthfront", "Cash"));
+    });
+    expect(save).toHaveBeenCalledWith("wf", false);
+    expect(box("Wealthfront", "Cash").checked).toBe(false);
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("locks the box while it saves, and puts it back with the reason when the save fails", async () => {
+    let answer: (value: unknown) => void = () => {};
+    const save = vi.fn().mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<CountedAccountsView data={DATA} save={save} />);
+    fireEvent.click(box("First Platypus Bank", "Savings"));
+    expect(box("First Platypus Bank", "Savings").checked).toBe(true);
+    expect(box("First Platypus Bank", "Savings").disabled).toBe(true);
+    await act(async () => answer({ kind: "failed", code: "data_unavailable", message: "Your data is temporarily unavailable. Please try again." }));
+    expect(box("First Platypus Bank", "Savings").checked).toBe(false);
+    expect(box("First Platypus Bank", "Savings").disabled).toBe(false);
+    expect(screen.getByRole("alert").textContent).toContain("Your data is temporarily unavailable.");
+  });
+
+  it("sends a signed-out student to sign in and back here", async () => {
+    const save = vi.fn().mockResolvedValue({ kind: "signed-out" });
+    render(<CountedAccountsView data={DATA} save={save} />);
+    await act(async () => {
+      fireEvent.click(box("First Platypus Bank", "Checking"));
+    });
+    expect(replace).toHaveBeenCalledWith(expect.stringContaining("/sign-in"));
+    expect(replace.mock.calls[0][0]).toContain(encodeURIComponent("/settings/safe-to-spend"));
+  });
+
+  it("waits for a refresh before offering a box on an account read before Dec 4", () => {
+    const legacy = { ...DATA, accounts: [{ ...DATA.accounts[0], accountId: null, subtype: null }] };
+    render(<CountedAccountsView data={legacy} save={vi.fn()} />);
+    const checkbox = screen.getByRole("checkbox", { name: COUNT_LABEL }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+    expect(checkbox.disabled).toBe(true);
+  });
+});

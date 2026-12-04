@@ -5,8 +5,20 @@ import { createBankLinkSchema } from "@/lib/api/safe-to-spend";
 import { exchangePublicToken, getAccounts, removeItem } from "@/lib/plaid/client";
 import { plaidConfig, type PlaidConfig } from "@/lib/plaid/config";
 import { claimItemSlot, linkAccess } from "@/lib/plaid/pilot";
-import { alreadyLinked, bankUnreachable, itemBudgetFull, NO_STORE, notLinked, pilotLinkFailed, pilotOnly, safeToSpendOff } from "@/lib/plaid/responses";
-import { linkStatus, loadSafeToSpend, saveBalances, saveBankLink } from "@/lib/plaid/store";
+import {
+  alreadyLinked,
+  bankLimit,
+  bankUnreachable,
+  disconnectAnswer,
+  itemBudgetFull,
+  MAX_BANKS,
+  NO_STORE,
+  notLinked,
+  pilotLinkFailed,
+  pilotOnly,
+  safeToSpendOff,
+} from "@/lib/plaid/responses";
+import { loadSafeToSpend, readAccessTokens, saveBalances, saveBankLink } from "@/lib/plaid/store";
 import { syncStudentTransactions } from "@/lib/plaid/transactions";
 import { removeBankLinksForStudent } from "@/lib/plaid/unlink";
 import { balanceRows } from "@/lib/safe-to-spend/compute";
@@ -31,7 +43,12 @@ async function discard(config: PlaidConfig, accessToken: string) {
 // browser for an access token, seals it, and reads the balances once. The
 // access token never leaves the server. In production only pilot students
 // may link, and each exchange first takes one slot of their allowance and of
-// the pilot's Item budget (lib/plaid/pilot.ts).
+// the pilot's Item budget (lib/plaid/pilot.ts). A student may link more than
+// one bank (Ben, Dec 4), each its own Item and its own slot, but never the
+// same bank twice: Plaid asks apps not to make duplicate Items, and an
+// exchange costs a Trial slot even for a duplicate, so the bank Link says the
+// student picked is checked before the exchange, Plaid's own answer after it,
+// and the database refuses a third time.
 export async function POST(request: Request): Promise<Response> {
   const student = await authenticatedStudent();
   if (!student) return apiError(401, "unauthorized", "Sign in to continue.");
@@ -45,10 +62,12 @@ export async function POST(request: Request): Promise<Response> {
   if (!access.ok) return databaseError("plaid_pilot_read", access.error);
   if (access.value === "none") return pilotOnly();
 
-  // One bank per student: refused before Plaid makes a second Item.
-  const status = await linkStatus(student);
-  if (!status.ok) return databaseError("bank_link_read", status.error);
-  if (status.value !== null) return alreadyLinked();
+  // Before the slot and the exchange: the same bank again, or too many.
+  const linked = await readAccessTokens(student, null);
+  if (!linked.ok) return databaseError("bank_link_read", linked.error);
+  if (linked.value.length >= MAX_BANKS) return bankLimit();
+  const institutionIds = new Set(linked.value.map((item) => item.institutionId).filter((id) => id !== null));
+  if (parsed.data.institutionId && institutionIds.has(parsed.data.institutionId)) return alreadyLinked();
 
   // Last step before Plaid makes an access token, which counts against the
   // budget. A failed exchange keeps the slot taken (the safe mistake).
@@ -70,19 +89,26 @@ export async function POST(request: Request): Promise<Response> {
   // failed read still keeps the link; Home reads again later.
   const accounts = await getAccounts(config, accessToken);
   const institutionName = (accounts.ok ? accounts.data.item.institution_name?.trim().slice(0, 100) : null) || "Your bank";
+  const plaidInstitution = accounts.ok ? accounts.data.item.institution_id?.trim().slice(0, 100) || null : null;
+  const institutionId = plaidInstitution ?? parsed.data.institutionId ?? null;
+  // Plaid says it is a bank the student already linked: the new Item goes.
+  if (institutionId && institutionIds.has(institutionId)) {
+    await discard(config, accessToken);
+    return alreadyLinked();
+  }
 
-  const saved = await saveBankLink(student, config, { itemId, accessToken, institutionName });
+  const saved = await saveBankLink(student, config, { itemId, accessToken, institutionName, institutionId });
   if (!saved.ok) {
     await discard(config, accessToken);
     return databaseError("bank_link_save", saved.error);
   }
-  if (saved.value === "conflict") {
-    // A second Link finished at the same time as the first.
+  if (saved.value.kind !== "saved") {
+    // The same bank linked at the same moment, or the 11th bank.
     await discard(config, accessToken);
-    return alreadyLinked();
+    return saved.value.kind === "conflict" ? alreadyLinked() : bankLimit();
   }
   if (accounts.ok) {
-    const balances = await saveBalances(student, balanceRows(accounts.data.accounts));
+    const balances = await saveBalances(student, saved.value.bankId, balanceRows(accounts.data.accounts));
     if (!balances.ok) return databaseError("bank_balances_save", balances.error);
   }
   // Transactions are pulled right after linking (Ben, Nov 11, with D34), so
@@ -97,38 +123,19 @@ export async function POST(request: Request): Promise<Response> {
   return Response.json(loaded.value, { status: 201, headers: NO_STORE });
 }
 
-// Disconnect (US-12, Figma E3): never blocked by Plaid (Ben, Nov 18). Each
-// Item is removed at Plaid first, waiting up to the Plaid timeout (10
-// seconds); then the token, balances, transactions and answers are deleted
-// whatever Plaid answered, and any Item Plaid did not confirm removed is
-// queued, with its encrypted token, for the daily cleanup job to remove at
-// Plaid (removeBankLinksForStudent). So a Plaid outage, or a Plaid that never
-// answers, still answers 204.
-// 429 when an Item would be queued and the student already has 3 waiting
-// (the cap in 20261118200000_disconnect_never_blocked.sql): nothing changed,
-// and the copy says when to try again, since the daily job clears the queue.
-// A 429 rather than the 503 data_unavailable: the data is fine and an
-// immediate retry fails the same way, which is a limit, not an outage.
-// The 502 is left only for the database before
-// 20261118200000_disconnect_never_blocked.sql, where Plaid down still means
-// nothing changes.
+// Disconnect every bank (US-12, Figma E3): never blocked by Plaid (Ben, Nov
+// 18). One bank is DELETE /bank-link/banks/{bankId} (Dec 4). Each Item is
+// removed at Plaid first, waiting up to the Plaid timeout (10 seconds); then
+// the token, balances, transactions and answers are deleted whatever Plaid
+// answered, and any Item Plaid did not confirm removed is queued, with its
+// encrypted token, for the daily cleanup job to remove at Plaid
+// (removeBankLinksForStudent). So a Plaid outage, or a Plaid that never
+// answers, still answers 204. The answers for each outcome are in
+// disconnectAnswer (lib/plaid/responses.ts).
 export async function DELETE(): Promise<Response> {
   const student = await authenticatedStudent();
   if (!student) return apiError(401, "unauthorized", "Sign in to continue.");
   const config = plaidConfig();
   if (!config) return safeToSpendOff();
-
-  const result = await removeBankLinksForStudent(student, config);
-  switch (result.kind) {
-    case "removed":
-      return new Response(null, { status: 204, headers: NO_STORE });
-    case "none":
-      return notLinked();
-    case "database_error":
-      return databaseError("bank_link_delete", result.error);
-    case "queue_full":
-      return apiError(429, "disconnect_limit", "We’re still removing your earlier bank links at Plaid. Nothing changed. Try again tomorrow.");
-    default:
-      return apiError(502, "bank_unavailable", "We couldn’t disconnect your bank. Nothing changed. Try again in a few minutes.");
-  }
+  return disconnectAnswer(await removeBankLinksForStudent(student, config));
 }

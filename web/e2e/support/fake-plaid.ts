@@ -24,6 +24,17 @@ export const FAKE_BANK = {
   cardCents: 31_000,
 };
 
+// A second bank, for "Add another bank" (Dec 4): one cash management
+// account, no card, no transactions. Link hands it back for the outcome
+// "second" (installFakeLink).
+export const SECOND_BANK = {
+  institution: "Second Otter Credit Union",
+  institutionId: "ins_200002",
+  cashCents: 300_000,
+};
+// Access tokens made for the second bank.
+const secondBankTokens = new Set<string>();
+
 // The transactions every linked bank has, all in the last full calendar month
 // (Your money, This month). Plaid's sign: positive is money out. Totals:
 // income $1,800; needs rent $650, groceries $275, rides $24; wants eating out
@@ -152,12 +163,13 @@ function answer(path: string, body: Record<string, unknown>): { status: number; 
     }
     case "/item/public_token/exchange": {
       if (body.public_token === "public-sandbox-expired") return plaidError(400, "INVALID_INPUT", "INVALID_PUBLIC_TOKEN");
-      if (body.public_token !== "public-sandbox-good") return plaidError(400, "INVALID_INPUT", "INVALID_PUBLIC_TOKEN");
+      if (body.public_token !== "public-sandbox-good" && body.public_token !== "public-sandbox-second") return plaidError(400, "INVALID_INPUT", "INVALID_PUBLIC_TOKEN");
       // Random parts: the database keeps Items from earlier runs, and a
       // restarted worker starts counting again.
       const unique = `${++counter}-${Math.random().toString(36).slice(2, 10)}`;
       const accessToken = `access-sandbox-fake-${unique}`;
       issuedAccessTokens.push(accessToken);
+      if (body.public_token === "public-sandbox-second") secondBankTokens.add(accessToken);
       return { status: 200, body: { access_token: accessToken, item_id: `item-fake-${unique}`, request_id: requestId() } };
     }
     case "/accounts/get": {
@@ -167,6 +179,16 @@ function answer(path: string, body: Record<string, unknown>): { status: number; 
       if (behavior.accounts === "gone") return plaidError(400, "INVALID_INPUT", "INVALID_ACCESS_TOKEN");
       if (behavior.accounts === "login_required") return plaidError(400, "ITEM_ERROR", "ITEM_LOGIN_REQUIRED");
       if (behavior.accounts === "down") return plaidError(502, "INSTITUTION_ERROR", "INSTITUTION_DOWN");
+      if (secondBankTokens.has(String(body.access_token))) {
+        return {
+          status: 200,
+          body: {
+            accounts: [account("acc-otter-cash", "Otter Cash", "9921", "depository", "cash management", SECOND_BANK.cashCents)],
+            item: { item_id: "item-fake-2", institution_id: SECOND_BANK.institutionId, institution_name: SECOND_BANK.institution },
+            request_id: requestId(),
+          },
+        };
+      }
       return {
         status: 200,
         body: {
@@ -186,7 +208,7 @@ function answer(path: string, body: Record<string, unknown>): { status: number; 
         return plaidError(400, "INVALID_INPUT", "INVALID_ACCESS_TOKEN");
       }
       // The first sync gets the month; a sync from a cursor gets no changes.
-      const first = (typeof body.cursor !== "string" || body.cursor === "") && behavior.transactions === "ok";
+      const first = (typeof body.cursor !== "string" || body.cursor === "") && behavior.transactions === "ok" && !secondBankTokens.has(String(body.access_token));
       return {
         status: 200,
         body: { added: first ? FAKE_TRANSACTIONS : [], modified: [], removed: [], next_cursor: first ? "fake-cursor-1" : String(body.cursor ?? ""), has_more: false, request_id: requestId() },
@@ -245,7 +267,8 @@ export async function startFakePlaid(): Promise<Server> {
 }
 
 // How the fake Link ends when opened.
-export type LinkOutcome = "success" | "cancel" | "bank_error" | "expired";
+// "second": a second bank (SECOND_BANK), for Add another bank.
+export type LinkOutcome = "success" | "cancel" | "bank_error" | "expired" | "second";
 
 // The address the app loads Link from, as Plaid requires.
 export const PLAID_LINK_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js";
@@ -272,6 +295,7 @@ export async function installFakeLink(context: BrowserContext, outcome: LinkOutc
                 setTimeout(function () {
                   var metadata = { institution: { name: "First Platypus Bank", institution_id: "ins_109508" }, accounts: [], link_session_id: "fake" };
                   if (outcome === "success") config.onSuccess("public-sandbox-good", metadata);
+                  else if (outcome === "second") config.onSuccess("public-sandbox-second", { institution: { name: "Second Otter Credit Union", institution_id: "ins_200002" }, accounts: [], link_session_id: "fake" });
                   else if (outcome === "expired") config.onSuccess("public-sandbox-expired", metadata);
                   else if (outcome === "bank_error") config.onExit({ error_type: "INSTITUTION_ERROR", error_code: "INSTITUTION_DOWN", error_message: "fake", display_message: null }, metadata);
                   else config.onExit(null, metadata);

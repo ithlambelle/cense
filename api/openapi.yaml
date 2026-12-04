@@ -835,6 +835,11 @@ components:
             - string
             - "null"
           format: date-time
+        banks:
+          type: array
+          items:
+            $ref: "#/components/schemas/Bank"
+          minItems: 1
         accounts:
           type: array
           items:
@@ -901,6 +906,7 @@ components:
         - linkedAt
         - refreshedAt
         - answered
+        - banks
         - accounts
         - bills
         - setAsideCents
@@ -911,9 +917,51 @@ components:
         - days
         - dailyCents
       additionalProperties: false
+    Bank:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        institutionName:
+          type: string
+        status:
+          type: string
+          enum:
+            - active
+            - reconnect_needed
+            - relink_needed
+        linkedAt:
+          type: string
+          format: date-time
+        refreshedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        bankUpdateAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+      required:
+        - id
+        - institutionName
+        - status
+        - linkedAt
+        - refreshedAt
+        - bankUpdateAt
+      additionalProperties: false
     BankAccount:
       type: object
       properties:
+        bankId:
+          type: string
+          format: uuid
+        accountId:
+          type:
+            - string
+            - "null"
         name:
           type: string
         mask:
@@ -926,13 +974,25 @@ components:
             - cash
             - card
             - other
+        subtype:
+          type:
+            - string
+            - "null"
         balanceCents:
           type: integer
+        counted:
+          type:
+            - boolean
+            - "null"
       required:
+        - bankId
+        - accountId
         - name
         - mask
         - kind
+        - subtype
         - balanceCents
+        - counted
       additionalProperties: false
     LinkToken:
       type: object
@@ -3514,13 +3574,28 @@ paths:
   /bank-link/link-token:
     post:
       operationId: createBankLinkToken
-      summary: "Create a Plaid Link token: a new bank, or update mode for one that
-        needs a new sign-in"
-      description: With PLAID_ENV production, only pilot students get one (403
-        pilot_only), and a new bank only while their allowance and the pilot's
-        Item budget have room (503 bank_link_full).
+      summary: "Create a Plaid Link token: a new bank (the first or another), or
+        update mode for one bank that needs a new sign-in"
+      description: "No body, or no bankId: a new bank. With { bankId }: update mode
+        for that bank, which must need a new sign-in (409 already_linked
+        otherwise, 409 relink_needed when only linking again helps, 404
+        not_linked when it is not the student's). With PLAID_ENV production,
+        only pilot students get one (403 pilot_only), and a new bank only while
+        their allowance and the pilot's Item budget have room (503
+        bank_link_full). At most 10 banks (409 bank_limit)."
       security:
         - studentSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bankId:
+                  type: string
+                  format: uuid
+              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -3540,8 +3615,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "404":
+          description: That bank is not the student's
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "409":
-          description: Already linked, or link again
+          description: Already linked, link again, or 10 banks already
           content:
             application/json:
               schema:
@@ -3561,14 +3642,19 @@ paths:
   /bank-link:
     post:
       operationId: createBankLink
-      summary: "Link a bank: exchange Link's public token on the server and read the
-        balances once"
-      description: With PLAID_ENV production, only pilot students may link (403
-        pilot_only), and each exchange first takes one slot of their allowance
-        and of the pilot's Item budget, never given back (503 bank_link_full
-        when none is left; the public token is not exchanged). A failed exchange
-        after the slot was taken answers 502 pilot_link_failed, since trying
-        again would only meet bank_link_full.
+      summary: "Link a bank, the first or another: exchange Link's public token on the
+        server and read the balances once"
+      description: "A student may link several banks, each one Plaid Item, but never
+        the same bank (Plaid institution) twice: 409 already_linked, before the
+        exchange when institutionId (from Link's onSuccess metadata) names a
+        bank already linked, after it when Plaid's own answer does (the new Item
+        is removed at Plaid). At most 10 banks (409 bank_limit). With PLAID_ENV
+        production, only pilot students may link (403 pilot_only), and each
+        exchange first takes one slot of their allowance and of the pilot's Item
+        budget, never given back (503 bank_link_full when none is left; the
+        public token is not exchanged). A failed exchange after the slot was
+        taken answers 502 pilot_link_failed, since trying again would only meet
+        bank_link_full."
       security:
         - studentSession: []
       requestBody:
@@ -3581,6 +3667,12 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 300
+                institutionId:
+                  type:
+                    - string
+                    - "null"
+                  minLength: 1
+                  maxLength: 100
               required:
                 - publicToken
               additionalProperties: false
@@ -3610,7 +3702,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: Already linked
+          description: That bank is already linked, or 10 banks already
           content:
             application/json:
               schema:
@@ -3629,8 +3721,9 @@ paths:
                 $ref: "#/components/schemas/ApiError"
     delete:
       operationId: deleteBankLink
-      summary: "Disconnect: delete the token, balances, transactions and answers now;
-        an Item Plaid did not remove is queued and removed at Plaid later"
+      summary: "Disconnect every bank: delete the tokens, balances, transactions and
+        answers now; an Item Plaid did not remove is queued and removed at Plaid
+        later"
       security:
         - studentSession: []
       responses:
@@ -3668,12 +3761,76 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /bank-link/banks/{bankId}:
+    delete:
+      operationId: deleteBank
+      summary: "Disconnect one bank: its token, balances, transactions and its
+        accounts' choices now; the answers stay while another bank is linked"
+      description: As DELETE /bank-link, for one of the student's banks. The last bank
+        takes the answers with it.
+      security:
+        - studentSession: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: bankId
+          in: path
+      responses:
+        "204":
+          description: Disconnected, even while Plaid is down
+        "400":
+          description: Invalid bank ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: That bank is not the student's
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: An Item would be queued and 3 already wait for removal at Plaid;
+            nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /bank-link/refresh:
     post:
       operationId: refreshBankLink
-      summary: Read the balances from Plaid again
+      summary: "Read the balances from Plaid again: every bank, or with { bankId } one"
+      description: Each bank's trouble is saved on that bank and the others are still
+        read. 200 when at least one bank was read; otherwise the first bank's
+        trouble (409 reconnect_needed or relink_needed, 502 bank_unavailable).
       security:
         - studentSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bankId:
+                  type: string
+                  format: uuid
+              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -3765,6 +3922,60 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "404":
           description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /safe-to-spend/accounts:
+    put:
+      operationId: saveAccountCounted
+      summary: "Count this account in safe to spend, or not: the student's choice for
+        one account that is not a card"
+      security:
+        - studentSession: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                accountId:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                counted:
+                  type: boolean
+              required:
+                - accountId
+                - counted
+              additionalProperties: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafeToSpend"
+        "400":
+          description: Invalid choice
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No such account, a card, or no bank linked
           content:
             application/json:
               schema:

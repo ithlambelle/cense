@@ -34,9 +34,9 @@ $$;
 create function pg_temp.txn(p_id text, p_account text, p_day int, p_cents int, p_cat text, p_detail text,
   p_description text, p_merchant text default null, p_app text default null)
 returns void language sql as $$
-  insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents, pending,
+  insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending,
     category, category_detailed, merchant_name, description, payment_app)
-  values ('f2000000-0000-4000-8000-000000000001', p_id, p_account, date_trunc('month', current_date)::date + p_day,
+  values ('f2000000-0000-4000-8000-000000000001', 'item-transfers-ana', p_id, p_account, date_trunc('month', current_date)::date + p_day,
           p_cents, false, p_cat, p_detail, p_merchant, p_description, p_app);
 $$;
 

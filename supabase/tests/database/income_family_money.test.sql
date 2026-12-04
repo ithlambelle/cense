@@ -17,8 +17,8 @@ insert into plaid.items (student_id, item_id, token_ciphertext) values
 
 create function pg_temp.txn(p_student int, p_id text, p_cents int, p_cat text, p_detail text, p_merchant text, p_pending boolean default false)
 returns void language sql as $$
-  insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name)
-  values (('f0000000-0000-4000-8000-00000000000' || p_student)::uuid, p_id, 'acc', date_trunc('month', current_date)::date + 1,
+  insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name)
+  values (('f0000000-0000-4000-8000-00000000000' || p_student)::uuid, case p_student when 1 then 'item-income-ana' else 'item-income-ben' end, p_id, 'acc', date_trunc('month', current_date)::date + 1,
           p_cents, p_pending, p_cat, p_detail, p_merchant);
 $$;
 
@@ -40,9 +40,9 @@ select pg_temp.txn(2, 'ben-gift', -50000, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRAN
 -- The student's own move between two linked accounts that Plaid labelled as an
 -- ordinary transfer in, with a name: the same amount left the other account
 -- as TRANSFER_OUT a day later, so it is not income.
-insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name) values
-  ('f0000000-0000-4000-8000-000000000001', 'move-in', 'acc', date_trunc('month', current_date)::date + 1, -10000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'Bank move'),
-  ('f0000000-0000-4000-8000-000000000001', 'move-out', 'acc-savings', date_trunc('month', current_date)::date + 2, 10000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'Bank move');
+insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name) values
+  ('f0000000-0000-4000-8000-000000000001', 'item-income-ana', 'move-in', 'acc', date_trunc('month', current_date)::date + 1, -10000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'Bank move'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-income-ana', 'move-out', 'acc-savings', date_trunc('month', current_date)::date + 2, 10000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'Bank move');
 
 select ok(not has_function_privilege('anon', 'public.income_by_month(integer)', 'execute'), 'anon still cannot read income');
 select ok(has_function_privilege('authenticated', 'public.income_by_month(integer)', 'execute'), 'students can read their income');

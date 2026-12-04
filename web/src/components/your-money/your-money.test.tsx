@@ -32,16 +32,26 @@ import { YourMoneyView } from "./your-money-view";
 
 // The frame's numbers (709:1520): $2,100 checking, $240 on the card, rent
 // $650 due the 15th, phone $40 due the 12th, $100 aside: $1,070, $35 a day.
+const BANK = "11111111-1111-4111-8111-111111111111";
+const account = (name: string, mask: string | null, kind: "cash" | "card" | "other", balanceCents: number) => ({
+  bankId: BANK,
+  accountId: `acc-${mask ?? name}`,
+  name,
+  mask,
+  kind,
+  subtype: kind === "card" ? "credit card" : kind === "cash" ? "checking" : "savings",
+  balanceCents,
+  counted: kind === "card" ? null : kind === "cash",
+});
 const DATA: SafeToSpendData = {
   institutionName: "First Platypus Bank",
   status: "active",
   linkedAt: "2026-11-01T12:00:00.000Z",
   refreshedAt: "2026-11-03T20:10:00.000Z",
   answered: true,
-  accounts: [
-    { name: "Plaid Checking", mask: "0000", kind: "cash", balanceCents: 210000 },
-    { name: "Plaid Credit Card", mask: "3333", kind: "card", balanceCents: 24000 },
-  ],
+  bankUpdateAt: null,
+  banks: [{ id: BANK, institutionName: "First Platypus Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: "2026-11-03T20:10:00.000Z", bankUpdateAt: null }],
+  accounts: [account("Plaid Checking", "0000", "cash", 210000), account("Plaid Credit Card", "3333", "card", 24000)],
   bills: [
     { bill: "rent", coveredBy: "me", monthlyCents: 65000, dueDay: 15 },
     { bill: "phone", coveredBy: "me", monthlyCents: 4000, dueDay: 12 },
@@ -57,6 +67,9 @@ const DATA: SafeToSpendData = {
   days: 30,
   dailyCents: 3566,
 };
+
+// Every bank (here the one) in the given state, as the server answers it.
+const withStatus = (status: SafeToSpendData["status"]): SafeToSpendData => ({ ...DATA, status, banks: DATA.banks.map((bank) => ({ ...bank, status })) });
 
 const row = (category: string | null, categoryDetailed: string | null, outCents: number) => ({ category, categoryDetailed, outCents, inCents: 0 });
 
@@ -224,7 +237,7 @@ describe("Your money, Today (709:1520)", () => {
   });
 
   it("says the card balance is the total when there is more than one card", () => {
-    const accounts = [...DATA.accounts, { name: "Student Card", mask: "4444", kind: "card" as const, balanceCents: 7000 }];
+    const accounts = [...DATA.accounts, account("Student Card", "4444", "card", 7000)];
     render(<YourMoneyView tab="today" data={{ ...DATA, accounts }} budget={null} today="2026-11-05" />);
     const bank = within(screen.getByRole("list", { name: "From your bank" }));
     expect(bank.getByText("Card balances").closest("li")!.textContent).toBe("Card balancesTotal of 2 cards−$310");
@@ -471,7 +484,7 @@ describe("Accounts (709:1609) and the disconnect sheet (709:1664)", () => {
 
   it("says which kinds of account the bank shared", () => {
     expect(accountKinds(DATA)).toBe("Checking and credit card");
-    expect(accountKinds({ accounts: [...DATA.accounts, { name: "S", mask: null, kind: "other", balanceCents: 1 }] })).toBe("Checking, savings and credit card");
+    expect(accountKinds({ accounts: [...DATA.accounts, account("S", null, "other", 1)] })).toBe("Checking, savings and credit card");
     expect(accountKinds({ accounts: [] })).toBe("");
   });
 
@@ -489,19 +502,19 @@ describe("Accounts (709:1609) and the disconnect sheet (709:1664)", () => {
 // is never deleted in the hope of linking again when the student has no room.
 describe("Accounts in the production pilot", () => {
   it("offers no Connect again to a student with no room left, and says who can help", () => {
-    render(<AccountsView data={{ ...DATA, status: "relink_needed" }} canLink={false} canUpdate sandbox={false} />);
+    render(<AccountsView data={withStatus("relink_needed")} canLink={false} canUpdate sandbox={false} />);
     expect(screen.queryByRole("button", { name: "Connect again" })).toBeNull();
     expect(screen.getByText("To connect a bank again, ask the Cense team for a new pilot spot.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Disconnect bank" })).toBeTruthy();
   });
 
   it("still offers Reconnect (signing in again uses no new spot) to a student still in the pilot", () => {
-    render(<AccountsView data={{ ...DATA, status: "reconnect_needed" }} canLink={false} canUpdate sandbox={false} />);
+    render(<AccountsView data={withStatus("reconnect_needed")} canLink={false} canUpdate sandbox={false} />);
     expect(screen.getByRole("button", { name: "Reconnect your bank" })).toBeTruthy();
   });
 
   it("offers no Reconnect to a student taken off the pilot", () => {
-    render(<AccountsView data={{ ...DATA, status: "reconnect_needed" }} canLink={false} canUpdate={false} sandbox={false} />);
+    render(<AccountsView data={withStatus("reconnect_needed")} canLink={false} canUpdate={false} sandbox={false} />);
     expect(screen.queryByRole("button", { name: "Reconnect your bank" })).toBeNull();
   });
 
@@ -520,11 +533,11 @@ describe("words", () => {
   it("never tells a student what to do, on Today, This month, Short, errors or Accounts", async () => {
     const screens = [
       () => render(<YourMoneyView tab="today" data={DATA} budget={null} today="2026-11-05" />),
-      () => render(<YourMoneyView tab="today" data={{ ...DATA, status: "relink_needed" }} budget={null} today="2026-11-20" />),
+      () => render(<YourMoneyView tab="today" data={withStatus("relink_needed")} budget={null} today="2026-11-20" />),
       () => render(<YourMoneyView tab="month" data={DATA} budget={budget()} today="2026-11-05" />),
       () => render(<YourMoneyView tab="month" data={DATA} budget={budget({ incomeCents: null, totals: [], hasBankData: false })} today="2026-11-05" />),
       () => render(<AccountsView data={DATA} />),
-      () => render(<AccountsView data={{ ...DATA, status: "relink_needed" }} canLink={false} canUpdate sandbox={false} />),
+      () => render(<AccountsView data={withStatus("relink_needed")} canLink={false} canUpdate sandbox={false} />),
     ];
     for (const show of screens) {
       show();

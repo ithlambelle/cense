@@ -176,7 +176,9 @@ export async function getAccounts(config: PlaidConfig, accessToken: string) {
     { access_token: accessToken },
     z.object({
       accounts: z.array(plaidAccountSchema),
-      item: z.object({ institution_name: z.string().nullable().optional() }),
+      // institution_id: which bank, so the same bank is never linked twice
+      // (Plaid's duplicate Item guidance).
+      item: z.object({ institution_name: z.string().nullable().optional(), institution_id: z.string().nullable().optional() }),
     }),
   );
 }
