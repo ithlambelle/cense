@@ -1230,6 +1230,8 @@ export interface components {
             /** @enum {string} */
             limitedBy: "pace" | "safety" | "no_income";
             incomeFound: boolean;
+            /** @enum {string} */
+            incomeStatus: "found" | "not_found" | "read_failed" | "reading";
             streams: {
                 name: string;
                 familySupport: boolean;
@@ -1266,6 +1268,20 @@ export interface components {
             } | {
                 /** @enum {string} */
                 kind: "cards";
+                amountCents: number;
+            } | {
+                /** @enum {string} */
+                kind: "overdrawn";
+                amountCents: number;
+            } | {
+                /** @enum {string} */
+                kind: "savings";
+                amountCents: number;
+            } | {
+                /** @enum {string} */
+                kind: "undated";
+                /** @enum {string} */
+                bill: "rent" | "phone" | "tuition" | "groceries" | "car";
                 amountCents: number;
             } | null;
             beyondCushionCents: number | null;

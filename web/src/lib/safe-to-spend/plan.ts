@@ -30,7 +30,9 @@
 // 5. No income found: no income is assumed ("We couldn't find your
 //    paycheck"), no averaging. The number is the look-ahead alone over 35
 //    days: counted cash − cards − bills and savings in the window, spread over
-//    it.
+//    it (noIncomeStartingCents, Ben's to change). When the transactions could
+//    not be read, or the bank has not sent enough yet, the same cautious
+//    number shows, marked as income unknown rather than none.
 // 6. Over pace: spending this month (the This month rule, outside the bills
 //    the student pays) against pace × days so far. Shown, never below $0. The
 //    number itself stays on income: living on income is the default, and only
@@ -39,7 +41,7 @@
 // Money is cents; the walk keeps fractions (a $50 goal is 164.47¢ a day) and
 // the daily numbers are rounded down to the cent at the end.
 
-import { censeCategory, type DetailedTotal } from "@/lib/budget/categories";
+import { censeCategory, type CategoryKey } from "@/lib/budget/categories";
 import type { RecurringCandidate } from "@/lib/budget/recurring";
 import { addDays, datesOnDay, dayInMonth, daysInMonth } from "@/lib/reminders/schedule";
 
@@ -58,6 +60,20 @@ export const LOOKAHEAD_DAYS = 35;
 export const OVER_PACE_MIN_CENTS = 500;
 // "$X beyond your bill cushion isn't counted" shows from this much.
 export const BEYOND_CUSHION_MIN_CENTS = 100;
+
+// DECISION FOR BEN (Dec 4 review): what a stream's paycheck is. "median" is
+// the detector's typical paycheck; "lowest" is the smallest of the paychecks
+// it matched (never under 70% of the median), the cautious choice for pay
+// that varies.
+export const PAYCHECK_AMOUNT: "median" | "lowest" = "median";
+
+// DECISION FOR BEN (Dec 4 review): with no paycheck found, the look-ahead
+// spreads everything counted (cash − cards) over its 35 days. $15,500 counted
+// and no bills is 15,500 ÷ 35 = $442.85 a day, near the original $516. To cap
+// it, change this one function (for example, to at most one month of bills).
+export function noIncomeStartingCents(countedMinusCardsCents: number): number {
+  return countedMinusCardsCents;
+}
 
 export type PayCadence = "weekly" | "biweekly" | "semimonthly" | "monthly";
 export type Payday = number | "last";
@@ -79,8 +95,38 @@ export type IncomeStream = {
 export function incomeStreams(candidates: readonly RecurringCandidate[]): IncomeStream[] {
   return candidates.flatMap((candidate): IncomeStream[] => {
     if (candidate.kind !== "income") return [];
-    const base = { name: candidate.name, familySupport: candidate.familySupport === true, amountCents: candidate.amountCents, nextDate: candidate.nextDate };
+    const amountCents = PAYCHECK_AMOUNT === "lowest" ? candidate.lowestCents : candidate.amountCents;
+    const base = { name: candidate.name, familySupport: candidate.familySupport === true, amountCents, nextDate: candidate.nextDate };
     return [candidate.cadence === "semimonthly" ? { ...base, cadence: "semimonthly", paydayDays: candidate.paydayDays } : { ...base, cadence: candidate.cadence }];
+  });
+}
+
+// How close a pending deposit must be to a stream's next payday, in days,
+// and to its paycheck, as a share, to be that paycheck arriving.
+const PENDING_PAYDAY_DAYS = 2;
+const PENDING_AMOUNT_SHARE = 0.3;
+
+// A pending deposit is not something the detector reads, but a bank's
+// available balance may already include it. One that lands within 2 days of
+// a stream's next payday, for about its paycheck, is that paycheck: the
+// stream moves on to the payday after, so it is never counted twice.
+export function withPendingPaychecks(
+  streams: readonly IncomeStream[],
+  pending: readonly { posted_on: string; amount_cents: number }[],
+): IncomeStream[] {
+  const used = new Set<number>();
+  return streams.map((stream) => {
+    const match = pending.findIndex(
+      (row, index) =>
+        !used.has(index) &&
+        row.amount_cents < 0 &&
+        Math.abs(-row.amount_cents - stream.amountCents) <= stream.amountCents * PENDING_AMOUNT_SHARE &&
+        Math.abs(Date.parse(`${row.posted_on}T00:00:00Z`) - Date.parse(`${stream.nextDate}T00:00:00Z`)) <= PENDING_PAYDAY_DAYS * 86_400_000,
+    );
+    if (match === -1) return stream;
+    used.add(match);
+    const following = paydaysBetween(stream, stream.nextDate, addDays(stream.nextDate, 62))[0];
+    return following ? { ...stream, nextDate: following } : stream;
   });
 }
 
@@ -101,6 +147,10 @@ export type PlanInput = {
   savingsMonthlyCents: number;
   // Streams the detector found on a schedule. Empty: no income found.
   income: IncomeStream[];
+  // Whether the transactions behind `income` were read: failed (a read error)
+  // and too_new (the bank has not sent enough yet) mean income unknown, and
+  // `income` is ignored. Left out: ok.
+  incomeRead?: "ok" | "failed" | "too_new";
   // Spending since the 1st outside the bills the student pays
   // (spentThisMonth()); null when it could not be read.
   spentThisMonthCents: number | null;
@@ -117,9 +167,20 @@ export type PlanStream = {
   nextPayday: string;
 };
 
+// What the safe number is keeping back: a bill on its date; the cards; a
+// balance already below $0; the savings goal; or a bill with no date
+// (tuition, groceries spread through the month), by its monthly amount.
 export type Protecting =
   | { kind: "bill"; bill: Bill; amountCents: number; date: string }
-  | { kind: "cards"; amountCents: number };
+  | { kind: "cards"; amountCents: number }
+  | { kind: "overdrawn"; amountCents: number }
+  | { kind: "savings"; amountCents: number }
+  | { kind: "undated"; bill: Bill; amountCents: number };
+
+// found: a paycheck on a schedule. not_found: the bank was read and none was
+// found. read_failed: the transactions could not be read. reading: the bank
+// has not sent enough history yet (right after linking).
+export type IncomeStatus = "found" | "not_found" | "read_failed" | "reading";
 
 export type SafeToSpendPlan = {
   model: "v2";
@@ -130,6 +191,7 @@ export type SafeToSpendPlan = {
   // no_income: no paycheck found, the look-ahead alone.
   limitedBy: "pace" | "safety" | "no_income";
   incomeFound: boolean;
+  incomeStatus: IncomeStatus;
   streams: PlanStream[];
   incomeMonthlyCents: number;
   billsMonthlyCents: number;
@@ -166,14 +228,15 @@ const pays = (answer: BillAnswer) => (answer.coveredBy === "me" || answer.covere
 const ymd = (date: string) => date.split("-").map(Number) as [number, number, number];
 const floorCents = (cents: number) => Math.floor(cents + 1e-9);
 
-// Every payday of a stream after `after` and on or before `through`, oldest first.
+// Every payday of a stream after `after` and on or before `through`, oldest
+// first, never before the detector's nextDate. A paycheck that posted early
+// (Thursday for a Friday payday, Friday for a Sunday the 15th) has already
+// moved nextDate on, so its own date is never counted again.
 export function paydaysBetween(stream: IncomeStream, after: string, through: string): string[] {
   const dates: string[] = [];
   if (stream.cadence === "weekly" || stream.cadence === "biweekly") {
     const step = stream.cadence === "weekly" ? 7 : 14;
-    let date = stream.nextDate;
-    while (date > after) date = addDays(date, -step);
-    for (; date <= through; date = addDays(date, step)) if (date > after) dates.push(date);
+    for (let date = stream.nextDate; date <= through; date = addDays(date, step)) if (date > after) dates.push(date);
     return dates;
   }
   // A monthly payday on its month's last day (the 30th in November, the
@@ -189,7 +252,7 @@ export function paydaysBetween(stream: IncomeStream, after: string, through: str
   while (year < lastYear || (year === lastYear && month <= lastMonth)) {
     for (const anchor of anchors) {
       const date = dayInMonth(year, month, anchor === "last" ? 31 : anchor);
-      if (date > after && date <= through) dates.push(date);
+      if (date > after && date <= through && date >= stream.nextDate) dates.push(date);
     }
     month += 1;
     if (month === 13) [year, month] = [year + 1, 1];
@@ -197,19 +260,52 @@ export function paydaysBetween(stream: IncomeStream, after: string, through: str
   return dates.sort();
 }
 
-// Spending since the 1st outside the bills the student pays, from
-// spending_by_detailed_category() for this month: the same rule as This
-// month's lines (categories.ts), refunds subtracted, never below 0. A paid
-// bill's own categories are left out: the pace already budgets them.
-export function spentThisMonth(totals: DetailedTotal[], bills: BillAnswer[]): number {
-  const billCategories = new Set(bills.filter(pays).flatMap((answer) => BILL_CATEGORIES[answer.bill]));
-  let cents = 0;
-  for (const row of totals) {
-    if (censeCategory(row.category, row.categoryDetailed) === null) continue;
+// One of this month's posted transactions, as my_transactions() reads it
+// (in_spending is This month's rule, plaid.is_spending).
+export type MonthTransaction = {
+  postedOn: string;
+  amountCents: number;
+  category: string | null;
+  categoryDetailed: string | null;
+  inSpending: boolean;
+};
+
+// A payment sent by transfer (Zelle, Venmo, a bank transfer) is a bill the
+// student pays when its amount is within 10% of the bill and it went out
+// within 5 days of the due day: rent sent by Zelle is not spending over pace.
+const BILL_MATCH_SHARE = 0.1;
+const BILL_MATCH_DAYS = 5;
+
+// Spending since the 1st outside the bills the student pays: This month's
+// rule (categories.ts), refunds subtracted and each category kept at or above
+// $0 as This month's lines are. A paid bill's own categories are left out, and
+// so is a transfer out that matches a paid bill: the pace already budgets them.
+export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAnswer[]): number {
+  const paid = bills.filter(pays);
+  const billCategories = new Set(paid.flatMap((answer) => BILL_CATEGORIES[answer.bill]));
+  const unmatched = paid.filter((answer) => isDueDay(answer.dueDay));
+  const byCategory = new Map<CategoryKey, number>();
+  for (const row of [...rows].sort((a, b) => a.postedOn.localeCompare(b.postedOn))) {
+    if (!row.inSpending) continue;
+    const key = censeCategory(row.category, row.categoryDetailed);
+    if (key === null) continue;
     if (row.categoryDetailed !== null && billCategories.has(row.categoryDetailed)) continue;
-    cents += row.outCents - (row.category === null ? 0 : row.inCents);
+    if (row.category === "TRANSFER_OUT" && row.amountCents > 0) {
+      const match = unmatched.findIndex(
+        (answer) =>
+          Math.abs(row.amountCents - (answer.monthlyCents ?? 0)) <= (answer.monthlyCents ?? 0) * BILL_MATCH_SHARE &&
+          datesOnDay(answer.dueDay!, addDays(row.postedOn, -BILL_MATCH_DAYS), addDays(row.postedOn, BILL_MATCH_DAYS)).length > 0,
+      );
+      if (match !== -1) {
+        unmatched.splice(match, 1);
+        continue;
+      }
+    }
+    // Money in counts as a refund only under a category (D35, D37).
+    if (row.amountCents < 0 && row.category === null) continue;
+    byCategory.set(key, (byCategory.get(key) ?? 0) + row.amountCents);
   }
-  return Math.max(0, cents);
+  return [...byCategory.values()].reduce((sum, cents) => sum + Math.max(0, cents), 0);
 }
 
 export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
@@ -220,9 +316,11 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const cardCents = input.accounts.filter((a) => a.kind === "card").reduce((sum, a) => sum + Math.max(0, a.balanceCents), 0);
   const savingsMonthlyCents = Math.max(0, input.savingsMonthlyCents);
 
-  // 1. Income, conservatively.
+  // 1. Income, conservatively. Unread or too new: income unknown, none used.
+  const incomeRead = input.incomeRead ?? "ok";
+  const income = incomeRead === "ok" ? input.income : [];
   const lookFrom = addDays(today, 62);
-  const streams: PlanStream[] = input.income
+  const streams: PlanStream[] = income
     .filter((stream) => Number.isSafeInteger(stream.amountCents) && stream.amountCents > 0)
     .map((stream) => {
       const paychecksPerMonth = PAYCHECKS_PER_MONTH[stream.cadence];
@@ -236,8 +334,9 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
         nextPayday: paydaysBetween(stream, today, lookFrom)[0] ?? stream.nextDate,
       };
     });
-  const scheduled = input.income.filter((stream) => Number.isSafeInteger(stream.amountCents) && stream.amountCents > 0);
+  const scheduled = income.filter((stream) => Number.isSafeInteger(stream.amountCents) && stream.amountCents > 0);
   const incomeFound = streams.length > 0;
+  const incomeStatus: IncomeStatus = incomeRead === "failed" ? "read_failed" : incomeRead === "too_new" ? "reading" : incomeFound ? "found" : "not_found";
   const incomeMonthlyCents = streams.reduce((sum, stream) => sum + stream.monthlyCents, 0);
 
   // 2. Pace.
@@ -279,7 +378,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     }
   }
   const perDay = (undatedMonthly + savingsMonthlyCents) / DAYS_PER_MONTH;
-  const start = cashCents - cardCents;
+  const start = incomeFound ? cashCents - cardCents : noIncomeStartingCents(cashCents - cardCents);
 
   // The walk: after day d (0 is today), the balance is start + net(d) − (d + 1) × daily.
   let net = 0;
@@ -300,18 +399,28 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const limitedBy = paceDailyCents === null ? "no_income" : safetyDailyCents < paceDailyCents ? "safety" : "pace";
   const dailyCents = paceDailyCents === null ? safetyDailyCents : Math.min(paceDailyCents, safetyDailyCents);
 
-  // What the safe number keeps back: the last bill due on or before its
-  // tightest day, or the cards when no bill comes first.
+  // What the safe number keeps back: a balance already below $0 first; then
+  // the biggest bill due on or before its tightest day; then the cards, the
+  // savings goal or the biggest bill with no date.
   let protecting: Protecting | null = null;
   if (limitedBy !== "pace") {
     const tightestDate = addDays(today, tightest);
-    const before = [...dueOn].filter(([date]) => date <= tightestDate).sort(([a], [b]) => a.localeCompare(b));
-    const last = before[before.length - 1];
-    if (last) {
-      const due = [...last[1]].sort((a, b) => b.amountCents - a.amountCents)[0];
-      protecting = { kind: "bill", bill: due.bill, amountCents: due.amountCents, date: last[0] };
+    // The biggest bill due on or before the tightest day; a tie goes to the later one.
+    const biggest = [...dueOn]
+      .filter(([date]) => date <= tightestDate)
+      .flatMap(([date, dues]) => dues.map((due) => ({ ...due, date })))
+      .sort((a, b) => b.amountCents - a.amountCents || b.date.localeCompare(a.date))[0];
+    const undated = paid.filter((answer) => !isDueDay(answer.dueDay)).sort((a, b) => (b.monthlyCents ?? 0) - (a.monthlyCents ?? 0))[0];
+    if (cashCents < 0) {
+      protecting = { kind: "overdrawn", amountCents: -cashCents };
+    } else if (biggest) {
+      protecting = { kind: "bill", ...biggest };
     } else if (cardCents > 0) {
       protecting = { kind: "cards", amountCents: cardCents };
+    } else if (savingsMonthlyCents > 0) {
+      protecting = { kind: "savings", amountCents: savingsMonthlyCents };
+    } else if (undated) {
+      protecting = { kind: "undated", bill: undated.bill, amountCents: undated.monthlyCents ?? 0 };
     }
   }
 
@@ -326,6 +435,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     dailyCents,
     limitedBy,
     incomeFound,
+    incomeStatus,
     streams,
     incomeMonthlyCents,
     billsMonthlyCents,

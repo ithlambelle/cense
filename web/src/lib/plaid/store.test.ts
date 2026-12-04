@@ -1,0 +1,72 @@
+// Created with Claude Code (2026-12-04). loadSafeToSpend with safe to spend v2
+// on: a failed or too-early read is income unknown, never today's model
+// (review of #191: today's model counts savings, so a database blip could
+// show about $500 a day).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+vi.mock("./token-box", () => ({ openToken: vi.fn(), sealToken: vi.fn() }));
+
+import type { Student } from "@/lib/api/auth";
+import { todayDate } from "@/lib/api/safe-to-spend";
+import { addDays } from "@/lib/reminders/schedule";
+
+import { loadSafeToSpend } from "./store";
+
+const BANK = "11111111-1111-4111-8111-111111111111";
+const TABLES: Record<string, unknown> = {
+  bank_links: { linked_at: "2026-10-25T16:00:00+00:00", set_aside_cents: 0, answered_at: "2026-10-25T16:01:00+00:00" },
+  bank_items: [{ id: BANK, institution_name: "Bank", status: "active", linked_at: "2026-10-25T16:00:00+00:00", refreshed_at: null, bank_update_at: null }],
+  bank_accounts: [
+    { bank_id: BANK, position: 0, account_id: "chk", name: "Checking", mask: "0000", kind: "cash", subtype: "checking", balance_cents: 90_000, counted: true },
+    // Savings the student counts: today's model would spread it all over 30 days.
+    { bank_id: BANK, position: 1, account_id: "sav", name: "Savings", mask: "1111", kind: "other", subtype: "savings", balance_cents: 1_500_000, counted: true },
+  ],
+  bill_coverage: [{ bill: "rent", covered_by: "me", monthly_cents: 60_000, due_day: 1 }],
+};
+
+function student(rpc: (name: string) => { data: unknown; error: { message: string } | null }): Student {
+  const query = (table: string) => {
+    const result = { data: TABLES[table], error: null };
+    const chain = { select: () => chain, eq: () => chain, order: () => Promise.resolve(result), maybeSingle: () => Promise.resolve(result) };
+    return chain;
+  };
+  return { studentId: "s1", email: null, supabase: { from: query, rpc: async (name: string) => rpc(name) } } as unknown as Student;
+}
+
+describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
+  beforeEach(() => vi.stubEnv("SAFE_TO_SPEND_MODEL", "v2"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("a failed transactions read is income unknown with the cautious number, not today's model", async () => {
+    const loaded = await loadSafeToSpend(student((name) => (name === "my_recent_transactions" ? { data: null, error: { message: "timeout" } } : { data: [], error: null })));
+    expect(loaded.ok).toBe(true);
+    const value = loaded.ok ? loaded.value! : null;
+    expect(value?.plan).toMatchObject({ incomeStatus: "read_failed", limitedBy: "no_income" });
+    // Counted $15,900 − rent $600 on the 1st, over 35 days: about $437 a day,
+    // the decision left to Ben, but never today's model: (15,900 − 600) ÷ 30 = $510.
+    expect(value?.dailyCents).toBe(value?.plan?.dailyCents);
+    expect(value?.dailyCents).not.toBe(51_000);
+  });
+
+  it("an empty read right after linking is still reading, not no income", async () => {
+    const loaded = await loadSafeToSpend(student(() => ({ data: [], error: null })));
+    expect(loaded.ok && loaded.value?.plan?.incomeStatus).toBe("reading");
+  });
+
+  it("a failed month read only drops the over-pace line", async () => {
+    const today = todayDate();
+    const pay = [-14, -28, -42].map((offset, index) => ({
+      transaction_id: `p${index}`, account_id: "chk", posted_on: addDays(today, offset), amount_cents: -50_000, pending: false,
+      category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: "Campus Cafe", description: null,
+    }));
+    const loaded = await loadSafeToSpend(student((name) => (name === "my_transactions" ? { data: null, error: { message: "missing" } } : { data: pay, error: null })));
+    expect(loaded.ok && loaded.value?.plan).toMatchObject({ incomeStatus: "found", spentThisMonthCents: null, overPaceCents: null });
+  });
+
+  it("is today's model with the switch off", async () => {
+    vi.stubEnv("SAFE_TO_SPEND_MODEL", "");
+    const loaded = await loadSafeToSpend(student(() => ({ data: [], error: null })));
+    expect(loaded.ok && loaded.value?.plan).toBeUndefined();
+  });
+});

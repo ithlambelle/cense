@@ -155,6 +155,7 @@ describe("safeToSpendFromRows", () => {
     expect(v1.plan).toBeUndefined();
     const v2 = safeToSpendFromRows(rows[0], rows[1], rows[2], rows[3], rows[4], {
       income: [{ name: "Campus cafe", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2026-12-11" }],
+      incomeRead: "ok",
       spentThisMonthCents: 2_000,
     });
     // Maya (plan.test.ts): (1,000 − 540 − 50) ÷ 30.4 = $13.48 a day.

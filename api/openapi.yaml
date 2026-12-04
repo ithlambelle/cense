@@ -1024,6 +1024,13 @@ components:
             - no_income
         incomeFound:
           type: boolean
+        incomeStatus:
+          type: string
+          enum:
+            - found
+            - not_found
+            - read_failed
+            - reading
         streams:
           type: array
           items:
@@ -1128,6 +1135,51 @@ components:
                 - kind
                 - amountCents
               additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - overdrawn
+                amountCents:
+                  type: integer
+              required:
+                - kind
+                - amountCents
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - savings
+                amountCents:
+                  type: integer
+              required:
+                - kind
+                - amountCents
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - undated
+                bill:
+                  type: string
+                  enum:
+                    - rent
+                    - phone
+                    - tuition
+                    - groceries
+                    - car
+                amountCents:
+                  type: integer
+              required:
+                - kind
+                - bill
+                - amountCents
+              additionalProperties: false
             - type: "null"
         beyondCushionCents:
           type:
@@ -1147,6 +1199,7 @@ components:
         - dailyCents
         - limitedBy
         - incomeFound
+        - incomeStatus
         - streams
         - incomeMonthlyCents
         - billsMonthlyCents

@@ -88,6 +88,11 @@ const dollarsDown = (cents: number) => moneyAmount(Math.floor(cents / 100) * 100
 
 export const PLAN_COPY = {
   noPaycheck: "We couldn’t find your paycheck",
+  // Income unknown: the read failed, or the bank has not sent enough yet.
+  payUnread: "We couldn’t read your latest pay",
+  payReading: "Still reading your pay",
+  overdrawn: "Your balance is below $0",
+  overIncome: "Bills and savings are more than your pay",
   fromPay: "From your pay",
   pay: "Pay",
   family: "Family money",
@@ -123,22 +128,41 @@ export function windowLeftLabel(plan: SafeToSpendPlan): string {
 export function protectingLine(plan: SafeToSpendPlan): string | null {
   const kept = plan.protecting;
   if (kept === null) return null;
-  if (kept.kind === "cards") return PLAN_COPY.coveringCards;
-  return `Keeping ${moneyAmount(kept.amountCents)} for ${BILL_COPY[kept.bill].label.toLowerCase()} on ${shortDate(kept.date)}`;
+  switch (kept.kind) {
+    case "cards":
+      return PLAN_COPY.coveringCards;
+    case "overdrawn":
+      return PLAN_COPY.overdrawn;
+    case "savings":
+      return `Keeping ${moneyAmount(kept.amountCents)} for your savings goal`;
+    case "undated":
+      return `Keeping ${moneyAmount(kept.amountCents)} a month for ${BILL_COPY[kept.bill].label.toLowerCase()}`;
+    default:
+      return `Keeping ${moneyAmount(kept.amountCents)} for ${BILL_COPY[kept.bill].label.toLowerCase()} on ${shortDate(kept.date)}`;
+  }
+}
+
+// What the screen says about income when none is used: not found, or unknown.
+export function incomeLine(plan: SafeToSpendPlan): string {
+  return plan.incomeStatus === "read_failed" ? PLAN_COPY.payUnread : plan.incomeStatus === "reading" ? PLAN_COPY.payReading : PLAN_COPY.noPaycheck;
 }
 
 // Under the number on Home and Your money: why it is what it is, in one line.
 export function planHeadline(plan: SafeToSpendPlan): string {
-  if (plan.limitedBy === "no_income") return PLAN_COPY.noPaycheck;
+  if (plan.protecting?.kind === "overdrawn") return PLAN_COPY.overdrawn;
+  if (plan.limitedBy === "no_income") return incomeLine(plan);
   if (plan.limitedBy === "safety") return protectingLine(plan) ?? PLAN_COPY.fromPay;
-  return PLAN_COPY.fromPay;
+  return plan.leftMonthlyCents !== null && plan.leftMonthlyCents <= 0 ? PLAN_COPY.overIncome : PLAN_COPY.fromPay;
 }
 
 // At most three short notes under How it adds up (ruthless brevity).
 export function planNotes(plan: SafeToSpendPlan): string[] {
   const notes: string[] = [];
-  const kept = plan.limitedBy === "no_income" ? protectingLine(plan) : null;
+  // With no income used, the headline is about income, so what is kept back
+  // is a note; an overdrawn balance is already the headline.
+  const kept = plan.limitedBy === "no_income" && plan.protecting?.kind !== "overdrawn" ? protectingLine(plan) : null;
   if (kept) notes.push(kept);
+  if (plan.protecting?.kind === "overdrawn" && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
   if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS) {
     notes.push(`${dollarsDown(plan.beyondCushionCents)} beyond your bill cushion isn’t counted`);
   }

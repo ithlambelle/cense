@@ -21,6 +21,8 @@ export type RecurringCandidate = {
   kind: "bill" | "income";
   familySupport?: true;
   amountCents: number;
+  // The smallest amount matched (never under 70% of amountCents).
+  lowestCents: number;
   nextDate: string;
   occurrences: number;
 } & (
@@ -36,6 +38,26 @@ const CASH_OUT = /\b(?:cash[ -]?out|instant transfer|standard transfer|transfer 
 const OWN_ACCOUNT = /\b(?:from|to)\s+(?:my\s+)?(?:chk|checking|sav|savings|acct|account|brokerage|x+\d|\*+\d|#\d)/i;
 const SENDER = /\bfrom\s+([a-z].*)/i;
 const RECIPIENT = /\bto\s+([a-z].*)/i;
+// Money in from a bank or other financial institution is the student's own
+// money moving from an account Cense cannot see ("ONLINE TRANSFER FROM ALLY
+// BANK SAVINGS"), never income. Family money from a person stays income (D34).
+const INSTITUTION = new RegExp(
+  "\\b(?:bank|banking|savings|credit union|financial|brokerage|invest\\w*|capital one|sofi|wealthfront|betterment|chime|varo|schwab|fidelity|" +
+    "robinhood|citi|citibank|wells fargo|pnc|us bank|santander|navy federal|usaa|goldman sachs|jpmorgan)\\b",
+  "i",
+);
+// Brands that are also people's first names ("FROM MARCUS JOHNSON") count only
+// when nothing but the brand and banking words is left ("FROM CHASE", "FROM
+// ALLY SAV 1234").
+const NAME_LIKE_INSTITUTION = /^(?:ally|chase|marcus|discover|citizens|td)$/i;
+const BANKING_WORDS = /\b(?:sav(?:ings)?|chk|checking|acct|account|ach|online|transfer|xfer|ext|external|trnsfr|dda|via|by|the|of|from|to)\b/gi;
+
+export function namesInstitution(sender: string): boolean {
+  if (INSTITUTION.test(sender)) return true;
+  const rest = sender.replace(REFERENCE_SUFFIX, "").replace(BANKING_WORDS, " ").replace(/[^a-z]+/gi, " ").trim();
+  return NAME_LIKE_INSTITUTION.test(rest);
+}
+
 const GENERIC_PAYEE = /^(?:zelle|venmo|cash ?app|pay ?pal|apple cash|transfer|payment)$/i;
 const NON_BILL_OUTFLOWS = new Set([
   "TRANSFER_OUT_SAVINGS",
@@ -129,6 +151,12 @@ export function detectRecurringTransactions(rows: readonly RecurringTransaction[
       if (CASH_OUT.test(transferText) || OWN_ACCOUNT.test(description)) continue;
       if (row.category === "TRANSFER_IN") {
         if (kind !== "income" || NON_INCOME_TRANSFERS.has(detail ?? "")) continue;
+        // The student's own money from an unlinked bank, by the sender the
+        // bank line names or Plaid's merchant name.
+        const named = description.match(SENDER)?.[1].replace(REFERENCE_SUFFIX, "").trim();
+        // A deposit's merchant can be the student's own bank (a check at the
+        // branch), so only its bank line's sender is read.
+        if ((named && namesInstitution(named)) || (!deposit && merchant && namesInstitution(merchant))) continue;
         if (!deposit) {
           transferParty = transferSender(description, merchant, detail);
           if (!transferParty) continue;
@@ -242,7 +270,7 @@ function estimateCandidate(
   if (amounts.some((amount) => Math.abs(amount - amountCents) > Math.max(50, amountCents * 0.3))) return;
   const candidate = {
     key: createHash("sha256").update(identity).digest("hex"),
-    name: last.name, kind, amountCents, occurrences: observations.length,
+    name: last.name, kind, amountCents, lowestCents: amounts[0], occurrences: observations.length,
     ...(familySupport ? { familySupport: true } as const : {}),
   };
   const dates = observations.map(({ day }) => day);

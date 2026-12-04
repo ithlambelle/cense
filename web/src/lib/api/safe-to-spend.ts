@@ -145,6 +145,10 @@ export const safeToSpendPlanSchema = z
     // to keep a bill or the cards covered. no_income: no paycheck was found.
     limitedBy: z.enum(["pace", "safety", "no_income"]),
     incomeFound: z.boolean(),
+    // found; not_found (read, none on a schedule); read_failed (the
+    // transactions could not be read); reading (the bank has not sent enough
+    // yet). The last two show the cautious no-income number as income unknown.
+    incomeStatus: z.enum(["found", "not_found", "read_failed", "reading"]),
     // Each income stream on a detected schedule, family money included.
     streams: z.array(
       z.strictObject({
@@ -177,6 +181,9 @@ export const safeToSpendPlanSchema = z
       .discriminatedUnion("kind", [
         z.strictObject({ kind: z.literal("bill"), bill: billSchema, amountCents: z.int(), date: isoDate }),
         z.strictObject({ kind: z.literal("cards"), amountCents: z.int() }),
+        z.strictObject({ kind: z.literal("overdrawn"), amountCents: z.int() }),
+        z.strictObject({ kind: z.literal("savings"), amountCents: z.int() }),
+        z.strictObject({ kind: z.literal("undated"), bill: billSchema, amountCents: z.int() }),
       ])
       .nullable(),
     // Counted cash the number never uses; null unless the pace is the number.
@@ -315,7 +322,7 @@ export function safeToSpendFromRows(
   today: string = todayDate(),
   // Safe to spend v2's extra inputs, read only when it is on and the student
   // has answered (loadSafeToSpend). Left out: today's model.
-  v2?: { income: IncomeStream[]; spentThisMonthCents: number | null },
+  v2?: { income: IncomeStream[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null },
 ): SafeToSpend {
   const banks = [...bankRows]
     .sort((a, b) => Date.parse(a.linked_at) - Date.parse(b.linked_at) || a.id.localeCompare(b.id))
