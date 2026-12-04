@@ -773,7 +773,7 @@ export interface paths {
         put?: never;
         /**
          * Read the balances from Plaid again: every bank, or with { bankId } one
-         * @description Each bank's trouble is saved on that bank and the others are still read. 200 when at least one bank was read; otherwise the first bank's trouble (409 reconnect_needed or relink_needed, 502 bank_unavailable).
+         * @description Each bank's trouble is saved on that bank and the others are still read. 200 when at least one bank was read (a bank whose save failed then counts as unreachable); otherwise the trouble the student can act on first, whichever bank has it: 409 relink_needed, then 409 reconnect_needed, then 404 not_linked, then 503 data_unavailable, then 502 bank_unavailable.
          */
         post: operations["refreshBankLink"];
         delete?: never;
