@@ -222,8 +222,9 @@ export function SetupFlow({
               />
               <div className="flex-1" />
               {stepError && !stepError.field ? <ErrorMessage>{stepError.text}</ErrorMessage> : null}
+              {/* Says where it goes: from Profile it returns to Profile. */}
               <Button type="submit" pending={pending}>
-                See safe to spend
+                {fromAccount ? "Save" : "See safe to spend"}
               </Button>
             </form>
           )}
