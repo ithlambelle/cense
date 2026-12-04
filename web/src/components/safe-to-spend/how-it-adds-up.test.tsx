@@ -25,11 +25,11 @@ const NO_BILLS: BillAnswer[] = [
 
 // Yunho's diagnosis of Ben's test account (Dec 4): $900 in checking, a $300
 // card balance and $650 rent due soon leave nothing, whatever last month was.
+const BANK = "11111111-1111-4111-8111-111111111111";
 const ACCOUNTS: BalanceRow[] = [
   { name: "Checking", mask: "0000", kind: "cash", balanceCents: 90000 },
   { name: "Credit Card", mask: "3333", kind: "card", balanceCents: 30000 },
 ];
-const BANK_ID = "00000000-0000-4000-8000-000000000001";
 const BILLS: BillAnswer[] = [{ bill: "rent", coveredBy: "me", monthlyCents: 65000, dueDay: 10 }, ...NO_BILLS];
 const ZERO = computeSafeToSpend({ accounts: ACCOUNTS, bills: BILLS, setAsideCents: 0, today: "2026-12-04" });
 
@@ -116,8 +116,9 @@ describe("Home's safe to spend card", () => {
     linkedAt: "2026-11-01T12:00:00.000Z",
     refreshedAt: new Date().toISOString(),
     answered: true,
-    banks: [{ id: BANK_ID, institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, bankUpdateAt: null }],
-    accounts: ACCOUNTS.map((account) => ({ bankId: BANK_ID, accountId: null, subtype: null, counted: account.kind === "card" ? null : true, ...account })),
+    bankUpdateAt: null,
+    banks: [{ id: BANK, institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: new Date().toISOString(), bankUpdateAt: null }],
+    accounts: ACCOUNTS.map((account) => ({ ...account, bankId: BANK, accountId: null, subtype: null, counted: account.kind === "card" ? null : true })),
     bills: BILLS,
     ...sum,
   });
@@ -226,7 +227,7 @@ describe("How it adds up, v2", () => {
   it("Your money, Today shows the plan's number and total, not today's model's", async () => {
     const { YourMoneyView } = await import("@/components/your-money/your-money-view");
     const plan = maya("2026-12-04", 62000, "2026-12-11");
-    const data = { ...homeData(), accounts: [{ bankId: BANK_ID, accountId: null, subtype: null, counted: true, name: "Checking", mask: "0000", kind: "cash" }], bills: MAYA_BILLS, dailyCents: plan.dailyCents, plan } as never;
+    const data = { ...homeData(), accounts: [{ bankId: BANK, accountId: null, subtype: null, counted: true, name: "Checking", mask: "0000", kind: "cash" }], bills: MAYA_BILLS, dailyCents: plan.dailyCents, plan } as never;
     render(<YourMoneyView tab="today" data={data} budget={null} today="2026-12-04" />);
     const hero = screen.getByRole("region", { name: "Safe to spend today" });
     expect(hero.textContent).toContain("$13.48");
@@ -252,8 +253,8 @@ function homeData(): SafeToSpend {
     linkedAt: "2026-11-01T12:00:00.000Z",
     refreshedAt: new Date().toISOString(),
     answered: true,
-    banks: [{ id: BANK_ID, institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, bankUpdateAt: null }],
-    accounts: ACCOUNTS.map((account) => ({ bankId: BANK_ID, accountId: null, subtype: null, counted: account.kind === "card" ? null : true, ...account })),
+    banks: [{ id: BANK, institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, bankUpdateAt: null }],
+    accounts: ACCOUNTS.map((account) => ({ bankId: BANK, accountId: null, subtype: null, counted: account.kind === "card" ? null : true, ...account })),
     bills: BILLS,
     ...ZERO,
   };
