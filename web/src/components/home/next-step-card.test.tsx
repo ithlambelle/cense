@@ -66,6 +66,7 @@ describe("Home with a next step", () => {
     linkedAt: "2026-11-20T00:00:00.000Z",
     refreshedAt: new Date().toISOString(),
     answered: true,
+    banks: [{ id: "11111111-1111-4111-8111-111111111111", institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, bankUpdateAt: null }],
     accounts: [],
     bills: [],
     setAsideCents: 0,
