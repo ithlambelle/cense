@@ -397,6 +397,33 @@ test("Your money: a student edits a bill on Today, reads This month from their o
   await expect(page.getByRole("button", { name: /^Use the bank's number/ })).toHaveCount(0);
   await checkA11y("your money: this month");
 
+  // The payments behind a number, only behind a tap (D44), read through
+  // my_transactions with the database's own rules: they add up to the line.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Income/ }).click();
+  const payments = page.getByRole("dialog");
+  await expect(payments.getByRole("heading", { name: /^Income in / })).toBeVisible();
+  await expect(payments.getByRole("listitem")).toHaveCount(3);
+  await expect(payments.getByRole("listitem").filter({ hasText: "Campus Dining" })).toHaveCount(2);
+  await expect(payments.getByRole("listitem").filter({ hasText: "From your bank" })).toContainText("$1,800");
+  // Escape closes it and focus goes back to the line.
+  await page.keyboard.press("Escape");
+  await expect(payments).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Income/ })).toBeFocused();
+  // Rent with no merchant name is named by its line; the phone from the
+  // answers is on the line but not the bank's, and the note says how much.
+  await page.getByRole("button", { name: /^Rent and bills/ }).click();
+  await expect(payments.getByRole("listitem").filter({ hasText: "From your bank" })).toContainText("$650");
+  await expect(payments.getByRole("listitem").first()).toContainText("Rent and bills");
+  await expect(payments).toContainText("Plus $40 for phone from your answers.");
+  await page.keyboard.press("Escape");
+  // A refund is below zero and nets out of the line: $80 - $30 = $50.
+  await page.getByRole("button", { name: /^Shopping and personal care/ }).click();
+  await expect(payments.getByRole("listitem").filter({ hasText: "−$30" })).toHaveCount(1);
+  await expect(payments.getByRole("listitem").filter({ hasText: "From your bank" })).toContainText("$50");
+  await page.keyboard.press("Escape");
+  await expect(payments).toHaveCount(0);
+
   // Edit a line: the total moves as typed, the number is the student's after a reload.
   await page.getByLabel("Groceries each month").fill("300");
   await expect(hero).toContainText("$604");
