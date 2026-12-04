@@ -24,6 +24,7 @@ const NO_BILLS: BillAnswer[] = [
 
 // Yunho's diagnosis of Ben's test account (Dec 4): $900 in checking, a $300
 // card balance and $650 rent due soon leave nothing, whatever last month was.
+const BANK = "11111111-1111-4111-8111-111111111111";
 const ACCOUNTS: BalanceRow[] = [
   { name: "Checking", mask: "0000", kind: "cash", balanceCents: 90000 },
   { name: "Credit Card", mask: "3333", kind: "card", balanceCents: 30000 },
@@ -114,7 +115,9 @@ describe("Home's safe to spend card", () => {
     linkedAt: "2026-11-01T12:00:00.000Z",
     refreshedAt: new Date().toISOString(),
     answered: true,
-    accounts: ACCOUNTS,
+    bankUpdateAt: null,
+    banks: [{ id: BANK, institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: new Date().toISOString(), bankUpdateAt: null }],
+    accounts: ACCOUNTS.map((account) => ({ ...account, bankId: BANK, accountId: null, subtype: null, counted: account.kind === "card" ? null : true })),
     bills: BILLS,
     ...sum,
   });
