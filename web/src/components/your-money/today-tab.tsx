@@ -7,6 +7,7 @@
 // (PUT /safe-to-spend/answers). Disconnect lives on Accounts (E4), not here.
 import Link from "next/link";
 import { BankUpdateNotice } from "@/components/safe-to-spend/bank-update-notice";
+import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -97,7 +98,8 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
   // The saved number, from the copy both tabs share.
   const savedIn = (key: FieldKey): number => savedCents(shared.latest(), key);
   // The sum as the student types.
-  const sum = computeSafeToSpend({ accounts: data.accounts, ...answersFrom(edits, savedIn), today });
+  const current = answersFrom(edits, savedIn);
+  const sum = computeSafeToSpend({ accounts: data.accounts, ...current, today });
 
   // Saves run one after another in the page's queue, each with the fields as
   // they are when it runs, so a quick second edit is never dropped or
@@ -190,7 +192,11 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
         left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : `For the next ${sum.days} days`}
         // Home's label: the time when read today, the day when not.
         right={broken ? null : <span suppressHydrationWarning>{now && data.refreshedAt ? updatedLabel(data.refreshedAt, now) : ""}</span>}
-      />
+      >
+        {/* The same sum as the number, as the student types. Closed at $0
+            too: the rows below already show the working open. */}
+        {broken ? null : <HowItAddsUp sum={sum} cardCount={cards.length} bills={current.bills} today={today} openAtZero={false} />}
+      </MoneyHero>
       <MoneyTabs active="today" />
 
       <section aria-labelledby="from-bank" className="flex flex-col gap-2">
