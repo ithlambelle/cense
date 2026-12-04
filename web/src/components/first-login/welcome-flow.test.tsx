@@ -35,9 +35,9 @@ afterEach(() => {
 describe("W1, We're so glad you're here", () => {
   it("can opt into the finite wave and thumbs up without changing welcome navigation", () => {
     const { container } = render(<WelcomeFlow next="/start/link-bank" animatedPenny />);
-    expect(container.querySelector('img[src="/mascot/astro-pig/animations/hello.webp"]')).toBeTruthy();
+    expect(container.querySelector('img[src="/mascot/astro-pig/rigs/hello.svg"]')).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(container.querySelector('img[src="/mascot/astro-pig/animations/proud.webp"]')).toBeTruthy();
+    expect(container.querySelector('img[src="/mascot/astro-pig/rigs/proud.svg"]')).toBeTruthy();
     expect(heading()).toBe("Let’s make money make Cense!");
     expect(replace).not.toHaveBeenCalled();
   });

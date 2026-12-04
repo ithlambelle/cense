@@ -11,3 +11,6 @@ export const PENNY_ANIMATIONS = {
   zoomies: { label: "Space zoomies", source: "standing-front/zoomies" },
 } as const;
 export type PennyAnimationPose = keyof typeof PENNY_ANIMATIONS;
+
+// SVG rig variants in /mascot/astro-pig/rigs are the default active renderer.
+// Raster exports remain available through format="webp" for comparison/rollback.
