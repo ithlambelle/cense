@@ -159,11 +159,12 @@ flowchart TB
 
 ### Environments
 
-| Environment | Where it runs | Database |
-| --- | --- | --- |
-| Local | Your laptop, `npm run dev` | Supabase dev project |
-| Preview | Vercel, one per pull request | Supabase dev project |
-| Production | Vercel, from `main` | Supabase production project; hosted configuration is managed separately |
+| Environment | Where it runs | Database | Bank (Plaid) |
+| --- | --- | --- | --- |
+| Local | Your laptop: `npx supabase start`, then `npm run dev:local` | The local Supabase stack in `supabase/`, never a hosted project | Sandbox, or the stand-in the journey tests start |
+| Preview | Vercel, one per pull request | cense-preview | Sandbox |
+| Staging | Vercel, the `staging` branch at a fixed address, [cense-git-staging-ithlambelles-projects.vercel.app](https://cense-git-staging-ithlambelles-projects.vercel.app) (Vercel sign-in). To update it: `git push origin main:staging --force` | cense-preview | Sandbox |
+| Production | Vercel, from `main`, at censefinance.com | cense-dev (the production project); hosted configuration is managed separately | Real banks for the hand-picked pilot |
 
 ### Technical risks and mitigations
 
