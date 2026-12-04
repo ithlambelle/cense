@@ -46,7 +46,6 @@ describe("AccountView", () => {
     const account = screen.getByRole("list", { name: "Account" });
     expect([...account.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["Card quiz results", "/results"],
-      ["Cards", "/cards?from=account"],
       ["Add a card I already have", "/home/add-card?from=account"],
       ["Reminder settings", "/settings/reminders"],
       ["Security and privacy", "/settings/privacy"],
