@@ -261,6 +261,39 @@ describe("How it adds up, v2", () => {
     expect(screen.queryByText("Cards, bills and your savings goal are more than your checking.")).toBeNull();
   });
 
+  // Audit of #191: every stream row is "Pay" (or "Family money"), so rows
+  // keyed by label collided with two jobs.
+  it("two paychecks render as two rows without duplicate React keys", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const plan = planSafeToSpend({
+      today: "2026-12-04",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 200000 }],
+      bills: [],
+      savingsMonthlyCents: 0,
+      income: [
+        { name: "Campus cafe", familySupport: false, amountCents: 40000, cadence: "biweekly", nextDate: "2026-12-11" },
+        { name: "Library", familySupport: false, amountCents: 30000, cadence: "biweekly", nextDate: "2026-12-18" },
+      ],
+      spentThisMonthCents: null,
+    });
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={NO_BILLS} today="2026-12-04" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    const keyWarnings = errors.mock.calls.filter((call) => String(call[0]).includes("same key"));
+    errors.mockRestore();
+    expect(screen.getAllByText(/every two weeks/)).toHaveLength(2);
+    expect(keyWarnings).toEqual([]);
+  });
+
+  it("Your money, Today shows an overdrawn balance as −$111.58, never \"$-\"", async () => {
+    const { YourMoneyView } = await import("@/components/your-money/your-money-view");
+    const plan = planSafeToSpend({ today: "2026-12-04", accounts: [{ kind: "cash", counted: true, balanceCents: -11158 }], bills: BILLS, savingsMonthlyCents: 0, income: [], spentThisMonthCents: null });
+    const data = { ...homeData(), accounts: [{ bankId: BANK, accountId: null, subtype: null, counted: true, name: "Checking", mask: "0000", kind: "cash", balanceCents: -11158 }], dailyCents: plan.dailyCents, plan } as never;
+    const { container } = render(<YourMoneyView tab="today" data={data} budget={null} today="2026-12-04" />);
+    expect(container.textContent).toContain("Your balance is below $0");
+    expect(container.textContent).toContain("−$111.58");
+    expect(container.textContent).not.toContain("$-");
+  });
+
   it("Home says why under the number", () => {
     const plan = planSafeToSpend({ today: "2026-12-04", accounts: [{ kind: "cash", counted: true, balanceCents: 90000 }], bills: BILLS, savingsMonthlyCents: 0, income: [], spentThisMonthCents: null });
     render(<SafeToSpendHome safeToSpend={{ ...homeData(), dailyCents: plan.dailyCents, plan }} />);

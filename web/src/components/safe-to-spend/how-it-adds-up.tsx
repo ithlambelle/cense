@@ -149,8 +149,9 @@ export function HowItAddsUp({
       <div id={id} hidden={!open} className="px-1 pb-1 motion-safe:animate-fade-in">
         {open ? (
         <ul aria-label={YOUR_MONEY_COPY.howItAddsUp} className="flex flex-col text-body-s leading-5">
-          {lines.map((line) => (
-            <li key={line.label} className="flex items-baseline justify-between gap-3 py-1">
+          {/* Two paychecks are both "Pay": the index keeps each row's key apart. */}
+          {lines.map((line, index) => (
+            <li key={`${index}-${line.label}`} className="flex items-baseline justify-between gap-3 py-1">
               <span className="flex min-w-0 flex-col">
                 <span>{line.label}</span>
                 {line.sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>{line.sub}</span> : null}
