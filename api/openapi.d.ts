@@ -1194,6 +1194,7 @@ export interface components {
             /** @enum {number} */
             days: 30;
             dailyCents: number;
+            plan?: components["schemas"]["SafeToSpendPlan"];
         };
         Bank: {
             /** Format: uuid */
@@ -1219,6 +1220,92 @@ export interface components {
             subtype: string | null;
             balanceCents: number;
             counted: boolean | null;
+        };
+        SafeToSpendPlan: {
+            /** @enum {string} */
+            model: "v2";
+            /** Format: date */
+            today: string;
+            dailyCents: number;
+            /** @enum {string} */
+            limitedBy: "pace" | "safety" | "no_income";
+            incomeFound: boolean;
+            /** @enum {string} */
+            incomeStatus: "found" | "not_found" | "read_failed" | "reading";
+            streams: {
+                name: string;
+                familySupport: boolean;
+                /** @enum {string} */
+                cadence: "weekly" | "biweekly" | "semimonthly" | "monthly";
+                amountCents: number;
+                paychecksPerMonth: number;
+                monthlyCents: number;
+                /** Format: date */
+                nextPayday: string;
+            }[];
+            incomeMonthlyCents: number;
+            billsMonthlyCents: number;
+            foundBills: {
+                name: string;
+                amountCents: number;
+                /** Format: date */
+                nextDate: string;
+            }[];
+            foundBillsMonthlyCents: number;
+            savingsMonthlyCents: number;
+            leftMonthlyCents: number;
+            daysPerMonth: number;
+            paceDailyCents: number | null;
+            cashCents: number;
+            cardCents: number;
+            /** Format: date */
+            windowEnd: string;
+            windowDays: number;
+            heldInWindowCents: number;
+            windowLeftCents: number;
+            safetyDailyCents: number;
+            protecting: {
+                /** @enum {string} */
+                kind: "bill";
+                /** @enum {string} */
+                bill: "rent" | "phone" | "tuition" | "groceries" | "car";
+                amountCents: number;
+                /** Format: date */
+                date: string;
+            } | {
+                /** @enum {string} */
+                kind: "found";
+                name: string;
+                amountCents: number;
+                /** Format: date */
+                date: string;
+            } | {
+                /** @enum {string} */
+                kind: "payday";
+                /** Format: date */
+                date: string;
+            } | {
+                /** @enum {string} */
+                kind: "cards";
+                amountCents: number;
+            } | {
+                /** @enum {string} */
+                kind: "overdrawn";
+                amountCents: number;
+            } | {
+                /** @enum {string} */
+                kind: "savings";
+                amountCents: number;
+            } | {
+                /** @enum {string} */
+                kind: "undated";
+                /** @enum {string} */
+                bill: "rent" | "phone" | "tuition" | "groceries" | "car";
+                amountCents: number;
+            } | null;
+            beyondCushionCents: number | null;
+            spentThisMonthCents: number | null;
+            overPaceCents: number | null;
         };
         LinkToken: {
             linkToken: string;

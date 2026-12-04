@@ -21,10 +21,20 @@ export type RecurringCandidate = {
   kind: "bill" | "income";
   familySupport?: true;
   amountCents: number;
+  // The smallest amount matched (never under 70% of amountCents, 50% for
+  // income read with lenientIncome).
+  lowestCents: number;
+  // Plaid's detailed category of the latest payment, when it has one: safe
+  // to spend v2 leaves out a found bill the student already answered for
+  // (rent, phone), by this category.
+  categoryDetailed?: string;
   nextDate: string;
   occurrences: number;
 } & (
-  | { cadence: "weekly" | "biweekly" | "monthly" }
+  | { cadence: "weekly" | "biweekly" }
+  // paydayDay: the day of the month it is paid, or "last" when every
+  // observation fell on its month's last day.
+  | { cadence: "monthly"; paydayDay?: Payday }
   | { cadence: "semimonthly"; paydayDays: readonly [Payday, Payday] }
 );
 
@@ -36,6 +46,30 @@ const CASH_OUT = /\b(?:cash[ -]?out|instant transfer|standard transfer|transfer 
 const OWN_ACCOUNT = /\b(?:from|to)\s+(?:my\s+)?(?:chk|checking|sav|savings|acct|account|brokerage|x+\d|\*+\d|#\d)/i;
 const SENDER = /\bfrom\s+([a-z].*)/i;
 const RECIPIENT = /\bto\s+([a-z].*)/i;
+// Money in from a bank or other financial institution is the student's own
+// money moving from an account Cense cannot see ("ONLINE TRANSFER FROM ALLY
+// BANK SAVINGS"), never income. Family money from a person stays income (D34).
+// Generic banking words and brands that are never a person's name count
+// anywhere in the sender.
+const INSTITUTION = new RegExp(
+  "\\b(?:bank|banking|savings|credit union|financial|finance|brokerage|invest\\w*|capital one|sofi|wealthfront|betterment|chime|" +
+    "fidelity|robinhood|citi|citibank|wells fargo|pnc|us bank|navy federal|usaa|goldman sachs|marcus by goldman|charles schwab|" +
+    "jpmorgan|acorns|coinbase|m1 finance)\\b",
+  "i",
+);
+// Brands that are also people's names, first ("FROM MARCUS JOHNSON") or last
+// ("FROM DAVID SCHWAB", often the student's own surname), count only when
+// nothing but the brand and banking words is left ("FROM CHASE", "FROM ALLY
+// SAV 1234", "XFER FROM SCHWAB").
+const NAME_LIKE_INSTITUTION = /^(?:ally|chase|marcus|discover|citizens|td|schwab|santander|varo)$/i;
+const BANKING_WORDS = /\b(?:sav(?:ings)?|chk|checking|acct|account|ach|online|transfer|xfer|ext|external|trnsfr|dda|via|by|the|of|from|to)\b/gi;
+
+export function namesInstitution(sender: string): boolean {
+  if (INSTITUTION.test(sender)) return true;
+  const rest = sender.replace(REFERENCE_SUFFIX, "").replace(BANKING_WORDS, " ").replace(/[^a-z]+/gi, " ").trim();
+  return NAME_LIKE_INSTITUTION.test(rest);
+}
+
 const GENERIC_PAYEE = /^(?:zelle|venmo|cash ?app|pay ?pal|apple cash|transfer|payment)$/i;
 const NON_BILL_OUTFLOWS = new Set([
   "TRANSFER_OUT_SAVINGS",
@@ -49,11 +83,28 @@ const NON_INCOME_TRANSFERS = new Set([
   "TRANSFER_IN_INVESTMENT_AND_RETIREMENT_FUNDS",
   "TRANSFER_IN_CASH_ADVANCES_AND_LOANS",
 ]);
+// late: lenientIncome only, how far one paycheck may be off its slot and how
+// long the next one may be overdue before the schedule is dropped.
 const PATTERNS = [
-  { cadence: "weekly", days: 7, tolerance: 1 },
-  { cadence: "biweekly", days: 14, tolerance: 2 },
-  { cadence: "monthly", days: null, tolerance: 3 },
+  { cadence: "weekly", days: 7, tolerance: 1, late: 3 },
+  { cadence: "biweekly", days: 14, tolerance: 2, late: 4 },
+  { cadence: "monthly", days: null, tolerance: 3, late: 5 },
 ] as const;
+// Amounts may be this far from the median (lenientIncome widens it for pay
+// that varies with hours; the lowest is what safe to spend counts).
+const AMOUNT_SHARE = 0.3;
+const LENIENT_AMOUNT_SHARE = 0.5;
+
+export type DetectOptions = {
+  // Safe to spend v2 builds its number on income, so an ordinary irregularity
+  // must not drop a paycheck. When the strict schedule finds no fit, income is
+  // tried again allowing one paycheck off its slot by up to `late` days (a
+  // Friday holiday posted Monday), one skipped paycheck between two seen, the
+  // next one up to `late` days overdue (Friday's pay not in by Sunday), and
+  // amounts within 50% of the median. Bills, and every other caller (bank
+  // findings, the setup reading), keep the strict rules.
+  lenientIncome?: boolean;
+};
 
 // Keep this fallback aligned with plaid.is_income in the transaction-description migration.
 function transferSender(description: string, merchant: string, detail: string | null | undefined): string | undefined {
@@ -87,10 +138,14 @@ function plusMonths(day: number, months: number): number {
 // Call once per student with posted USD rows. This produces suggestions, not
 // confirmed bills. Requiring three observations deliberately leaves annual
 // and other poorly evidenced streams unclassified in a 180-day window.
-export function detectRecurringTransactions(rows: readonly RecurringTransaction[], asOf: string): RecurringCandidate[] {
+export function detectRecurringTransactions(
+  rows: readonly RecurringTransaction[],
+  asOf: string,
+  options: DetectOptions = {},
+): RecurringCandidate[] {
   const today = dayOf(asOf);
   if (today === null) throw new RangeError("Expected a valid YYYY-MM-DD date");
-  type Observation = { day: number; amount: number; name: string };
+  type Observation = { day: number; amount: number; name: string; detail: string | null };
   type Group = { kind: RecurringCandidate["kind"]; familySupport: boolean; unnamed: boolean; observations: Observation[] };
   const groups = new Map<string, Group>();
   const transfers = new Map<number, Map<number, Set<string>>>();
@@ -129,6 +184,12 @@ export function detectRecurringTransactions(rows: readonly RecurringTransaction[
       if (CASH_OUT.test(transferText) || OWN_ACCOUNT.test(description)) continue;
       if (row.category === "TRANSFER_IN") {
         if (kind !== "income" || NON_INCOME_TRANSFERS.has(detail ?? "")) continue;
+        // The student's own money from an unlinked bank, by the sender the
+        // bank line names or Plaid's merchant name.
+        const named = description.match(SENDER)?.[1].replace(REFERENCE_SUFFIX, "").trim();
+        // A deposit's merchant can be the student's own bank (a check at the
+        // branch), so only its bank line's sender is read.
+        if ((named && namesInstitution(named)) || (!deposit && merchant && namesInstitution(merchant))) continue;
         if (!deposit) {
           transferParty = transferSender(description, merchant, detail);
           if (!transferParty) continue;
@@ -157,7 +218,7 @@ export function detectRecurringTransactions(rows: readonly RecurringTransaction[
     const unnamed = !knownSource;
     const identity = JSON.stringify([row.account_id, kind, source, ...(unnamed || familySupport ? [unnamed, familySupport] : [])]);
     const group = groups.get(identity) ?? { kind, familySupport, unnamed, observations: [] };
-    group.observations.push({ day, amount, name });
+    group.observations.push({ day, amount, name, detail: detail ?? null });
     groups.set(identity, group);
   }
 
@@ -175,7 +236,7 @@ export function detectRecurringTransactions(rows: readonly RecurringTransaction[
     }
     for (const band of bands) {
       const key = unnamed ? JSON.stringify([identity, band[0].amount]) : identity;
-      const candidate = estimateCandidate(key, kind, familySupport, band, today);
+      const candidate = estimateCandidate(key, kind, familySupport, band, today, options.lenientIncome === true && kind === "income");
       if (candidate) candidates.push(candidate);
     }
   }
@@ -188,7 +249,7 @@ function payday(month: number, day: Payday): number {
   return last.getTime() / DAY;
 }
 
-function semimonthlyFit(days: readonly number[], today: number) {
+function semimonthlyFit(days: readonly number[], today: number, lenient = false) {
   if (days.length < 4) return;
   const first = new Date(days[0] * DAY);
   const month = first.getUTCFullYear() * 12 + first.getUTCMonth();
@@ -207,16 +268,18 @@ function semimonthlyFit(days: readonly number[], today: number) {
           return payday(month + Math.floor(slot / 2), paydayDays[Math.abs(slot % 2)]);
         };
         let error = 0;
+        let outliers = 0;
         for (const [index, posted] of days.entries()) {
           const offset = posted - scheduled(index);
-          if (offset < -3 || offset > 1) {
+          // Lenient: one paycheck may be up to 5 days early or 4 late.
+          if ((offset < -3 || offset > 1) && (!lenient || offset < -5 || offset > 4 || ++outliers > 1)) {
             error = Infinity;
             break;
           }
           error += Math.abs(offset);
         }
         const next = scheduled(days.length);
-        if (next >= today - 1 && error < (best?.error ?? Infinity)) {
+        if (next >= today - (lenient ? 3 : 1) && error < (best?.error ?? Infinity)) {
           best = { paydayDays, next: next < today ? scheduled(days.length + 1) : next, error };
         }
       }
@@ -225,26 +288,60 @@ function semimonthlyFit(days: readonly number[], today: number) {
   return best;
 }
 
+function dayOfMonth(day: number): number {
+  return new Date(day * DAY).getUTCDate();
+}
+
+function isLastDay(day: number): boolean {
+  return new Date((day + 1) * DAY).getUTCDate() === 1;
+}
+
+// A monthly payday: "last" when every observation fell on its month's last
+// day (the 28th in February, then the 31st), else the anchor's own day.
+function paydayDayOf(days: readonly number[], anchor: number): Payday {
+  return days.every(isLastDay) ? "last" : dayOfMonth(anchor);
+}
+
+type Observed = { day: number; amount: number; name: string; detail: string | null };
+
 function estimateCandidate(
   identity: string,
   kind: RecurringCandidate["kind"],
   familySupport: boolean,
-  observations: { day: number; amount: number; name: string }[],
+  observations: Observed[],
   today: number,
+  lenientIncome = false,
 ): RecurringCandidate | undefined {
   if (observations.length < 3) return;
   observations.sort((a, b) => a.day - b.day);
-  const first = observations[0].day;
+  return strictEstimate(identity, kind, familySupport, observations, today) ??
+    (lenientIncome ? lenientEstimate(identity, kind, familySupport, observations, today) : undefined);
+}
+
+function candidateBase(identity: string, kind: RecurringCandidate["kind"], familySupport: boolean, observations: readonly Observed[], share: number) {
   const last = observations[observations.length - 1];
   const amounts = observations.map((row) => row.amount).sort((a, b) => a - b);
   const middle = Math.floor(amounts.length / 2);
   const amountCents = amounts.length % 2 ? amounts[middle] : amounts[middle - 1] + Math.round((amounts[middle] - amounts[middle - 1]) / 2);
-  if (amounts.some((amount) => Math.abs(amount - amountCents) > Math.max(50, amountCents * 0.3))) return;
-  const candidate = {
+  if (amounts.some((amount) => Math.abs(amount - amountCents) > Math.max(50, amountCents * share))) return;
+  return {
     key: createHash("sha256").update(identity).digest("hex"),
-    name: last.name, kind, amountCents, occurrences: observations.length,
+    name: last.name, kind, amountCents, lowestCents: amounts[0], occurrences: observations.length,
     ...(familySupport ? { familySupport: true } as const : {}),
+    ...(last.detail ? { categoryDetailed: last.detail } : {}),
   };
+}
+
+function strictEstimate(
+  identity: string,
+  kind: RecurringCandidate["kind"],
+  familySupport: boolean,
+  observations: readonly Observed[],
+  today: number,
+): RecurringCandidate | undefined {
+  const candidate = candidateBase(identity, kind, familySupport, observations, AMOUNT_SHARE);
+  if (!candidate) return;
+  const first = observations[0].day;
   const dates = observations.map(({ day }) => day);
   const semi = kind === "income" ? semimonthlyFit(dates, today) : undefined;
   for (const { cadence, days, tolerance } of PATTERNS) {
@@ -254,7 +351,59 @@ function estimateCandidate(
     if (next < today - tolerance) continue;
     const error = dates.reduce((sum, day, index) => sum + Math.abs(day - expected(index)), 0);
     if (cadence === "biweekly" && semi && semi.error < error) break;
+    if (cadence === "monthly") return { ...candidate, cadence, paydayDay: paydayDayOf(dates, first), nextDate: iso(next) };
     return { ...candidate, cadence, nextDate: iso(next) };
+  }
+  if (semi) {
+    return { ...candidate, cadence: "semimonthly", paydayDays: semi.paydayDays, nextDate: iso(semi.next) };
+  }
+}
+
+// lenientIncome's second try (DetectOptions). Each observation goes to its
+// nearest slot from an anchor; every observation is tried as the anchor, so
+// the off-slot paycheck can be any of them, and the best fit wins.
+function lenientEstimate(
+  identity: string,
+  kind: RecurringCandidate["kind"],
+  familySupport: boolean,
+  observations: readonly Observed[],
+  today: number,
+): RecurringCandidate | undefined {
+  const candidate = candidateBase(identity, kind, familySupport, observations, LENIENT_AMOUNT_SHARE);
+  if (!candidate) return;
+  const dates = observations.map(({ day }) => day);
+  const semi = semimonthlyFit(dates, today, true);
+  for (const { cadence, days, tolerance, late } of PATTERNS) {
+    const slot = (anchor: number, index: number) => days === null ? plusMonths(anchor, index) : anchor + index * days;
+    const step = days ?? 30.44;
+    let best: { next: number; error: number; anchor: number } | undefined;
+    for (const anchor of dates) {
+      const slots: number[] = [];
+      let error = 0;
+      let outliers = 0;
+      for (const day of dates) {
+        const guess = Math.round((day - anchor) / step);
+        const index = [guess - 1, guess, guess + 1].reduce((a, b) => (Math.abs(day - slot(anchor, b)) < Math.abs(day - slot(anchor, a)) ? b : a));
+        const offset = Math.abs(day - slot(anchor, index));
+        if (offset > late || (offset > tolerance && ++outliers > 1)) {
+          error = Infinity;
+          break;
+        }
+        slots.push(index);
+        error += offset;
+      }
+      if (error === Infinity) continue;
+      // One paycheck a slot, and at most one slot skipped between the first and last seen.
+      const span = slots[slots.length - 1] - slots[0] + 1;
+      if (new Set(slots).size !== slots.length || span - slots.length > 1) continue;
+      const next = slot(anchor, slots[slots.length - 1] + 1);
+      if (next < today - late) continue;
+      if (!best || error < best.error) best = { next, error, anchor };
+    }
+    if (!best) continue;
+    if (cadence === "biweekly" && semi && semi.error < best.error) break;
+    if (cadence === "monthly") return { ...candidate, cadence, paydayDay: paydayDayOf(dates, best.anchor), nextDate: iso(best.next) };
+    return { ...candidate, cadence, nextDate: iso(best.next) };
   }
   if (semi) {
     return { ...candidate, cadence: "semimonthly", paydayDays: semi.paydayDays, nextDate: iso(semi.next) };

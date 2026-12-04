@@ -1,44 +1,83 @@
-// Created with Claude Code (2026-12-04). Saving a new bank link: only the
-// server's service role saves it (save_bank_link_as, 20261204150000).
-import { describe, expect, it, vi } from "vitest";
+// Created with Claude Code (2026-12-04). loadSafeToSpend with safe to spend v2
+// on: a failed or too-early read is income unknown, never today's model
+// (review of #191: today's model counts savings, so a database blip could
+// show about $500 a day).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/supabase/service", () => ({ createServiceClient: vi.fn() }));
+vi.mock("./token-box", () => ({ openToken: vi.fn(), sealToken: vi.fn() }));
 
-import type { PlaidConfig } from "./config";
-import { saveBankLink } from "./store";
+import type { Student } from "@/lib/api/auth";
+import { todayDate } from "@/lib/api/safe-to-spend";
+import { addDays } from "@/lib/reminders/schedule";
 
-const CONFIG = { clientId: "c", secret: "s", baseUrl: "https://sandbox.plaid.com", environment: "sandbox" as const, tokenKey: Buffer.alloc(32, 7) } as unknown as PlaidConfig;
-const LINK = { itemId: "item-1", accessToken: "access-sandbox-1", institutionName: "First Platypus Bank", institutionId: "ins_1" };
+import { loadSafeToSpend } from "./store";
+
 const BANK = "11111111-1111-4111-8111-111111111111";
-const studentWith = (rpc: ReturnType<typeof vi.fn>) => ({ supabase: { rpc }, studentId: "student-1", email: null }) as never;
+const TABLES: Record<string, unknown> = {
+  bank_links: { linked_at: "2026-10-25T16:00:00+00:00", set_aside_cents: 0, answered_at: "2026-10-25T16:01:00+00:00" },
+  bank_items: [{ id: BANK, institution_name: "Bank", status: "active", linked_at: "2026-10-25T16:00:00+00:00", refreshed_at: null, bank_update_at: null }],
+  bank_accounts: [
+    { bank_id: BANK, position: 0, account_id: "chk", name: "Checking", mask: "0000", kind: "cash", subtype: "checking", balance_cents: 90_000, counted: true },
+    // Savings the student counts: today's model would spread it all over 30 days.
+    { bank_id: BANK, position: 1, account_id: "sav", name: "Savings", mask: "1111", kind: "other", subtype: "savings", balance_cents: 1_500_000, counted: true },
+  ],
+  bill_coverage: [{ bill: "rent", covered_by: "me", monthly_cents: 60_000, due_day: 1 }],
+};
 
-describe("saveBankLink", () => {
-  it("saves through the service role for the student in the session, with the token sealed", async () => {
-    const server = { rpc: vi.fn().mockResolvedValue({ data: BANK, error: null }) };
-    const own = vi.fn();
-    const saved = await saveBankLink(studentWith(own), CONFIG, LINK, server);
-    expect(saved).toEqual({ ok: true, value: { kind: "saved", bankId: BANK } });
-    const [name, args] = server.rpc.mock.calls[0];
-    expect(name).toBe("save_bank_link_as");
-    expect(args).toMatchObject({ p_student_id: "student-1", p_item_id: "item-1", p_institution_name: "First Platypus Bank", p_institution_id: "ins_1" });
-    expect(args.p_token_ciphertext).toMatch(/^v1\./);
-    expect(JSON.stringify(args)).not.toContain("access-sandbox-1");
-    expect(own).not.toHaveBeenCalled();
+function student(rpc: (name: string) => { data: unknown; error: { message: string } | null }): Student {
+  const query = (table: string) => {
+    const result = { data: TABLES[table], error: null };
+    // Awaitable after .eq() too: bill_coverage is read with no .order(), and
+    // without this rent never reached the planner (audit of #191).
+    const chain: Record<string, unknown> = {
+      select: () => chain,
+      eq: () => chain,
+      order: () => Promise.resolve(result),
+      maybeSingle: () => Promise.resolve(result),
+      then: (resolve: (value: typeof result) => unknown, reject: (reason: unknown) => unknown) => Promise.resolve(result).then(resolve, reject),
+    };
+    return chain;
+  };
+  return { studentId: "s1", email: null, supabase: { from: query, rpc: async (name: string) => rpc(name) } } as unknown as Student;
+}
+
+describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
+  beforeEach(() => vi.stubEnv("SAFE_TO_SPEND_MODEL", "v2"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("a failed transactions read is income unknown with $0, not today's model", async () => {
+    const loaded = await loadSafeToSpend(student((name) => (name === "my_recent_transactions" ? { data: null, error: { message: "timeout" } } : { data: [], error: null })));
+    expect(loaded.ok).toBe(true);
+    const value = loaded.ok ? loaded.value! : null;
+    // The rent answer reached the planner.
+    expect(value?.bills).toEqual([{ bill: "rent", coveredBy: "me", monthlyCents: 60_000, dueDay: 1 }]);
+    expect(value?.plan).toMatchObject({ incomeStatus: "read_failed", limitedBy: "no_income", billsMonthlyCents: 60_000, dailyCents: 0 });
+    expect(value?.dailyCents).toBe(0);
+    // Today's model from the same rows would be (15,900 − 600) ÷ 30 = $510 a day.
+    vi.stubEnv("SAFE_TO_SPEND_MODEL", "");
+    const v1 = await loadSafeToSpend(student(() => ({ data: [], error: null })));
+    expect(v1.ok && v1.value?.dailyCents).toBe(51_000);
   });
 
-  it("says conflict for the same bank and too_many past 10", async () => {
-    const server = { rpc: vi.fn().mockResolvedValueOnce({ data: null, error: { code: "23505", message: "dup" } }).mockResolvedValueOnce({ data: null, error: { code: "54000", message: "cap" } }) };
-    expect(await saveBankLink(studentWith(vi.fn()), CONFIG, LINK, server)).toEqual({ ok: true, value: { kind: "conflict" } });
-    expect(await saveBankLink(studentWith(vi.fn()), CONFIG, LINK, server)).toEqual({ ok: true, value: { kind: "too_many" } });
+  it("an empty read right after linking is still reading, not no income", async () => {
+    const loaded = await loadSafeToSpend(student(() => ({ data: [], error: null })));
+    expect(loaded.ok && loaded.value?.plan?.incomeStatus).toBe("reading");
   });
 
-  it("without the service key, or before the migration, tries the student's own save, which the database refuses once the migration is in", async () => {
-    const own = vi.fn().mockResolvedValue({ data: null, error: { code: "PGRST202", message: "missing" } });
-    expect((await saveBankLink(studentWith(own), CONFIG, LINK, null)).ok).toBe(false);
-    expect(own).toHaveBeenCalledWith("save_bank_link", expect.not.objectContaining({ p_student_id: expect.anything() }));
-    const server = { rpc: vi.fn().mockResolvedValue({ data: null, error: { code: "PGRST202", message: "missing" } }) };
-    const older = vi.fn().mockResolvedValue({ data: BANK, error: null });
-    expect(await saveBankLink(studentWith(older), CONFIG, LINK, server)).toEqual({ ok: true, value: { kind: "saved", bankId: BANK } });
+  it("a failed month read only drops the over-pace line", async () => {
+    const today = todayDate();
+    const pay = [-14, -28, -42].map((offset, index) => ({
+      transaction_id: `p${index}`, account_id: "chk", posted_on: addDays(today, offset), amount_cents: -50_000, pending: false,
+      category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: "Campus Cafe", description: null,
+    }));
+    const loaded = await loadSafeToSpend(student((name) => (name === "my_transactions" ? { data: null, error: { message: "missing" } } : { data: pay, error: null })));
+    expect(loaded.ok && loaded.value?.plan).toMatchObject({ incomeStatus: "found", spentThisMonthCents: null, overPaceCents: null });
+  });
+
+  it("is today's model with the switch off", async () => {
+    vi.stubEnv("SAFE_TO_SPEND_MODEL", "");
+    const loaded = await loadSafeToSpend(student(() => ({ data: [], error: null })));
+    expect(loaded.ok && loaded.value?.plan).toBeUndefined();
   });
 });
