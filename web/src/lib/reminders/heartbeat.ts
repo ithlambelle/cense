@@ -2,7 +2,7 @@ import "server-only";
 
 // The daily reminder job's alarm (Reminders audit R-06). Every authorized run
 // pings the check at REMINDER_HEARTBEAT_URL, a Healthchecks.io ping address
-// (set up as in the README): "/start" when it begins, the address itself when
+// (set up as in docs/operations.md): "/start" when it begins, the address itself when
 // it finishes with nothing failed, "/fail" when a send failed or the job could
 // not run. The check emails the team on a fail, and when no finished run comes
 // in within a day plus its grace time, which is how a job that stopped

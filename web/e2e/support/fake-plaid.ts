@@ -2,7 +2,7 @@
 // Plaid: no keys in CI, and the same bank every run. Two parts:
 //
 // 1. An API server. The app reaches it because it is started with
-//    PLAID_BASE_URL pointing here (README, "Plaid sandbox"). It answers the
+//    PLAID_BASE_URL pointing here (docs/operations.md, "Safe to spend (Plaid)"). It answers the
 //    five endpoints the app calls, in Plaid's shapes, and records every request
 //    so a test can check what left Cense.
 // 2. A fake Plaid Link script. Link itself only loads from cdn.plaid.com, so
