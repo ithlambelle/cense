@@ -174,7 +174,8 @@ export function SetupFlow({
     }
     setPending(false);
     if (result.kind === "signed-out") {
-      router.replace(signInPath(ROUTES.safeToSpendSetup));
+      // Back to the questions after signing in, still from Profile if they were.
+      router.replace(signInPath(safeToSpendSetupPath(1, fromAccount)));
       return;
     }
     setError({ step, text: result.message });

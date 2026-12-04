@@ -394,6 +394,10 @@ const NEXT_ALLOW_LIST: readonly string[] = [
   ROUTES.safeToSpend,
   ROUTES.safeToSpendConnect,
   ROUTES.safeToSpendSetup,
+  // The questions opened from Profile's Budget answers row, so signing in
+  // comes back to them and Back and Save still return to Profile. This exact
+  // address only: no other step or query.
+  safeToSpendSetupPath(1, true),
   ROUTES.safeToSpendReading,
   ROUTES.startGoal,
   ROUTES.startPlan,
