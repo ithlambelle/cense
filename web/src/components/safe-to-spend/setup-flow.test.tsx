@@ -42,3 +42,15 @@ describe("SetupFlow keep aside", () => {
     expect(screen.getByText("Savings or a cushion. We leave this out of your Safe to spend.")).toBeTruthy();
   });
 });
+
+describe("SetupFlow opened from Profile's Budget answers", () => {
+  it("keeps the student on the Profile path from step to step, and Back on the first step goes to Profile", () => {
+    render(<SetupFlow step={1} savedBills={[]} savedSetAsideCents={0} answered fromAccount />);
+    expect(screen.getAllByRole("link").some((link) => link.getAttribute("href") === "/settings")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Me" }));
+    fireEvent.change(screen.getByLabelText("Your rent each month"), { target: { value: "650" } });
+    fireEvent.change(screen.getByLabelText("Due on day"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(replace).toHaveBeenCalledWith("/safe-to-spend/setup?step=2&from=account");
+  });
+});

@@ -84,8 +84,11 @@ export function yourMoneyPath(tab: YourMoneyTab = "today"): string {
 }
 
 // One step of who covers which bills (1 to 5), or the set-aside (6).
-export function safeToSpendSetupPath(step = 1): string {
-  return step === 1 ? ROUTES.safeToSpendSetup : `${ROUTES.safeToSpendSetup}?step=${step}`;
+// `fromAccount` when opened from Profile's Budget answers row: Back on the
+// first step and Save return to Profile, not Your money or Home.
+export function safeToSpendSetupPath(step = 1, fromAccount = false): string {
+  const query = [step === 1 ? null : `step=${step}`, fromAccount ? `from=account` : null].filter(Boolean).join("&");
+  return query ? `${ROUTES.safeToSpendSetup}?${query}` : ROUTES.safeToSpendSetup;
 }
 
 // Keeps the tracked card with the student as they move between screens.

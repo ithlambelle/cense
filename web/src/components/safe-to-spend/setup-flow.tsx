@@ -75,12 +75,15 @@ export function SetupFlow({
   savedBills,
   savedSetAsideCents,
   answered,
+  fromAccount = false,
 }: {
   step: number;
   savedBills: BillAnswer[];
   savedSetAsideCents: number;
   // True when the student is changing answers saved before.
   answered: boolean;
+  // Opened from Profile's Budget answers row: Back and Save return there.
+  fromAccount?: boolean;
 }) {
   const router = useRouter();
   const isMounted = useIsMounted();
@@ -101,7 +104,8 @@ export function SetupFlow({
   const [error, setError] = useState<FieldError | null>(null);
   const [pending, setPending] = useState(false);
 
-  const backHref = step === 1 ? (answered ? ROUTES.safeToSpend : ROUTES.home) : safeToSpendSetupPath(step - 1);
+  const firstBack = fromAccount ? ROUTES.settings : answered ? ROUTES.safeToSpend : ROUTES.home;
+  const backHref = step === 1 ? firstBack : safeToSpendSetupPath(step - 1, fromAccount);
   const stepError = error?.step === step ? error : null;
 
   // Steps replace one another in history, so Back from wherever the questions
@@ -109,7 +113,7 @@ export function SetupFlow({
   // arrow steps through them.
   function goTo(next: number) {
     setError(null);
-    router.replace(safeToSpendSetupPath(next));
+    router.replace(safeToSpendSetupPath(next, fromAccount));
   }
 
   function continueFromBill(event: FormEvent) {
@@ -162,8 +166,9 @@ export function SetupFlow({
     });
     if (!isMounted()) return;
     if (result.kind === "ok") {
-      // Home, where the number now shows. Replace, so Back does not reopen this step.
-      router.replace(ROUTES.home);
+      // Home, where the number now shows, or back to Profile when opened from
+      // there. Replace, so Back does not reopen this step.
+      router.replace(fromAccount ? ROUTES.settings : ROUTES.home);
       router.refresh();
       return;
     }
@@ -180,7 +185,7 @@ export function SetupFlow({
       <div className="flex w-full max-w-phone flex-col">
         <StepHeader
           href={backHref}
-          label={step === 1 ? (answered ? "Your money" : "Home") : "the last question"}
+          label={step === 1 ? (fromAccount ? "Profile" : answered ? "Your money" : "Home") : "the last question"}
           step={step}
           total={BILLS.length + 1}
         />

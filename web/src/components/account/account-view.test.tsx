@@ -57,6 +57,16 @@ describe("AccountView", () => {
     expect(screen.queryByRole("heading", { name: "Updates" })).toBeNull();
   });
 
+  it("shows Budget answers once a bank is linked, opening the same questions marked as from Profile", () => {
+    render(<AccountView email={null} card={CARD} bankLinked />);
+    expect(screen.getByRole("link", { name: "Budget answers" }).getAttribute("href")).toBe("/safe-to-spend/setup?from=account");
+  });
+
+  it("hides Budget answers with no bank linked", () => {
+    render(<AccountView email={null} card={CARD} />);
+    expect(screen.queryByRole("link", { name: "Budget answers" })).toBeNull();
+  });
+
   it("shows Accounts (Figma E4), only once a bank is linked", () => {
     render(<AccountView email={null} card={CARD} bankLinked />);
     expect(screen.getByRole("link", { name: "Accounts" }).getAttribute("href")).toBe("/settings/accounts");
