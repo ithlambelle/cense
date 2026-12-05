@@ -9,10 +9,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { createContext, useContext, type ReactNode } from "react";
 
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE } from "@/lib/analytics";
 import type { BillAnswer } from "@/lib/api-client/safe-to-spend";
 import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
-import { moneyAmount } from "@/lib/money";
+import { centsToInput } from "@/lib/money";
 import { yourMoneyPath, type YourMoneyTab } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -187,7 +188,7 @@ export function TotalRow({ label, value }: { label: string; value: string }) {
 // An amount as its field shows it: thousands commas, cents only when not
 // whole dollars. 180000 -> "1,800", 1250 -> "12.50". The parsers read it back.
 export function amountInput(cents: number | null): string {
-  return cents === null ? "" : moneyAmount(cents).slice(1);
+  return centsToInput(cents);
 }
 
 // A row the student edits in place (709:1548): the label and a quiet line
@@ -270,7 +271,7 @@ export function EditRow({
             aria-invalid={invalid || undefined}
             aria-describedby={error ? errorId : undefined}
             value={value}
-            onChange={(event) => onChange(event.target.value)}
+            onChange={(event) => onChange(typedAmount(event))}
             onBlur={onCommit}
             onKeyDown={(event) => {
               if (event.key === "Enter") event.currentTarget.blur();
