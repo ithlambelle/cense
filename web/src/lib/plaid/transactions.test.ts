@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+const { reportServerError } = vi.hoisted(() => ({ reportServerError: vi.fn(async () => undefined) }));
+vi.mock("@/lib/server-errors", () => ({ reportServerError }));
 
 const plaid = vi.hoisted(() => ({ syncTransactionsPage: vi.fn() }));
 vi.mock("./client", async (importOriginal) => ({ ...(await importOriginal<object>()), ...plaid }));
@@ -173,9 +175,25 @@ describe("syncStudentTransactions", () => {
     expect(await syncStudentTransactions(s, CONFIG, ITEM)).toEqual({ kind: "plaid", failure: { ok: false, kind: "network" } });
 
     plaid.syncTransactionsPage.mockResolvedValue(page({ added: [txn("t1")], next: "cx", more: true }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(await syncStudentTransactions(s, CONFIG, ITEM)).toEqual({ kind: "too_many_pages" });
     expect(plaid.syncTransactionsPage).toHaveBeenCalledTimes(1 + MAX_SYNC_PAGES);
     expect(s.supabase.rpc.mock.calls.some((call) => call[0] === "apply_plaid_transactions_sync")).toBe(false);
+    // Never silent: the log and error tracking say which cap, and nothing about the student.
+    expect(log).toHaveBeenCalledWith(JSON.stringify({ event: "plaid_transactions_cap_reached", cap: "pages" }));
+    expect(reportServerError).toHaveBeenCalledWith(expect.any(Error), { where: "plaid_transactions_sync", cap: "pages" });
+  });
+
+  it("an abuse guard, not a storage limit: 200 pages of 500, and says so when the database's row cap is reached", async () => {
+    expect(MAX_SYNC_PAGES).toBe(200);
+    plaid.syncTransactionsPage.mockResolvedValue(page({ added: [txn("t1")], next: "c2" }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const full = student((name) =>
+      name === "plaid_transactions_cursor" ? { data: "c1", error: null } : { data: null, error: { code: "54000", message: "too many transactions kept" } },
+    );
+    expect(await syncStudentTransactions(full, CONFIG, ITEM)).toEqual({ kind: "too_many_rows" });
+    expect(log).toHaveBeenCalledWith(JSON.stringify({ event: "plaid_transactions_cap_reached", cap: "rows" }));
+    expect(reportServerError).toHaveBeenCalledWith(expect.any(Error), { where: "plaid_transactions_sync", cap: "rows" });
   });
 
   it("says when the database refused the batch (relinked, or another sync saved first), or failed", async () => {

@@ -1,11 +1,12 @@
 import "server-only";
 
 import type { Student } from "@/lib/api/auth";
-import type { Budget } from "@/lib/api/budget";
+import type { Budget, LineTransactions } from "@/lib/api/budget";
 import type { StoreResult } from "@/lib/plaid/store";
 import type { BillAnswer } from "@/lib/safe-to-spend/compute";
 
 import { CATEGORY_KEYS, type DetailedTotal } from "./categories";
+import { lineTransactions, type MonthTransactionRow } from "./line-transactions";
 import { buildBudgetLines, lastFullMonth, summarize, type LineKey } from "./lines";
 
 // Every read and write behind Your money's This month tab, with the
@@ -81,4 +82,15 @@ export async function deleteBudgetLine(student: Student, line: LineKey): Promise
   const { error } = await student.supabase.from("budget_amounts").delete().eq("student_id", student.studentId).eq("line", line);
   if (error) return { ok: false, error };
   return { ok: true, value: null };
+}
+
+// The student's own posted transactions behind one line for one month
+// (my_transactions, 20261204130000_my_transactions.sql), with the student's
+// own session, so the database only ever returns their rows.
+export async function loadLineTransactions(student: Student, month: string, line: LineKey): Promise<StoreResult<LineTransactions>> {
+  const { data, error } = await student.supabase.rpc("my_transactions", { p_month: month });
+  if (error) return { ok: false, error };
+  const transactions = lineTransactions((data ?? []) as MonthTransactionRow[], line);
+  const totalCents = transactions.reduce((sum, row) => sum + row.amountCents, 0);
+  return { ok: true, value: { line, month, totalCents, transactions } };
 }
