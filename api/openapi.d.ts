@@ -845,6 +845,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/budget/lines/{line}/transactions/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the student's own posted transactions behind one line of the budget for one month
+         * @description Opened only when the student taps Income or a spending line (D44). The amounts add up to the line's bank number for that month: the same rules as the totals (plaid.is_income, plaid.is_spending). Date, name and amount only; never a transaction or account id.
+         */
+        get: operations["getLineTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1179,6 +1199,19 @@ export interface components {
             }[];
             /** @enum {string|null} */
             recurrence: "recurring" | "variable" | null;
+        };
+        LineTransactions: {
+            /** @enum {string} */
+            line: "income" | "rent_and_bills" | "groceries" | "transportation" | "school_supplies" | "health" | "student_loans" | "eating_out" | "entertainment" | "subscriptions" | "shopping_and_personal_care" | "travel" | "other";
+            /** Format: date */
+            month: string;
+            totalCents: number;
+            transactions: {
+                /** Format: date */
+                postedOn: string;
+                name: string;
+                amountCents: number;
+            }[];
         };
         SavedGoal: {
             goal: components["schemas"]["Goal"];
@@ -4426,6 +4459,65 @@ export interface operations {
                 };
             };
             /** @description Unknown line */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No bank linked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    getLineTransactions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                line: "income" | "rent_and_bills" | "groceries" | "transportation" | "school_supplies" | "health" | "student_loans" | "eating_out" | "entertainment" | "subscriptions" | "shopping_and_personal_care" | "travel" | "other";
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineTransactions"];
+                };
+            };
+            /** @description Unknown line or month */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -11,6 +11,7 @@ import ArrowUturnCcwLeft from "@gravity-ui/icons/ArrowUturnCcwLeft";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { LineTransactionsSheet } from "@/components/your-money/line-transactions-sheet";
 import { amountInput, EditRow, GroupHeading, MoneyHero, MoneyTabs, type SharedAnswers } from "@/components/your-money/parts";
 import { track } from "@/lib/analytics";
 import type { Budget } from "@/lib/api/budget";
@@ -60,6 +61,8 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [undoing, setUndoing] = useState<string | null>(null);
+  // The line whose payments are open (D44: only behind this tap), by key.
+  const [opened, setOpened] = useState<{ key: string; open: boolean } | null>(null);
 
   useEffect(() => {
     track("your_money_viewed", { tab: "this_month" });
@@ -190,6 +193,9 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
       error={errors[line.key]}
       pending={saving === line.key || undoing === line.key}
       action={undoButton(line)}
+      // Income and spending open the bank's payments behind them; saving is
+      // the student's own number, with none.
+      onOpen={budget.hasBankData && line.group !== "saving" ? () => setOpened({ key: line.key, open: true }) : undefined}
       onChange={(value) => {
         setValue(line.key, value);
         if (errors[line.key] && parseLine(line, value) !== null) setErrors((current) => ({ ...current, [line.key]: undefined }));
@@ -231,6 +237,12 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
       {group("wants", YOUR_MONEY_COPY.wants, lines.wants)}
       {group("saving", YOUR_MONEY_COPY.saving, [{ ...savingLine, label: YOUR_MONEY_COPY.setAside }])}
       {budget.hasBankData ? <p className="pt-2 text-[13px] leading-[18px] text-indigo-black/70">{bankMonthLine(month)}</p> : null}
+      <LineTransactionsSheet
+        line={opened === null ? null : ([lines.income, ...lines.needs, ...lines.wants].find((entry) => entry.key === opened.key) ?? null)}
+        open={opened?.open ?? false}
+        month={budget.month}
+        onClose={() => setOpened((current) => (current ? { ...current, open: false } : null))}
+      />
     </>
   );
 }
