@@ -191,3 +191,35 @@ test("the bottom bar spans the whole screen on every tab, with nothing around it
     expect(clipping, `clipping ancestors on ${path}`).toEqual([]);
   }
 });
+
+test("nothing in the bottom bar runs past the screen's edges on a 320 phone", async ({ page }) => {
+  await signUp(page, uniqueEmail("fix-nav-edges"), async () => {});
+  for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await page.goto("/home");
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav).toBeVisible();
+    // The bar crops what does not fit, but a part wider than the screen still
+    // reads as overflow to tools and to any ancestor that stops clipping.
+    const outside = await nav.evaluate((el) =>
+      [el, ...el.querySelectorAll("*")].flatMap((node) => {
+        const box = node.getBoundingClientRect();
+        return box.left < -1 || box.right > window.innerWidth + 1
+          ? [`${node.tagName.toLowerCase()}.${String(node.className).slice(0, 60)} ${Math.round(box.left)}..${Math.round(box.right)}`]
+          : [];
+      }),
+    );
+    expect(outside, `bottom bar parts past the edge at ${size.width}`).toEqual([]);
+    if (UI_VERSION.nav === "five-tab") {
+      // The star layer is still drawn, at its frame size, 18px in on a 390 phone.
+      const stars = nav.locator('[data-slot="bottom-nav-stars"]');
+      const style = await stars.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { image: cs.backgroundImage, size: cs.backgroundSize, width: el.getBoundingClientRect().width };
+      });
+      expect(style.image).toContain("/nav/stars.svg");
+      expect(style.size).toBe("353px 90px");
+      expect(style.width).toBe(size.width);
+    }
+  }
+});
