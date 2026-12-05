@@ -88,6 +88,16 @@ describe("PickGoal", () => {
     await waitFor(() => expect(saveGoal).toHaveBeenCalledWith({ preset: "pay_off_card", name: "Pay off my card", amountCents: 31_000, targetDate: null }));
   });
 
+  it("opened from Profile, goes back to Profile and keeps the flag on the way to the plan", async () => {
+    saveGoal.mockResolvedValue({ kind: "ok", data: { goal: {} } });
+    render(<PickGoal saved={null} setAsideCents={0} today={TODAY} suggestions={SUGGESTIONS} fromAccount />);
+    expect(screen.getByRole("link", { name: /Profile/ }).getAttribute("href")).toBe("/settings");
+    expect(screen.getByRole("link", { name: "Not now" }).getAttribute("href")).toBe("/settings");
+    choose("Pay off my card");
+    submit();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/start/plan?from=account"));
+  });
+
   it("says the most a goal can be when the amount is over it", () => {
     render(<PickGoal saved={null} setAsideCents={0} today={TODAY} suggestions={SUGGESTIONS} />);
     choose("Trip");

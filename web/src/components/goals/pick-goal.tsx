@@ -16,7 +16,7 @@ import { GOAL_COPY, GOAL_LABELS, suggestionHint } from "@/lib/goals/copy";
 import { addMonthsIso, MAX_YEARS } from "@/lib/goals/plan";
 import { FIRST_PRESETS, goalName, MAX_GOAL_CENTS, MORE_PRESETS, type GoalPreset, type Suggestion } from "@/lib/goals/presets";
 import { centsToInput, dollarsToCents, moneyAmount } from "@/lib/money";
-import { ROUTES, signInPath } from "@/lib/routes";
+import { ROUTES, signInPath, startGoalPath, startPlanPath } from "@/lib/routes";
 import { useIsMounted } from "@/lib/use-is-mounted";
 
 // Created with Claude Code (2026-11-26). Pick a goal (US-17, Demo Day step 4):
@@ -36,6 +36,7 @@ export function PickGoal({
   setAsideCents,
   today,
   suggestions,
+  fromAccount = false,
 }: {
   saved: Goal | null;
   // A goal to start picked (Home's next step), with its suggestion filled in.
@@ -45,7 +46,11 @@ export function PickGoal({
   setAsideCents: number;
   today: string;
   suggestions: Suggestions;
+  // Opened from Profile's Goal and plan row: Back, Not now and Remove return
+  // to Profile, and Your plan keeps the flag.
+  fromAccount?: boolean;
 }) {
+  const exit = fromAccount ? { href: ROUTES.settings, label: "Profile" } : { href: ROUTES.home, label: "Home" };
   const router = useRouter();
   const isMounted = useIsMounted();
   const titleId = useId();
@@ -113,11 +118,11 @@ export function PickGoal({
       track("goal_saved", { preset, amount: suggestion?.amountCents === amountCents ? "suggested" : "typed", dated: Boolean(targetDate) });
       // Replace, as the setup questions do: Back from the plan's own arrow
       // returns here, and the browser's Back never stacks the steps.
-      router.replace(ROUTES.startPlan);
+      router.replace(startPlanPath(fromAccount));
       return;
     }
     setPending(null);
-    if (result.kind === "signed-out") return router.replace(signInPath(ROUTES.startGoal));
+    if (result.kind === "signed-out") return router.replace(signInPath(startGoalPath(undefined, fromAccount)));
     setError({ field: "form", text: result.message });
   }
 
@@ -128,12 +133,12 @@ export function PickGoal({
     const result = await deleteGoal();
     if (!isMounted()) return;
     if (result.kind === "ok") {
-      router.replace(ROUTES.home);
+      router.replace(exit.href);
       router.refresh();
       return;
     }
     setPending(null);
-    if (result.kind === "signed-out") return router.replace(signInPath(ROUTES.startGoal));
+    if (result.kind === "signed-out") return router.replace(signInPath(startGoalPath(undefined, fromAccount)));
     setError({ field: "form", text: result.message });
   }
 
@@ -156,7 +161,7 @@ export function PickGoal({
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       <div className="flex w-full max-w-phone flex-col">
-        <AppHeader backHref={ROUTES.home} backLabel="Home" />
+        <AppHeader backHref={exit.href} backLabel={exit.label} />
         <main className="flex flex-1 flex-col">
           <form method="post" noValidate onSubmit={submit} className="flex flex-1 flex-col gap-4 px-6 pt-3 pb-6">
             <div className="flex flex-col gap-2">
@@ -239,7 +244,7 @@ export function PickGoal({
                 {GOAL_COPY.continue}
               </Button>
               {/* Replace: Not now leaves the flow, so Back never returns to it. */}
-              <Link href={ROUTES.home} replace className={buttonVariants({ variant: "secondary" })}>
+              <Link href={exit.href} replace className={buttonVariants({ variant: "secondary" })}>
                 {GOAL_COPY.notNow}
               </Link>
               {saved && !confirming ? (

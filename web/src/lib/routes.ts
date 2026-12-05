@@ -72,8 +72,16 @@ export const ROUTES = {
 // (?preset=), as Home's next step "Start your emergency fund" opens it.
 export const PRESET_PARAM = "preset";
 
-export function startGoalPath(preset?: GoalPreset): string {
-  return preset ? `${ROUTES.startGoal}?${PRESET_PARAM}=${preset}` : ROUTES.startGoal;
+// `fromAccount` when opened from Profile's Goal and plan row (Ben, Dec 5):
+// the flag goes with the student between Pick a goal and Your plan, and Back,
+// Not now, Remove and the plan's last button return to Profile, not Home.
+export function startGoalPath(preset?: GoalPreset, fromAccount = false): string {
+  const query = [preset ? `${PRESET_PARAM}=${preset}` : null, fromAccount ? `from=${FROM_ACCOUNT}` : null].filter(Boolean).join("&");
+  return query ? `${ROUTES.startGoal}?${query}` : ROUTES.startGoal;
+}
+
+export function startPlanPath(fromAccount = false): string {
+  return fromAccount ? `${ROUTES.startPlan}?from=${FROM_ACCOUNT}` : ROUTES.startPlan;
 }
 
 // Your money's tabs: Today (how safe to spend adds up) or This month (the budget).
@@ -394,6 +402,10 @@ const NEXT_ALLOW_LIST: readonly string[] = [
   ROUTES.safeToSpendReading,
   ROUTES.startGoal,
   ROUTES.startPlan,
+  // Goal and plan opened from Profile, so signing in comes back to them and
+  // their buttons still return to Profile. These exact addresses only.
+  startGoalPath(undefined, true),
+  startPlanPath(true),
   ROUTES.settings,
   ROUTES.reminderSettings,
   ROUTES.accounts,

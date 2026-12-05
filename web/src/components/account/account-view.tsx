@@ -14,7 +14,7 @@ import { moneyAmount } from "@/lib/money";
 import type { ProfileUpdates } from "@/lib/profile-updates";
 import { QUIZ_RETAKE, quizProgress } from "@/lib/quiz/progress";
 import type { ResultView } from "@/lib/results/compute";
-import { fromAccount, quizPath, ROUTES } from "@/lib/routes";
+import { fromAccount, quizPath, ROUTES, startPlanPath } from "@/lib/routes";
 import { UI_VERSION } from "@/lib/ui-version";
 import { cn } from "@/lib/utils";
 
@@ -56,6 +56,10 @@ export function AccountView({
     // No Cards row: Cards is its own tab (Ben, Dec 4).
     { href: fromAccount(ROUTES.addCard), label: "Add a card I already have" },
     ...(bankLinked ? [{ href: ROUTES.accounts, label: "Accounts" }] : []),
+    // The student's goal and the plan it made, to see again and change any
+    // time (Ben, Dec 5). Goals need a linked bank, like the plan's set-aside.
+    // Opens Your plan, or Pick a goal when there is no goal yet.
+    ...(bankLinked ? [{ href: startPlanPath(true), label: "Goal and plan" }] : []),
     { href: ROUTES.reminderSettings, label: "Reminder settings" },
     { href: ROUTES.privacy, label: "Security and privacy" },
   ];
