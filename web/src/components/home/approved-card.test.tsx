@@ -116,6 +116,20 @@ describe("Home approved card", () => {
     expect(vibrate).not.toHaveBeenCalled();
   });
 
+  it("shows the card's own art, and a plain card for one added by hand", async () => {
+    server([{ status: 200, body: plan() }]);
+    const { unmount } = render(<HomeView state={state} initial="M" detail={NO_DETAIL} />);
+    const card = await screen.findByRole("region", { name: "Discover it Student Cash Back" });
+    expect(decodeURIComponent(card.querySelector("img")?.getAttribute("src") ?? "")).toContain("/cards/discover-it-student-cash-back.png");
+    expect(card.querySelector('[data-testid="card-art-fallback"]')).toBeNull();
+    unmount();
+    server([{ status: 200, body: plan() }]);
+    const added = homeState([{ ...approved, cardId: null, cardName: "Student Cash Card" }], computeResult(undefined, listCards()), 0);
+    render(<HomeView state={added} initial="M" detail={NO_DETAIL} />);
+    const plain = await screen.findByRole("region", { name: "Student Cash Card" });
+    expect(plain.querySelector('[data-testid="card-art-fallback"]')).not.toBeNull();
+  });
+
   it("loads the saved stars, and the spend limit row opens its screens instead of ticking (US-04)", async () => {
     const fetchFn = server([{ status: 200, body: plan("payment_reminder") }, { status: 200, body: plan() }]);
     const { unmount } = render(<HomeView state={state} initial="M" detail={DAYS_SAVED} />);

@@ -70,7 +70,7 @@ describe("calendarEntry", () => {
     ],
     [
       { kind: "bill", date: "2026-11-15", bill: "rent", share: false, amountCents: 65_000 },
-      { what: "Rent", subtitle: "$650 · you cover it", dot: "bill" },
+      { what: "Rent", subtitle: "$650", dot: "bill" },
     ],
     [
       { kind: "bill", date: "2026-11-01", bill: "phone", share: true, amountCents: 2_250 },

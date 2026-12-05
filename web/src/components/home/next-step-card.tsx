@@ -4,8 +4,9 @@
 // 9), the first priority rule that applies (lib/home/next-step.ts). Built on
 // Flow 1 N1 (Figma 821:8595) as a Home card rather than a full screen: the
 // "YOUR NEXT STEP" eyebrow, the title, the Info callout "Why this step first"
-// (Neutral, 371:3444), one primary button, and the flowchart the order comes
-// from credited underneath (not on Link your bank, which comes before it).
+// (Neutral, 371:3444) and one primary button. The order follows the
+// r/personalfinance flowchart, but the card no longer cites it (Ben, Dec 4:
+// the student doesn't need the source).
 
 import Link from "next/link";
 import { useEffect, useId } from "react";
@@ -41,8 +42,6 @@ export function NextStepCard({ step }: { step: NextStep }) {
         {step.action.label}
         <ButtonChevron />
       </Link>
-      {/* The flowchart starts from a known budget, so linking a bank is not one of its steps. */}
-      {step.id !== "link_bank" ? <p className="text-center text-body-s text-indigo-black/70">{NEXT_STEP_CARD_COPY.credit}</p> : null}
     </section>
   );
 }

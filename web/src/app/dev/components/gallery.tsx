@@ -4,7 +4,7 @@ import Check from "@gravity-ui/icons/Check";
 import { useState, type ReactNode } from "react";
 
 import { Notice } from "@/components/denied/parts";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { Button } from "@/components/ui/button";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { CodeInput } from "@/components/ui/code-input";
@@ -140,7 +140,7 @@ export function Gallery() {
             </Sheet>
           </Section>
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

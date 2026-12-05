@@ -11,9 +11,9 @@ import { CalendarView } from "./calendar-view";
 vi.mock("@/components/ui/bottom-nav", () => ({ BottomNav: () => <nav aria-label="Main" /> }));
 
 const ENTRIES: CalendarEntry[] = [
-  { key: "bill-phone", date: "2026-11-01", dot: "bill", what: "Phone", subtitle: "$45 · you cover it", href: "/home" },
+  { key: "bill-phone", date: "2026-11-01", dot: "bill", what: "Phone", subtitle: "$45", href: "/home" },
   { key: "due", date: "2026-11-12", dot: "card", what: "Payment due", subtitle: "Discover · autopay is on", href: "/home" },
-  { key: "rent", date: "2026-11-15", dot: "bill", what: "Rent", subtitle: "$650 · you cover it", href: "/home" },
+  { key: "rent", date: "2026-11-15", dot: "bill", what: "Rent", subtitle: "$650", href: "/home" },
   { key: "pay", date: "2026-11-15", dot: "money", what: "Paycheck", subtitle: "$480 · looks like pay", href: "/home" },
 ];
 
@@ -30,7 +30,7 @@ describe("CalendarView", () => {
     // The phone bill on the 1st has passed: it keeps its dot but is not next.
     expect(rows()).toEqual([
       "Tomorrow · Payment dueDiscover · autopay is on",
-      "Sun, Nov 15 · Rent$650 · you cover it",
+      "Sun, Nov 15 · Rent$650",
       "Sun, Nov 15 · Paycheck$480 · looks like pay",
     ]);
   });
@@ -47,7 +47,7 @@ describe("CalendarView", () => {
     const fifteenth = screen.getByRole("button", { name: /November 15/ });
     fireEvent.click(fifteenth);
     expect(fifteenth.getAttribute("aria-pressed")).toBe("true");
-    expect(rows()).toEqual(["Sun, Nov 15 · Rent$650 · you cover it", "Sun, Nov 15 · Paycheck$480 · looks like pay"]);
+    expect(rows()).toEqual(["Sun, Nov 15 · Rent$650", "Sun, Nov 15 · Paycheck$480 · looks like pay"]);
     fireEvent.click(fifteenth);
     expect(fifteenth.getAttribute("aria-pressed")).toBe("false");
     expect(rows()).toHaveLength(3);
@@ -68,7 +68,7 @@ describe("CalendarView", () => {
 
   it("masks every row in session replay, card names included", () => {
     render(<CalendarView today="2026-11-11" entries={ENTRIES} />);
-    for (const text of ["$650 · you cover it", "Discover · autopay is on"]) {
+    for (const text of ["$650", "Discover · autopay is on"]) {
       expect(screen.getByText(text).closest("a")!.className.split(" ")).toContain(SENSITIVE);
     }
   });

@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { MessageScreen } from "@/components/shell/message-screen";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ROUTES } from "@/lib/routes";
 
@@ -20,7 +20,7 @@ export function LoadingScreen({ label }: { label: string }) {
             {label}
           </p>
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

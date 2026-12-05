@@ -45,7 +45,8 @@ describe("CardListView", () => {
 
   it("shows each card's own art, and a plain card where the issuer has none", () => {
     const withArt = all.find((card) => card.id === "capital-one-quicksilver")!;
-    const without = all.find((card) => card.id === "bofa-unlimited-cash")!;
+    // Every card in the catalog has art now; a card the catalog does not know stands in.
+    const without = { ...withArt, id: "made-up-card", name: "Made Up Card" };
     render(<CardListView cards={[withArt, without]} signedIn />);
     const artRow = screen.getByRole("link", { name: linkName(withArt) });
     expect(decodeURIComponent(artRow.querySelector("img")?.getAttribute("src") ?? "")).toContain("/cards/capital-one-quicksilver.png");
