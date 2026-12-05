@@ -30,7 +30,7 @@ const inputs = (extra: Partial<NextStepInputs> = {}): NextStepInputs => ({ bank:
 const card = () => screen.getByRole("region", { name: "Start your emergency fund" });
 
 describe("NextStepCard", () => {
-  it("shows the eyebrow, the title, why this step first, one button and the flowchart credit", () => {
+  it("shows the eyebrow, the title, why this step first, one button, and no source line", () => {
     render(<NextStepCard step={nextStep(inputs())} />);
     const region = card();
     expect(within(region).getByText("Your next step")).toBeTruthy();
@@ -41,7 +41,7 @@ describe("NextStepCard", () => {
     expect(within(region).getByText(/^You have \$500/).closest(".ph-sensitive")).not.toBeNull();
     const links = within(region).getAllByRole("link");
     expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Start my emergency fund", "/start/goal?preset=emergency_fund"]]);
-    expect(within(region).getByText("Order from the r/personalfinance flowchart.")).toBeTruthy();
+    expect(within(region).queryByText(/flowchart/)).toBeNull();
   });
 
   it("counts the step viewed, and the click, with the rule's id only", () => {
@@ -84,10 +84,10 @@ describe("Home with a next step", () => {
     expect(hero.compareDocumentPosition(card()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("Link your bank stands in for the safe-to-spend invite, with no flowchart credit (the chart starts after it)", () => {
+  it("Link your bank stands in for the safe-to-spend invite, with no source line", () => {
     render(<HomeView state={homeState([], NONE, 0)} initial="M" safeToSpend={null} nextStep={nextStep(inputs({ bank: null }))} />);
     const region = screen.getByRole("region", { name: "Link your bank" });
-    expect(within(region).queryByText("Order from the r/personalfinance flowchart.")).toBeNull();
+    expect(within(region).queryByText(/flowchart/)).toBeNull();
     expect(screen.queryByRole("region", { name: "See what’s safe to spend" })).toBeNull();
   });
 

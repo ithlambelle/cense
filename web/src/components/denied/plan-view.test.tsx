@@ -190,6 +190,25 @@ describe("DeniedPlanView", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  // CI, Dec 2 (card-flow.spec.ts on #148 and #153): a step opened before the
+  // saved steps arrived closed again when they did.
+  it("keeps a step opened before the saved steps arrive open after they do", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal("fetch", ((url: string) =>
+      url === APPLICATION_URL
+        ? Promise.resolve(Response.json(application(null).body))
+        : url === REMINDERS_URL
+          ? Promise.resolve(Response.json({ reminders: [] }))
+          : new Promise<Response>((resolve) => (answer = resolve))) as typeof fetch);
+    render(<DeniedPlanView applicationId={ID} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Build credit another way/ }));
+    expect(screen.getByText("When you’re ready, no rush:")).toBeTruthy();
+    answer(Response.json(plan("read_letter")));
+    await screen.findByText("1 of 5 done");
+    expect(screen.getByRole("button", { name: /^Build credit another way/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("When you’re ready, no rush:")).toBeTruthy();
+  });
+
   it("puts a step back when its save fails, and says why", async () => {
     server([
       { status: 200, body: plan() },

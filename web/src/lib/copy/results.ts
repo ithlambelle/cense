@@ -104,7 +104,7 @@ export function cardTypeLabel(card: { secured: boolean; studentsOnly: boolean })
 export const WHY_TITLE = "Why it’s right for you";
 
 // Under the cards whenever one shows an estimate. RESULT_DISCLAIMER stays too.
-export const ESTIMATE_DISCLAIMER = "An estimate from what you told us, not a promise.";
+export const ESTIMATE_DISCLAIMER = "This is an estimate based on your quiz answers.";
 
 // The link from an option on Your match to its card page (Figma 821:9240).
 export const SEE_DETAILS = "See details";
