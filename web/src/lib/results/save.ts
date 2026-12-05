@@ -5,10 +5,10 @@ import { quizAnswersSchema } from "../api/schemas";
 import type { Card } from "../cards/catalog";
 import { cardRewards } from "../cards/rewards";
 import { RULES_VERSION, type FitResult } from "../rules/fit-tier";
-import { rankedFit, type RewardsLookup } from "./compute";
+import { computeResult, rankedFit, type RewardsLookup } from "./compute";
 
 // Saves the result the student is shown, so it can be explained later: the
-// answers, the full evaluateFit result (with the full ranking before the screen selects alternatives),
+// answers, the full evaluateFit result and the ordered card IDs selected for display,
 // and the versions of the rules and the card data it ran on. The server works the result out and calls the
 // save_recommendation database function with the student's own session, so a
 // row can only ever belong to the signed-in student. The client never sends a
@@ -21,7 +21,7 @@ export type RecommendationRecord = {
   p_rules_version: string;
   p_card_data_version: string;
   p_answer_snapshot: Record<string, unknown>;
-  p_result_snapshot: Extract<FitResult, { status: "complete" }>;
+  p_result_snapshot: Extract<FitResult, { status: "complete" }> & { displayedCardIds: string[] };
 };
 
 // The same key order every time, so two snapshots compare equal however the
@@ -64,6 +64,9 @@ export function recommendationRecord(
   const { result } = rankedFit(parsed.data, cards, rewardsFor);
   if (result.status === "incomplete") return null;
 
+  const view = computeResult(parsed.data, cards, rewardsFor);
+  const displayedCardIds = view.kind === "match" ? view.options.map((option) => option.card.id) : [];
+
   const fit = result.recommendedCardId === null
     ? undefined
     : result.cards.find((entry) => entry.cardId === result.recommendedCardId);
@@ -75,7 +78,7 @@ export function recommendationRecord(
     p_rules_version: RULES_VERSION,
     p_card_data_version: cardDataVersion(catalog, rewardsFor),
     p_answer_snapshot: parsed.data,
-    p_result_snapshot: result,
+    p_result_snapshot: { ...result, displayedCardIds },
   };
 }
 
