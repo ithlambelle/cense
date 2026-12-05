@@ -45,6 +45,13 @@ const TABS: readonly Tab[] = [
 // when a phone's home indicator needs more.
 const NAV_HEIGHT = "box-content h-[53px] pt-3 pb-[max(1.5625rem,env(safe-area-inset-bottom))]"
 
+// The layer every screen puts the bar in. The bar sits above anything a screen
+// raises (the results card's buttons are z-1, so a tap there never opens the
+// card behind them, Dec 1), below a sheet (z-40) and the approval confetti
+// (z-50). A sticky box makes its own layer, so the z-index has to be on the
+// box: one on the bar inside it would not reach the page.
+export const NAV_LAYER = "sticky bottom-0 z-30"
+
 function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`)
 }
@@ -92,15 +99,14 @@ function FiveTabNav() {
   // their place), except while the student is typing, when the keyboard needs
   // the room. Fixed to the bottom of the viewport (G2); the placeholder keeps
   // the bar's height in the page, so the last of the content scrolls clear of
-  // it. No z-index: it follows the content, so it paints over it, and a sheet
-  // (portaled after it) still covers it.
+  // it. z-30 (NAV_LAYER) for the screens that render it without the layer box.
   return (
     <>
       <div aria-hidden="true" hidden={typing} data-slot="bottom-nav-space" className={NAV_HEIGHT} />
       <nav
         aria-label="Main"
         hidden={typing}
-        className={cn(NAV_HEIGHT, "fixed inset-x-0 bottom-0 flex justify-center overflow-hidden bg-navy")}
+        className={cn(NAV_HEIGHT, "fixed inset-x-0 bottom-0 z-30 flex justify-center overflow-hidden bg-navy")}
       >
         <div className="relative flex w-full max-w-phone">
           {/* The frame's star layer (770:890) at its drawn size, 18px in on a 390 phone.
