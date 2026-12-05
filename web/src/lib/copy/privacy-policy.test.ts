@@ -25,6 +25,14 @@ describe("the public privacy policy", () => {
     }
   });
 
+  it("covers what #184 and #190 change and how long interviews are kept", () => {
+    expect(text).toContain("we keep only its last 4 digits");
+    expect(text).toContain("only our server saves transactions");
+    expect(text).toContain("You can link one or more banks through Plaid.");
+    expect(text).toContain("Your answers about bills stay until your last bank is disconnected");
+    expect(text).toContain("Interview notes, transcripts and recordings: until you ask us to delete them.");
+  });
+
   it("never promises what main does not do yet", () => {
     expect(text).not.toMatch(/\[|Planned|verify|Clinic:/);
     // Inactive-account deletion is a plan, said as one.
