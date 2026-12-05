@@ -130,7 +130,7 @@ export type CardRewards = {
   // for points; null for cash back, or when the issuer states none
   pointValueCents: number | null;
   // official card art in web/public, or null when the issuer has none without
-  // an ad printed on it (Chime's page shows a photo, not the card)
+  // an ad printed on it
   image: string | null;
   sourceUrl: string;
   verifiedAt: string;
@@ -320,9 +320,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     ],
     bonus: null,
     pointValueCents: null,
-    // chime.com shows the card only in phone mockups or a three-card stack, and
-    // Chime's press kit is hosted off chime.com (brandfolder.com).
-    image: null,
+    // chime.com shows the card only in phone mockups or a three-card stack, so
+    // this is the card face alone, cropped from an image of the card with its
+    // corners rounded (Ben, Dec 5).
+    image: "/cards/chime-card.png",
     // The Chime Card's own page. The Credit Builder page (the catalog's
     // applyUrl) now says "Credit Builder is now Chime Card" and lists no
     // categories.
