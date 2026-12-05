@@ -38,20 +38,24 @@ export const limitToCents = typedCreditLimitCents;
 // "I haven't heard yet" saves nothing: there is no such status (plan P-3).
 // `back` is where the back arrow goes: Home, or the card's page it was opened
 // from (`from` "card"), which "I haven't heard yet" passes on to the waiting screen.
+// `initialChoice` starts an answer picked: the "Heard back yet?" email's
+// buttons. The student still confirms it here. Only while the card is still
+// applied: an old email must not open a decided card on "mark as denied".
 export function MarkResult({
   application,
   back = { href: ROUTES.home, label: "Home" },
   from,
+  initialChoice = null,
 }: {
   application: Application;
   back?: { href: string; label: string };
   from?: ApplicationOrigin;
+  initialChoice?: "approved" | "denied" | null;
 }) {
   const router = useRouter();
   const isMounted = useIsMounted();
-  // An approved card opens on its saved answer, with its limit ready to fix. A
-  // denied card never reaches this screen: the page sends it to the denial guide.
-  const [choice, setChoice] = useState<Choice | null>(application.status === "approved" ? "approved" : null);
+  const savedChoice = application.status === "approved" ? "approved" : null;
+  const [choice, setChoice] = useState<Choice | null>(application.status === "applied" ? initialChoice : savedChoice);
   // Starts from the saved limit, so marking an approved card again never erases it.
   const [limit, setLimit] = useState(centsToInput(application.creditLimitCents));
   const [limitError, setLimitError] = useState<string | null>(null);

@@ -105,6 +105,15 @@ describe("HomeView", () => {
     expect(link("Update my status")).toBe(`/applications/${ID}`);
   });
 
+  it("says what to expect while an applied student waits, in two short lines", () => {
+    render(<HomeView state={homeState([app("applied")], NONE, 1)} initial="M" />);
+    const lines = within(screen.getByRole("region", { name: "Did you hear back?" })).getAllByRole("listitem");
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "By law, an issuer has to tell you its decision within 30 days of getting your completed application.",
+      "Don’t apply for other cards while you wait. Each application can lower your score a little.",
+    ]);
+  });
+
   it("draws the applied and match cards as the approved card is: a violet border, no glow, the issuer's art", () => {
     const applied = { cardId: "discover-it-student-cash-back", appliedAt: "2026-11-28T15:00:00.000Z" };
     const { unmount } = render(<HomeView state={homeState([app("applied", applied)], NONE, 1)} initial="M" />);

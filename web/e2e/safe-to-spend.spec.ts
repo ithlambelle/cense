@@ -292,9 +292,9 @@ test("Link your bank: the three rows survive a reload, and Skip for now goes Hom
     await expect(page.getByText("So Cense can find your next step and what’s safe to spend.")).toBeVisible();
     await expect(rows).toHaveCount(3);
     const drawn = [
-      ["Read only", "We read balances and keep up to 2 years of transactions to find your bills and income. We can’t move money."],
+      ["Read only", "We read balances and up to 2 years of transactions to find your bills and income. We can’t move money."],
       ["Private", "We never see your bank login."],
-      ["Yours to delete", "Disconnect anytime and we delete it all."],
+      ["Yours to delete", "We keep it only while you’re linked. Disconnect anytime and we delete it all."],
     ];
     for (const [index, [title, body]] of drawn.entries()) {
       await expect(rows.nth(index)).toContainText(title);
@@ -397,6 +397,33 @@ test("Your money: a student edits a bill on Today, reads This month from their o
   await expect(page.getByRole("button", { name: /^Use the bank's number/ })).toHaveCount(0);
   await checkA11y("your money: this month");
 
+  // The payments behind a number, only behind a tap (D44), read through
+  // my_transactions with the database's own rules: they add up to the line.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Income/ }).click();
+  const payments = page.getByRole("dialog");
+  await expect(payments.getByRole("heading", { name: /^Income in / })).toBeVisible();
+  await expect(payments.getByRole("listitem")).toHaveCount(3);
+  await expect(payments.getByRole("listitem").filter({ hasText: "Campus Dining" })).toHaveCount(2);
+  await expect(payments.getByRole("listitem").filter({ hasText: "From your bank" })).toContainText("$1,800");
+  // Escape closes it and focus goes back to the line.
+  await page.keyboard.press("Escape");
+  await expect(payments).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Income/ })).toBeFocused();
+  // Rent with no merchant name is named by its line; the phone from the
+  // answers is on the line but not the bank's, and the note says how much.
+  await page.getByRole("button", { name: /^Rent and bills/ }).click();
+  await expect(payments.getByRole("listitem").filter({ hasText: "From your bank" })).toContainText("$650");
+  await expect(payments.getByRole("listitem").first()).toContainText("Rent and bills");
+  await expect(payments).toContainText("Plus $40 for phone from your answers.");
+  await page.keyboard.press("Escape");
+  // A refund is below zero and nets out of the line: $80 - $30 = $50.
+  await page.getByRole("button", { name: /^Shopping and personal care/ }).click();
+  await expect(payments.getByRole("listitem").filter({ hasText: "−$30" })).toHaveCount(1);
+  await expect(payments.getByRole("listitem").filter({ hasText: "From your bank" })).toContainText("$50");
+  await page.keyboard.press("Escape");
+  await expect(payments).toHaveCount(0);
+
   // Edit a line: the total moves as typed, the number is the student's after a reload.
   await page.getByLabel("Groceries each month").fill("300");
   await expect(hero).toContainText("$604");
@@ -469,11 +496,24 @@ test("This month counts the phone bill Today keeps back, after a reload, a chang
   await expect(hero).toContainText("$629");
 
   // A new phone amount on Today shows on This month at once, and after a reload.
+  // The save is held until the student is on This month, as on a slow phone:
+  // This month opened before the save landed and kept $690 for good (CI, Dec 3).
+  let releaseSave!: () => void;
+  const saveHeld = new Promise<void>((resolve) => (releaseSave = resolve));
+  await page.route("**/api/v1/safe-to-spend/answers", async (route) => {
+    await saveHeld;
+    await route.continue();
+  }, { times: 1 });
   await page.getByRole("link", { name: "Today" }).click();
   await page.getByLabel("Phone each month").fill("45");
+  const phoneSaved = page.waitForResponse((response) =>
+    response.url().endsWith("/api/v1/safe-to-spend/answers") && response.request().method() === "PUT");
   await page.getByLabel("Phone each month").press("Enter");
   await expect(page.getByRole("list", { name: "From you", exact: true }).getByRole("listitem").filter({ hasText: "Left for 30 days" })).toContainText("$185");
   await page.getByRole("link", { name: "This month" }).click();
+  await expect(page.getByRole("link", { name: "This month" })).toHaveAttribute("aria-current", "page");
+  releaseSave();
+  expect((await phoneSaved).status()).toBe(200);
   await expect(rent).toHaveValue("695");
   await expect(hero).toContainText("$624");
   await page.reload();

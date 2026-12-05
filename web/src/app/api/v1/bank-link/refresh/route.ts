@@ -9,6 +9,12 @@ import { loadSafeToSpend, markLinkStatus, readAccessToken, saveBalances } from "
 import { syncStudentTransactions } from "@/lib/plaid/transactions";
 import { balanceRows } from "@/lib/safe-to-spend/compute";
 
+// Room for Plaid: balances, then every page of the transactions sync since
+// the last one, which for a bank linked before the sync existed is up to two
+// years. Without Fluid compute Vercel's default limit can be 10 seconds; 60
+// is the most its Hobby plan allows, as for Link, Penny and the daily job.
+export const maxDuration = 60;
+
 // Reads the balances from Plaid again and answers safe to spend (US-12).
 // Home calls it when the numbers are over an hour old, Your money and Accounts when
 // the student taps Refresh, and both after the student signs in to their

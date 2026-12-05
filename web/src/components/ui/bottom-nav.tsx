@@ -110,15 +110,16 @@ function FiveTabNav() {
       >
         <div className="relative flex w-full max-w-phone">
           {/* The frame's star layer (770:890) at its drawn size, 18px in on a 390 phone.
-              The file stretches to any box, so a fixed width keeps the stars round
-              on a narrower phone, where the bar clips their edges instead. */}
-          <Image
-            src="/nav/stars.svg"
-            alt=""
+              The file stretches to any box, so a fixed size keeps the stars round
+              on a narrower phone, where their edges are cut off instead. A
+              background inside a bar-wide box, not an image 353px wide, so on a
+              320 phone nothing runs past the screen's edge: the box crops the
+              stars itself. calc(50% - 0.5px) puts their left edge at 50% - 177px,
+              where the image sat. */}
+          <div
             aria-hidden="true"
-            width={353}
-            height={90}
-            className="pointer-events-none absolute -top-3 left-[calc(50%-177px)] h-[90px] w-[353px] max-w-none"
+            data-slot="bottom-nav-stars"
+            className="pointer-events-none absolute inset-x-0 -top-3 h-[90px] bg-[url(/nav/stars.svg)] bg-size-[353px_90px] bg-position-[calc(50%-0.5px)_0] bg-no-repeat"
           />
           <ul className="relative flex w-full items-center px-[13px]">
             {TABS.map((tab) => {

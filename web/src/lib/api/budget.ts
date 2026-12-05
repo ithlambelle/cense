@@ -59,3 +59,30 @@ export const saveBudgetLineSchema = z.strictObject({
 });
 
 export type Budget = z.infer<typeof budgetSchema>;
+
+// The student's own posted transactions behind one line of This month, for
+// that month (US-14): shown only when the student taps the line (D44). Date,
+// a name (the merchant, else the bank's own line, else the line's label) and
+// the amount each adds to the line; never a transaction or account id.
+export const lineTransactionsSchema = z
+  .strictObject({
+    line: budgetLineKeySchema,
+    // The month, YYYY-MM-01: the budget's month.
+    month: z.iso.date(),
+    // The sum of the amounts: the line's bank number for the month.
+    totalCents: z.int(),
+    transactions: z.array(
+      z.strictObject({
+        postedOn: z.iso.date(),
+        name: z.string(),
+        // Money in for income, money out for a spending line; a refund is below zero.
+        amountCents: z.int(),
+      }),
+    ),
+  })
+  .openapi("LineTransactions");
+
+export type LineTransactions = z.infer<typeof lineTransactionsSchema>;
+
+// A month as the path names it: its first day.
+export const budgetMonthSchema = z.iso.date().refine((value) => value.endsWith("-01"), { message: "Use the month's first day." });
