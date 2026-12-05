@@ -16,7 +16,8 @@ const DATA: SafeToSpendData = {
   linkedAt: "2026-11-01T12:00:00.000Z",
   refreshedAt: "2026-11-03T20:10:00.000Z",
   answered: true,
-  accounts: [{ name: "Plaid Checking", mask: "0000", kind: "cash", balanceCents: 210000 }],
+  banks: [{ id: "11111111-1111-4111-8111-111111111111", institutionName: "First Platypus Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: "2026-11-03T20:10:00.000Z", bankUpdateAt: null }],
+  accounts: [{ bankId: "11111111-1111-4111-8111-111111111111", accountId: "acc-chk", name: "Plaid Checking", mask: "0000", kind: "cash", subtype: "checking", balanceCents: 210000, counted: true }],
   bills: [
     { bill: "rent", coveredBy: "me", monthlyCents: 65000, dueDay: 15 },
     { bill: "phone", coveredBy: "none", monthlyCents: null, dueDay: null },

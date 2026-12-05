@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 const plaid = vi.hoisted(() => ({ removeItem: vi.fn() }));
 vi.mock("@/lib/plaid/client", async (importOriginal) => ({ ...(await importOriginal<object>()), ...plaid }));
 
-const store = vi.hoisted(() => ({ readAccessTokens: vi.fn(), deleteBankLink: vi.fn(), disconnectBankLink: vi.fn() }));
+const store = vi.hoisted(() => ({ readAccessTokens: vi.fn(), deleteBankLink: vi.fn(), disconnectBankLink: vi.fn(), disconnectOneBank: vi.fn() }));
 vi.mock("@/lib/plaid/store", () => store);
 
 import type { Student } from "@/lib/api/auth";
@@ -16,7 +16,7 @@ import { removeBankLinksForStudent } from "./unlink";
 
 const STUDENT = { supabase: {}, studentId: "student-1", email: null } as unknown as Student;
 const CONFIG: PlaidConfig = { clientId: "c", secret: "s", baseUrl: "https://sandbox.plaid.com", environment: "sandbox" as const, tokenKey: Buffer.alloc(32) as TokenKey };
-const token = (n: number) => ({ kind: "token", itemId: `item-${n}`, accessToken: `access-${n}` });
+const token = (n: number) => ({ kind: "token", bankId: `bank-${n}`, itemId: `item-${n}`, institutionId: null, accessToken: `access-${n}` });
 const PLAID_DOWN = { ok: false, kind: "network" };
 const ALREADY_GONE = { ok: false, kind: "plaid", code: "ITEM_NOT_FOUND" };
 
@@ -38,6 +38,23 @@ const logged = () => vi.mocked(console.error).mock.calls.map((call) => call[0]);
 // What Disconnect uses (Figma E3): Plaid is asked to remove every Item, then
 // our copy is always deleted, and whatever Plaid did not remove is queued.
 describe("removeBankLinksForStudent", () => {
+  it("with a bank, removes only that bank's Item and disconnects only that bank (Dec 4)", async () => {
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [token(1), token(2)] });
+    store.disconnectOneBank.mockResolvedValue({ ok: true, value: true });
+    plaid.removeItem.mockResolvedValue(PLAID_DOWN);
+    expect(await removeBankLinksForStudent(STUDENT, CONFIG, "bank-2")).toEqual({ kind: "removed" });
+    expect(plaid.removeItem.mock.calls.map((call) => call[1])).toEqual(["access-2"]);
+    expect(store.disconnectOneBank).toHaveBeenCalledWith(STUDENT, "bank-2", []);
+    expect(store.disconnectBankLink).not.toHaveBeenCalled();
+  });
+
+  it("with a bank that is not the student's, does nothing", async () => {
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [token(1)] });
+    expect(await removeBankLinksForStudent(STUDENT, CONFIG, "bank-9")).toEqual({ kind: "none" });
+    expect(plaid.removeItem).not.toHaveBeenCalled();
+    expect(store.disconnectOneBank).not.toHaveBeenCalled();
+  });
+
   it("removes every Item at Plaid, then deletes the token, balances and answers, listing both as done so nothing is queued", async () => {
     store.readAccessTokens.mockResolvedValue({ ok: true, value: [token(1), token(2)] });
     expect(await removeBankLinksForStudent(STUDENT, CONFIG)).toEqual({ kind: "removed" });

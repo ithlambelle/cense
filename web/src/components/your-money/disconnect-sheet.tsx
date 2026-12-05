@@ -22,7 +22,20 @@ const LINK = "text-violet underline underline-offset-2 focus-visible:outline-2 f
 
 // lastLink: in the production pilot, a student with no room left cannot link
 // a bank again after this, so the sheet says so before they choose.
-export function DisconnectSheet({ open, onOpenChange, lastLink = false }: { open: boolean; onOpenChange: (open: boolean) => void; lastLink?: boolean }) {
+// bank: one of several linked banks (Dec 4). Only it goes, the student's
+// answers stay, and Accounts stays open. Null: the student's only bank, which
+// takes everything, as drawn.
+export function DisconnectSheet({
+  open,
+  onOpenChange,
+  lastLink = false,
+  bank = null,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  lastLink?: boolean;
+  bank?: { id: string; name: string } | null;
+}) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const [pending, setPending] = useState(false);
@@ -32,10 +45,15 @@ export function DisconnectSheet({ open, onOpenChange, lastLink = false }: { open
     if (pending) return;
     setPending(true);
     setError(null);
-    const result = await disconnectBank();
+    const result = await disconnectBank(bank?.id);
     if (!isMounted()) return;
     if (result.kind === "ok" || (result.kind === "failed" && result.code === "not_linked")) {
-      router.replace(ROUTES.home);
+      if (bank) {
+        setPending(false);
+        onOpenChange(false);
+      } else {
+        router.replace(ROUTES.home);
+      }
       router.refresh();
       return;
     }
@@ -55,14 +73,14 @@ export function DisconnectSheet({ open, onOpenChange, lastLink = false }: { open
         setError(null);
         onOpenChange(next);
       }}
-      title="Disconnect your bank?"
+      title={bank ? `Disconnect ${bank.name}?` : "Disconnect your bank?"}
       titleClassName="text-h4 font-semibold"
     >
       {/* Three lines (709:1666 to 709:1668), Inter 14. */}
       <ul className="-mt-1 flex flex-col gap-3 text-body-s text-indigo-black">
         <li className="flex gap-2">
           <span aria-hidden="true">•</span>
-          <span>We delete your balances, transactions and answers now.</span>
+          <span>{bank ? "We delete this bank’s balances and transactions now. Your answers stay." : "We delete your balances, transactions and answers now."}</span>
         </li>
         <li className="flex gap-2">
           <span aria-hidden="true">•</span>

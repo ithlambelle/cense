@@ -56,9 +56,13 @@ describe("AccountView", () => {
     expect(screen.queryByRole("heading", { name: "Updates" })).toBeNull();
   });
 
-  it("shows Accounts (Figma E4), only once a bank is linked", () => {
-    render(<AccountView email={null} card={CARD} bankLinked />);
+  it("shows Accounts (Figma E4) and Safe to spend, only once a bank is linked", () => {
+    const { unmount } = render(<AccountView email={null} card={CARD} bankLinked />);
     expect(screen.getByRole("link", { name: "Accounts" }).getAttribute("href")).toBe("/settings/accounts");
+    expect(screen.getByRole("link", { name: "Safe to spend" }).getAttribute("href")).toBe("/settings/safe-to-spend");
+    unmount();
+    render(<AccountView email={null} card={CARD} />);
+    expect(screen.queryByRole("link", { name: "Safe to spend" })).toBeNull();
   });
 
   it("shows Updates with the new count, the latest one and See all, both to Updates", () => {

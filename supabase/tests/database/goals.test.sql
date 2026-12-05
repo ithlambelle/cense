@@ -75,8 +75,8 @@ reset role;
 select ok(not has_function_privilege('anon', 'public.accept_goal_plan(bigint)', 'execute'), 'signed out, no one accepts a plan');
 insert into plaid.items (student_id, item_id, token_ciphertext) values
   ('90a10000-0000-4000-8000-000000000001', 'item-goals-ana', 'v1.test');
-insert into public.bank_links (student_id, institution_name, set_aside_cents) values
-  ('90a10000-0000-4000-8000-000000000001', 'First Platypus Bank', 5000);
+insert into public.bank_links (student_id, set_aside_cents) values
+  ('90a10000-0000-4000-8000-000000000001', 5000);
 insert into public.bill_coverage (student_id, bill, covered_by, monthly_cents, due_day) values
   ('90a10000-0000-4000-8000-000000000001', 'rent', 'me', 70000, 6);
 set local role authenticated;

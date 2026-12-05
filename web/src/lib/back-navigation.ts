@@ -74,6 +74,7 @@ const SCREEN_NAMES: Record<string, string> = {
   [ROUTES.addCard]: "Add a card",
   [ROUTES.safeToSpend]: "Your money",
   [ROUTES.accounts]: "Accounts",
+  [ROUTES.countedAccounts]: "Safe to spend",
   [ROUTES.updates]: "Updates",
   [ROUTES.startLinkBank]: "Link your bank",
   [ROUTES.startNextStep]: "Your next step",
