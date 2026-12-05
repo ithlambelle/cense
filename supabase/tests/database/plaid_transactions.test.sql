@@ -87,7 +87,7 @@ select ok(not has_function_privilege('anon', 'public.apply_plaid_transactions_sy
   'anon cannot save a sync');
 select ok(not has_function_privilege('anon', 'public.spending_by_category(integer)', 'execute'), 'anon cannot read spending');
 select ok(not has_function_privilege('anon', 'public.income_by_month(integer)', 'execute'), 'anon cannot read income');
--- Only the server saves transactions (20261204120000): no student can write
+-- Only the server saves transactions (contract step, 20261205110000): no student can write
 -- rows into their own history with the public key.
 select ok(not has_function_privilege('authenticated', 'public.apply_plaid_transactions_sync(text, text, jsonb, jsonb, jsonb, text)', 'execute'),
   'a signed-in student cannot call the old save');

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Mascot } from "@/components/mascot/mascot";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { cn } from "@/lib/utils";
 
 type MessageScreenProps = {
@@ -34,7 +34,7 @@ export function MessageScreen({ title, body, children, bottomNav = false }: Mess
           <div className="flex flex-col gap-2.5 pt-10">{children}</div>
         </main>
         {bottomNav ? (
-          <div className="sticky bottom-0">
+          <div className={NAV_LAYER}>
             <BottomNav />
           </div>
         ) : null}

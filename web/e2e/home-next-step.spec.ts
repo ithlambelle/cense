@@ -31,14 +31,14 @@ test.beforeEach(async ({ context }) => {
 const step = (page: Page, title: string) => page.getByRole("region", { name: title, exact: true });
 const anyStep = (page: Page) => page.getByText("Your next step", { exact: true });
 
-async function expectStep(page: Page, title: string, why: string | RegExp, button: string, href: string | RegExp, credited = true) {
+async function expectStep(page: Page, title: string, why: string | RegExp, button: string, href: string | RegExp) {
   const card = step(page, title);
   await expect(card).toBeVisible();
   await expect(anyStep(page)).toHaveCount(1);
   await expect(card.getByText("Why this step first")).toBeVisible();
   await expect(card.getByText(why)).toBeVisible();
-  // Link your bank comes before the flowchart's steps, so it carries no credit.
-  await expect(card.getByText("Order from the r/personalfinance flowchart.")).toHaveCount(credited ? 1 : 0);
+  // No step cites the flowchart its order comes from (Ben, Dec 4).
+  await expect(card.getByText(/flowchart/)).toHaveCount(0);
   const link = card.getByRole("link");
   await expect(link).toHaveCount(1);
   await expect(link).toHaveText(button);
@@ -69,7 +69,7 @@ test("a student links a bank, checks it, picks an emergency fund, then turning o
   const applicationId = cards.find((card) => card.cardName === "Older Card")!.id;
 
   // 1. No bank: Link your bank, in place of the safe-to-spend invite.
-  await expectStep(page, "Link your bank", "Your next steps come from your own balances and bills. Cense only reads them.", "Link your bank", "/safe-to-spend/connect", false);
+  await expectStep(page, "Link your bank", "Your next steps come from your own balances and bills. Cense only reads them.", "Link your bank", "/safe-to-spend/connect");
   await expect(page.getByRole("region", { name: "See what’s safe to spend" })).toHaveCount(0);
   await checkA11y("home: link your bank");
   await shot(page, "1-link-your-bank");

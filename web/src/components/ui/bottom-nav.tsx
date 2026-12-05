@@ -45,6 +45,13 @@ const TABS: readonly Tab[] = [
 // when a phone's home indicator needs more.
 const NAV_HEIGHT = "box-content h-[53px] pt-3 pb-[max(1.5625rem,env(safe-area-inset-bottom))]"
 
+// The layer every screen puts the bar in. The bar sits above anything a screen
+// raises (the results card's buttons are z-1, so a tap there never opens the
+// card behind them, Dec 1), below a sheet (z-40) and the approval confetti
+// (z-50). A sticky box makes its own layer, so the z-index has to be on the
+// box: one on the bar inside it would not reach the page.
+export const NAV_LAYER = "sticky bottom-0 z-30"
+
 function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`)
 }
@@ -92,27 +99,27 @@ function FiveTabNav() {
   // their place), except while the student is typing, when the keyboard needs
   // the room. Fixed to the bottom of the viewport (G2); the placeholder keeps
   // the bar's height in the page, so the last of the content scrolls clear of
-  // it. No z-index: it follows the content, so it paints over it, and a sheet
-  // (portaled after it) still covers it.
+  // it. z-30 (NAV_LAYER) for the screens that render it without the layer box.
   return (
     <>
       <div aria-hidden="true" hidden={typing} data-slot="bottom-nav-space" className={NAV_HEIGHT} />
       <nav
         aria-label="Main"
         hidden={typing}
-        className={cn(NAV_HEIGHT, "fixed inset-x-0 bottom-0 flex justify-center overflow-hidden bg-navy")}
+        className={cn(NAV_HEIGHT, "fixed inset-x-0 bottom-0 z-30 flex justify-center overflow-hidden bg-navy")}
       >
         <div className="relative flex w-full max-w-phone">
           {/* The frame's star layer (770:890) at its drawn size, 18px in on a 390 phone.
-              The file stretches to any box, so a fixed width keeps the stars round
-              on a narrower phone, where the bar clips their edges instead. */}
-          <Image
-            src="/nav/stars.svg"
-            alt=""
+              The file stretches to any box, so a fixed size keeps the stars round
+              on a narrower phone, where their edges are cut off instead. A
+              background inside a bar-wide box, not an image 353px wide, so on a
+              320 phone nothing runs past the screen's edge: the box crops the
+              stars itself. calc(50% - 0.5px) puts their left edge at 50% - 177px,
+              where the image sat. */}
+          <div
             aria-hidden="true"
-            width={353}
-            height={90}
-            className="pointer-events-none absolute -top-3 left-[calc(50%-177px)] h-[90px] w-[353px] max-w-none"
+            data-slot="bottom-nav-stars"
+            className="pointer-events-none absolute inset-x-0 -top-3 h-[90px] bg-[url(/nav/stars.svg)] bg-size-[353px_90px] bg-position-[calc(50%-0.5px)_0] bg-no-repeat"
           />
           <ul className="relative flex w-full items-center px-[13px]">
             {TABS.map((tab) => {

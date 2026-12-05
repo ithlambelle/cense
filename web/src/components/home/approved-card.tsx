@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type 
 import { useRouter } from "next/navigation";
 
 import { limitToCents } from "@/components/applications/mark-result";
+import { CardArt } from "@/components/cards/card-art";
 import { Constellation, STAR } from "@/components/home/constellation";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
@@ -15,6 +16,7 @@ import { SENSITIVE } from "@/lib/analytics";
 import { saveCreditLimit } from "@/lib/api-client/applications";
 import { loadPlanSteps } from "@/lib/api-client/plans";
 import type { Application } from "@/lib/api/application";
+import { cardRewards } from "@/lib/cards/rewards";
 import { centsToInput, moneyAmount } from "@/lib/money";
 import { cardSetupPath, CELEBRATE_PARAM, paymentRemindersPath, ROUTES, signInPath, spendLimitPath } from "@/lib/routes";
 import { autopayCadence, type PaymentType } from "@/lib/setup/progress";
@@ -25,7 +27,8 @@ import { cn } from "@/lib/utils";
 // Home's approved card (Flow 1, Figma 144:1555, 144:1655, 144:1733; stars as
 // in Flow C's entry 477:1514, edited Nov 7): the card, its limit and the first
 // month's three steps as stars in one module, the same three as the card
-// setup list (US-10, I1).
+// setup list (US-10, I1). The card is the issuer's art, as in Cards and on
+// Your card, not a drawn navy card (Ben, Dec 4).
 
 type StepKey = "autopay" | "spendLimit" | "paymentReminder";
 type Lit = Record<StepKey, boolean>;
@@ -56,6 +59,12 @@ const ROW =
   "flex w-full items-center gap-3 rounded-[14px] bg-off-white px-3.5 py-3 text-left text-indigo-black hover:bg-selected-outline/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 const NONE_LIT: Lit = { autopay: false, spendLimit: false, paymentReminder: false };
+
+// The issuer's art for a card in the catalog; a card added by hand (no
+// cardId) or with no clean art gets CardArt's plain card.
+function cardArt(application: Application): string | null {
+  return application.cardId ? (cardRewards(application.cardId)?.image ?? null) : null;
+}
 
 // The reminder star needs the step and a reminder that is really on (saved
 // days, the due-date email on, emails not off): the old first-month page ticked
@@ -217,9 +226,8 @@ function CardModule({
       {/* "Set up your card" (Flow C, 477:1514 to I1): the whole title row opens the
           card setup list, with a chevron so it reads as tappable (G4). */}
       <TitleRow application={application}>
-        <span aria-hidden="true" className="relative h-[38px] w-14 shrink-0 rounded-[6px] bg-navy">
-          <span className="absolute top-[9px] left-[7px] h-2 w-[11px] rounded-[2px] bg-amber" />
-          <span className="absolute top-[27px] left-[7px] h-[3px] w-[26px] rounded-[2px] bg-white/35" />
+        <span aria-hidden="true" className="relative shrink-0">
+          <CardArt src={cardArt(application)} sizes="56px" className="w-14" />
           {/* The green check shows on the celebration only (C3: once the
               moment passes it is simply their card). */}
           {celebrate ? (
@@ -293,10 +301,7 @@ function SetUpCard({
   return (
     <section aria-label={application.cardName} className="flex flex-col gap-3.5 rounded-card border-[1.5px] border-violet bg-white p-5">
       <TitleRow application={application}>
-        <span aria-hidden="true" className="relative h-[38px] w-14 shrink-0 rounded-[6px] bg-navy">
-          <span className="absolute top-[9px] left-[7px] h-2 w-[11px] rounded-[2px] bg-amber" />
-          <span className="absolute top-[27px] left-[7px] h-[3px] w-[26px] rounded-[2px] bg-white/35" />
-        </span>
+        <CardArt src={cardArt(application)} sizes="56px" className="w-14" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h2 className="font-heading text-h6 font-medium text-navy">{application.cardName}</h2>
           <p className="flex items-center gap-1 text-[13px] leading-normal text-indigo-black/70">

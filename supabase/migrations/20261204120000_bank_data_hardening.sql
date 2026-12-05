@@ -38,14 +38,19 @@
 --    failing would refuse every later sync for that student).
 --    Only the service role may call it; the app calls it from the server
 --    after checking the student's session (web/src/lib/plaid/transactions.ts).
--- 3. Signed-in students lose execute on the old
---    apply_plaid_transactions_sync(). It stays defined, unused, so the
---    rollback can grant it back.
--- 4. Rows already saved are masked once, and cut to fit as in 2.
+-- 3. Rows already saved are masked once, and cut to fit as in 2.
 --
--- Order: merge the app first, then paste this (cense-preview first, then
--- production). Until this runs, the new app falls back to the old function,
--- so linking keeps working; after it runs, the old path is closed.
+-- Expand, then contract (Dec 5, after Mabelle's review of #190): this file
+-- only adds, so it can be pasted while the app before this change is still
+-- serving, before or after this PR merges. That app saves transactions with
+-- the student's own session through apply_plaid_transactions_sync(), which
+-- this file leaves granted. Closing that path is the contract step,
+-- 20261205110000_bank_data_hardening_contract.sql: it takes execute away
+-- from signed-in students and masks any row the old path saved in between.
+-- Paste the contract only once this PR's app is live.
+-- Order: this file (cense-preview first, then production), merge, wait for
+-- the deploy, then the contract file. Until this runs, the new app falls back
+-- to the old function, so linking keeps working.
 -- Safe to run again, also after the multi-bank migration (20261204150000):
 -- once plaid.transactions has item_id, step 2 is skipped, because that
 -- migration replaces apply_plaid_transactions_sync_as with the version that
@@ -176,8 +181,6 @@ $guard$;
 
 revoke execute on function public.apply_plaid_transactions_sync_as(uuid, text, text, jsonb, jsonb, jsonb, text) from public, anon, authenticated;
 grant execute on function public.apply_plaid_transactions_sync_as(uuid, text, text, jsonb, jsonb, jsonb, text) to service_role;
-
-revoke execute on function public.apply_plaid_transactions_sync(text, text, jsonb, jsonb, jsonb, text) from public, anon, authenticated;
 
 update plaid.transactions
 set merchant_name = left(plaid.mask_digit_runs(merchant_name), 100),

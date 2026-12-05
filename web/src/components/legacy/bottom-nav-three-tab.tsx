@@ -63,8 +63,7 @@ function LegacyBottomNav() {
   // Fixed to the bottom of the viewport (Global G2, Figma 477:983): sticky let
   // it float up into the content on short screens. The placeholder keeps the
   // bar's height in the page, so the last of the content can scroll clear of it.
-  // No z-index: it follows the content in the page, so it paints over it, and
-  // a sheet (portaled after it) still covers it.
+  // z-30, as the five-tab bar (NAV_LAYER in ui/bottom-nav.tsx).
   return (
     <>
       <div aria-hidden="true" hidden={typing} data-slot="bottom-nav-space" className={cn(NAV_HEIGHT, "border-transparent")} />
@@ -73,7 +72,7 @@ function LegacyBottomNav() {
         hidden={typing}
         className={cn(
           NAV_HEIGHT,
-          "fixed inset-x-0 bottom-0 flex justify-center overflow-hidden border-white/10 bg-navy"
+          "fixed inset-x-0 bottom-0 z-30 flex justify-center overflow-hidden border-white/10 bg-navy"
         )}
       >
       {STARS.map((star) => (

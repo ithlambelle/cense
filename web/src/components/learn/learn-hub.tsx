@@ -8,7 +8,7 @@ import type { ComponentType, SVGProps } from "react";
 
 import { PennyComposer } from "@/components/learn/penny-composer";
 import { MascotStill } from "@/components/mascot/mascot";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { choiceCardClass } from "@/components/ui/choice-card";
 import { findAnswer, PENNY_TOPICS, STARTER_IDS, type PennyTopic } from "@/lib/penny/answers";
 import { PENNY_COPY } from "@/lib/penny/copy";
@@ -89,7 +89,7 @@ export function LearnHub({ canType }: { canType: boolean }) {
             </ul>
           </section>
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>
