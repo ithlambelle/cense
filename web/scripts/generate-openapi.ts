@@ -19,7 +19,7 @@ import {
   saveQuizSchema,
   updateApplicationSchema,
 } from "../src/lib/api/schemas";
-import { budgetLineKeySchema, budgetSchema, saveBudgetLineSchema } from "../src/lib/api/budget";
+import { budgetLineKeySchema, budgetMonthSchema, budgetSchema, lineTransactionsSchema, saveBudgetLineSchema } from "../src/lib/api/budget";
 import { askPennySchema, pennyReplySchema } from "../src/lib/api/penny";
 import { EMAIL_CODE_PATTERN } from "../src/lib/auth/email-code";
 import { planNameSchema, planProgressSchema, planStepNameSchema, planStepSchema } from "../src/lib/api/plans";
@@ -497,6 +497,15 @@ registry.registerPath({
   security: [{ studentSession: [] }],
   request: { params: z.object({ line: budgetLineKeySchema }) },
   responses: { 200: ok(budgetContract), 400: failure("Unknown line"), 404: failure("No bank linked"), ...safeToSpendResponses },
+});
+
+registry.registerPath({
+  method: "get", path: "/budget/lines/{line}/transactions/{month}", operationId: "getLineTransactions",
+  summary: "Read the student's own posted transactions behind one line of the budget for one month",
+  description: "Opened only when the student taps Income or a spending line (D44). The amounts add up to the line's bank number for that month: the same rules as the totals (plaid.is_income, plaid.is_spending). Date, name and amount only; never a transaction or account id.",
+  security: [{ studentSession: [] }],
+  request: { params: z.object({ line: budgetLineKeySchema, month: budgetMonthSchema }) },
+  responses: { 200: ok(registry.register("LineTransactions", lineTransactionsSchema)), 400: failure("Unknown line or month"), 404: failure("No bank linked"), ...safeToSpendResponses },
 });
 
 // Left out on purpose: GET /cron/reminders (Vercel Cron) and

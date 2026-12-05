@@ -53,7 +53,7 @@ test("student answers the spending question and sees three cards, each with why 
     // In words, not only the signal bars, and the value from the spending answer.
     await expect(page.getByText("You’re likely to be approved").first()).toBeVisible();
     await expect(page.getByText(/^About \$\d[\d,]* in your first year$/).first()).toBeVisible();
-    await expect(page.getByText("An estimate from what you told us, not a promise.")).toBeVisible();
+    await expect(page.getByText("This is an estimate based on your quiz answers.")).toBeVisible();
     await checkA11y(`results: three cards, ${pass}`);
     await page.reload();
   }

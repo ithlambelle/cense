@@ -2,12 +2,13 @@ import Wallet from "@gravity-ui/icons/Wallet";
 import Link from "next/link";
 import { BankUpdateNotice } from "./bank-update-notice";
 
+import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { RefreshWhenStale } from "@/components/safe-to-spend/refresh-when-stale";
 import { PreviewLabel } from "@/components/safe-to-spend/parts";
 import { UpdatedTime } from "@/components/safe-to-spend/updated-time";
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { MoneyHero } from "@/components/your-money/parts";
-import type { SafeToSpend } from "@/lib/api/safe-to-spend";
+import { todayDate, type SafeToSpend } from "@/lib/api/safe-to-spend";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES } from "@/lib/routes";
 import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
@@ -90,6 +91,13 @@ export function SafeToSpendHome({
       right={<UpdatedTime refreshedAt={safeToSpend.refreshedAt} />}
       link={{ href: ROUTES.safeToSpend, label: "Your money" }}
     >
+      {/* The working behind the number, one tap away and open at $0. */}
+      <HowItAddsUp
+        sum={safeToSpend}
+        cardCount={safeToSpend.accounts.filter((account) => account.kind === "card").length}
+        bills={safeToSpend.bills}
+        today={todayDate()}
+      />
       <RefreshWhenStale refreshedAt={safeToSpend.refreshedAt} />
     </MoneyHero>
     </>

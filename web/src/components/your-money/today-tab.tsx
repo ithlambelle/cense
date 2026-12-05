@@ -7,6 +7,7 @@
 // (PUT /safe-to-spend/answers). Disconnect lives on Accounts (E4), not here.
 import Link from "next/link";
 import { BankUpdateNotice } from "@/components/safe-to-spend/bank-update-notice";
+import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -50,11 +51,12 @@ function billLine(answer: BillAnswer, today: string): string | null {
   return share ? `${share} · due ${day}${note}` : `Due ${day}${note}`;
 }
 
-function initialValues(answers: SavedAnswers): Record<FieldKey, string> {
-  const values = { [SET_ASIDE]: amountInput(answers.setAsideCents) } as Record<FieldKey, string>;
-  for (const answer of paidBills(answers.bills)) values[answer.bill] = amountInput(answer.monthlyCents);
-  return values;
+// A field's saved number, as cents.
+function savedCents(answers: SavedAnswers, key: FieldKey): number {
+  return key === SET_ASIDE ? answers.setAsideCents : (answers.bills.find((answer) => answer.bill === key)?.monthlyCents ?? 0);
 }
+
+type Edits = Partial<Record<FieldKey, string>>;
 
 // `shared` holds the bills and savings goal for both tabs (YourMoneyView), so
 // a save finished after the student switched tabs is never lost.
@@ -63,7 +65,11 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
   const isMounted = useIsMounted();
   const now = useNow();
   const bills = shared.answers.bills;
-  const [values, setValues] = useState(() => initialValues(shared.answers));
+  // Only what the student typed is kept here; every other field shows the
+  // saved number, so a save on This month that lands after the student
+  // switched to this tab shows here too (CI, Dec 3).
+  const [edits, setEdits] = useState<Edits>({});
+  const shown = (key: FieldKey) => edits[key] ?? amountInput(savedCents(shared.answers, key));
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [saving, setSaving] = useState<FieldKey | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -73,37 +79,41 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
     track("your_money_viewed", { tab: "today" });
   }, []);
 
-  // What a field holds, as cents: empty is $0, anything else not an amount is null.
-  const typedIn = (from: Record<FieldKey, string>, key: FieldKey): number | null =>
-    from[key].trim() === "" ? 0 : parseAmount(from[key]);
+  // What the student typed in a field, as cents: empty is $0, anything else
+  // not an amount is null, and so is a field they have not typed in.
+  const typedIn = (from: Edits, key: FieldKey): number | null => {
+    const text = from[key];
+    if (text === undefined) return null;
+    return text.trim() === "" ? 0 : parseAmount(text);
+  };
 
   // The answers with what is typed over `saved`, a field that is not an
-  // amount keeping its saved number.
-  const answersFrom = (from: Record<FieldKey, string>, saved: (key: FieldKey) => number): SavedAnswers => ({
+  // amount, or not typed in, keeping its saved number.
+  const answersFrom = (from: Edits, saved: (key: FieldKey) => number): SavedAnswers => ({
     bills: shared.latest().bills.map((answer) =>
       answer.coveredBy === "me" || answer.coveredBy === "split" ? { ...answer, monthlyCents: typedIn(from, answer.bill) ?? saved(answer.bill) } : answer,
     ),
     setAsideCents: typedIn(from, SET_ASIDE) ?? saved(SET_ASIDE),
   });
   // The saved number, from the copy both tabs share.
-  const savedIn = (key: FieldKey): number => {
-    const saved = shared.latest();
-    return key === SET_ASIDE ? saved.setAsideCents : (saved.bills.find((answer) => answer.bill === key)?.monthlyCents ?? 0);
-  };
+  const savedIn = (key: FieldKey): number => savedCents(shared.latest(), key);
   // The sum as the student types.
-  const sum = computeSafeToSpend({ accounts: data.accounts, ...answersFrom(values, savedIn), today });
+  const current = answersFrom(edits, savedIn);
+  const sum = computeSafeToSpend({ accounts: data.accounts, ...current, today });
 
   // Saves run one after another in the page's queue, each with the fields as
   // they are when it runs, so a quick second edit is never dropped or
   // overwritten by the first.
-  const latest = useRef(values);
+  const latest = useRef(edits);
 
   function setValue(key: FieldKey, value: string) {
     latest.current = { ...latest.current, [key]: value };
-    setValues(latest.current);
+    setEdits(latest.current);
   }
 
   function commit(key: FieldKey) {
+    // Nothing typed in this field: nothing to save.
+    if (latest.current[key] === undefined) return;
     if (typedIn(latest.current, key) === null) {
       setErrors((current) => ({ ...current, [key]: YOUR_MONEY_COPY.invalidAmount }));
       return;
@@ -160,7 +170,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
       label={label}
       sub={sub}
       fieldLabel={fieldLabel}
-      value={values[key]}
+      value={shown(key)}
       invalid={errors[key] !== undefined}
       error={errors[key]}
       pending={saving === key}
@@ -182,7 +192,11 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
         left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : `For the next ${sum.days} days`}
         // Home's label: the time when read today, the day when not.
         right={broken ? null : <span suppressHydrationWarning>{now && data.refreshedAt ? updatedLabel(data.refreshedAt, now) : ""}</span>}
-      />
+      >
+        {/* The same sum as the number, as the student types. Closed at $0
+            too: the rows below already show the working open. */}
+        {broken ? null : <HowItAddsUp sum={sum} cardCount={cards.length} bills={current.bills} today={today} openAtZero={false} />}
+      </MoneyHero>
       <MoneyTabs active="today" />
 
       <section aria-labelledby="from-bank" className="flex flex-col gap-2">
