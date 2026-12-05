@@ -14,6 +14,7 @@ import {
   type Bill,
   type CoveredBy,
 } from "@/lib/safe-to-spend/compute";
+import { planSafeToSpend, type FoundBill, type IncomeStream, type Payment, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 
 extendZodWithOpenApi(z);
 
@@ -130,6 +131,81 @@ export const bankSchema = z
   })
   .openapi("Bank");
 
+const isoDate = z.iso.date();
+
+// Safe to spend v2 (lib/safe-to-spend/plan.ts), present only when the server
+// runs with SAFE_TO_SPEND_MODEL=v2 and the student has answered. Every number
+// "How it adds up" shows under v2 is one of these fields.
+export const safeToSpendPlanSchema = z
+  .strictObject({
+    model: z.literal("v2"),
+    today: isoDate,
+    dailyCents: z.int().min(0),
+    // pace: the income pace is the number. safety: the look-ahead lowered it
+    // to keep a bill or the cards covered. no_income: no paycheck was found.
+    limitedBy: z.enum(["pace", "safety", "no_income"]),
+    incomeFound: z.boolean(),
+    // found; not_found (read, none on a schedule); read_failed (the
+    // transactions could not be read); reading (the bank has not sent enough
+    // yet). The last two show the cautious no-income number as income unknown.
+    incomeStatus: z.enum(["found", "not_found", "read_failed", "reading"]),
+    // Each income stream on a detected schedule, family money included.
+    streams: z.array(
+      z.strictObject({
+        name: z.string(),
+        familySupport: z.boolean(),
+        cadence: z.enum(["weekly", "biweekly", "semimonthly", "monthly"]),
+        amountCents: z.int(),
+        // The fewest paychecks any month has: weekly 4, every two weeks and twice a month 2, monthly 1.
+        paychecksPerMonth: z.int(),
+        monthlyCents: z.int(),
+        nextPayday: isoDate,
+      }),
+    ),
+    incomeMonthlyCents: z.int(),
+    billsMonthlyCents: z.int(),
+    // Monthly payments found in the bank that no answer covers (rent sent by
+    // Zelle, a subscription, a loan), each with its next date.
+    foundBills: z.array(z.strictObject({ name: z.string(), amountCents: z.int(), nextDate: isoDate })),
+    foundBillsMonthlyCents: z.int(),
+    savingsMonthlyCents: z.int(),
+    // Income − bills − found bills − savings a month; below 0 is short. With
+    // no income found, income is $0.
+    leftMonthlyCents: z.int(),
+    daysPerMonth: z.number(),
+    paceDailyCents: z.int().nullable(),
+    cashCents: z.int(),
+    cardCents: z.int(),
+    // The look-ahead: today to windowEnd, both included.
+    windowEnd: isoDate,
+    windowDays: z.int(),
+    heldInWindowCents: z.int(),
+    windowLeftCents: z.int(),
+    safetyDailyCents: z.int(),
+    protecting: z
+      .discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("bill"), bill: billSchema, amountCents: z.int(), date: isoDate }),
+        z.strictObject({ kind: z.literal("found"), name: z.string(), amountCents: z.int(), date: isoDate }),
+        // Cash that must last until money comes in on `date`.
+        z.strictObject({ kind: z.literal("payday"), date: isoDate }),
+        z.strictObject({ kind: z.literal("cards"), amountCents: z.int() }),
+        z.strictObject({ kind: z.literal("overdrawn"), amountCents: z.int() }),
+        z.strictObject({ kind: z.literal("savings"), amountCents: z.int() }),
+        z.strictObject({ kind: z.literal("undated"), bill: billSchema, amountCents: z.int() }),
+      ])
+      .nullable(),
+    // Counted cash the number never uses; null unless the pace is the number.
+    beyondCushionCents: z.int().nullable(),
+    spentThisMonthCents: z.int().nullable(),
+    overPaceCents: z.int().nullable(),
+  })
+  .openapi("SafeToSpendPlan");
+
+// The schema and the planner's own type must stay the same shape.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const planShapeMatches: Same<z.infer<typeof safeToSpendPlanSchema>, SafeToSpendPlan> = true;
+void planShapeMatches;
+
 export const safeToSpendSchema = z
   .strictObject({
     // The first bank linked. Each bank's own is in banks.
@@ -155,7 +231,9 @@ export const safeToSpendSchema = z
     billsCents: z.int(),
     leftCents: z.int(),
     days: z.literal(SPREAD_DAYS),
+    // The number shown: v2's (plan.dailyCents) when plan is present.
     dailyCents: z.int(),
+    plan: safeToSpendPlanSchema.optional(),
   })
   .openapi("SafeToSpend");
 
@@ -250,6 +328,15 @@ export function safeToSpendFromRows(
   accountRows: BankAccountRow[],
   coverage: BillCoverageRow[],
   today: string = todayDate(),
+  // Safe to spend v2's extra inputs, read only when it is on and the student
+  // has answered (loadSafeToSpend). Left out: today's model.
+  v2?: {
+    income: IncomeStream[];
+    foundBills?: FoundBill[];
+    payments?: Payment[];
+    incomeRead: "ok" | "failed" | "too_new";
+    spentThisMonthCents: number | null;
+  },
 ): SafeToSpend {
   const banks = [...bankRows]
     .sort((a, b) => Date.parse(a.linked_at) - Date.parse(b.linked_at) || a.id.localeCompare(b.id))
@@ -284,6 +371,8 @@ export function safeToSpendFromRows(
   const setAsideCents = Number(link.set_aside_cents);
   const read = banks.map((bank) => bank.refreshedAt);
   const notices = banks.map((bank) => bank.bankUpdateAt).filter((at): at is string => at !== null);
+  const sum = computeSafeToSpend({ accounts, bills, setAsideCents, today });
+  const plan = v2 ? planSafeToSpend({ today, accounts, bills, savingsMonthlyCents: setAsideCents, ...v2 }) : undefined;
   return {
     institutionName: banks[0].institutionName,
     status: banks.reduce((worst, bank) => (STATUS_ORDER.indexOf(bank.status) > STATUS_ORDER.indexOf(worst) ? bank.status : worst), banks[0].status),
@@ -296,6 +385,7 @@ export function safeToSpendFromRows(
     banks,
     accounts,
     bills,
-    ...computeSafeToSpend({ accounts, bills, setAsideCents, today }),
+    ...sum,
+    ...(plan ? { dailyCents: plan.dailyCents, plan } : {}),
   };
 }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { detectRecurringTransactions, type RecurringTransaction } from "./recurring";
+import { detectRecurringTransactions, namesInstitution, type RecurringTransaction } from "./recurring";
 
 function series(dates: string[], overrides: Partial<RecurringTransaction> = {}): RecurringTransaction[] {
   return dates.map((posted_on) => ({
@@ -118,6 +118,65 @@ describe("recurring transaction suggestions", () => {
       name: "Family support", kind: "income", familySupport: true, cadence: "monthly", amountCents: 15000, occurrences: 3,
     })));
     expect(new Set(candidates.map(({ key }) => key)).size).toBe(2);
+  });
+
+  it("never counts the student's own money from an unlinked bank as family money, and keeps a parent's Zelle (D34)", () => {
+    const dates = ["2026-09-02", "2026-10-02", "2026-11-02"];
+    const incoming = { category: "TRANSFER_IN", category_detailed: "TRANSFER_IN_ACCOUNT_TRANSFER", merchant_name: null };
+    const from = (description: string, amount_cents: number, overrides: Partial<RecurringTransaction> = {}) =>
+      series(dates, { ...incoming, amount_cents, ...overrides }).map((row, index) => ({ ...row, transaction_id: `${description}-${index}`, description: `${description} CONF# ${index}` }));
+    const candidates = detectRecurringTransactions([
+      // The student's own accounts at banks Cense cannot see: never income.
+      ...from("ONLINE TRANSFER FROM ALLY BANK SAVINGS", -40000),
+      ...from("TRANSFER FROM CHASE", -41000),
+      ...from("ONLINE TRANSFER FROM MARCUS SAVINGS", -42000),
+      ...from("EXTERNAL TRANSFER FROM WEALTHFRONT", -43000),
+      ...from("ACH FROM NAVY FEDERAL CREDIT UNION", -44000),
+      ...from("XFER FROM SCHWAB BROKERAGE", -45000),
+      // Plaid's merchant name naming a bank, with no description sender.
+      ...series(dates, { ...incoming, category_detailed: "TRANSFER_IN_OTHER_TRANSFER_IN", merchant_name: "Capital One", amount_cents: -46000 }),
+      // People, including first names that are also bank names: family money.
+      ...from("ZELLE PAYMENT FROM JANE DOE", -15000),
+      ...from("ZELLE PAYMENT FROM MARCUS JOHNSON", -16000),
+      ...from("ZELLE PAYMENT FROM CHASE MILLER", -17000),
+    ], "2026-11-11");
+    expect(candidates.map(({ amountCents, familySupport }) => [amountCents, familySupport]).sort()).toEqual([
+      [15000, true],
+      [16000, true],
+      [17000, true],
+    ]);
+  });
+
+  it("reads a bank's name from the sender only, never a person's", () => {
+    expect(namesInstitution("ALLY BANK SAVINGS")).toBe(true);
+    expect(namesInstitution("CHASE")).toBe(true);
+    expect(namesInstitution("ALLY SAV 1234")).toBe(true);
+    expect(namesInstitution("TD")).toBe(true);
+    expect(namesInstitution("FIDELITY INVESTMENTS")).toBe(true);
+    expect(namesInstitution("CHASE MILLER")).toBe(false);
+    expect(namesInstitution("MARCUS JOHNSON")).toBe(false);
+    expect(namesInstitution("DAVID ROSS")).toBe(false);
+  });
+
+  it("is lenient only when asked, and only for income: bank findings and bills keep the strict schedule", () => {
+    // Biweekly pay with one paycheck skipped, and a bill with one month skipped.
+    const skipped = ["2026-08-21", "2026-09-04", "2026-09-18", "2026-10-16", "2026-10-30", "2026-11-13"];
+    const pay = series(skipped, { category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: "Campus Cafe", amount_cents: -50000 });
+    const bill = series(["2026-07-05", "2026-08-05", "2026-10-05", "2026-11-05"], { merchant_name: "Gym", amount_cents: 3000 });
+    expect(detectRecurringTransactions([...pay, ...bill], "2026-11-20")).toEqual([]);
+    expect(detectRecurringTransactions([...pay, ...bill], "2026-11-20", { lenientIncome: true })).toMatchObject([{ kind: "income", cadence: "biweekly", nextDate: "2026-11-27" }]);
+  });
+
+  // Audit of #191: a surname that is also a bank's name is a person (D34),
+  // often the student's own family; brands that are never names count anywhere.
+  it("reads a parent named Schwab, Santander or Varo as a person, and Acorns, Coinbase, M1 or Marcus as institutions", () => {
+    for (const person of ["DAVID SCHWAB", "MARIA SANTANDER", "LUIS VARO"]) expect(namesInstitution(person), person).toBe(false);
+    for (const bank of ["SCHWAB", "XFER SCHWAB", "SANTANDER", "VARO", "CHARLES SCHWAB", "SANTANDER BANK", "VARO BANK"]) expect(namesInstitution(bank), bank).toBe(true);
+    for (const bank of ["ACORNS", "COINBASE", "M1 FINANCE", "MARCUS BY GOLDMAN"]) expect(namesInstitution(bank), bank).toBe(true);
+    const dates = ["2026-09-02", "2026-10-02", "2026-11-02"];
+    const rows = series(dates, { category: "TRANSFER_IN", category_detailed: "TRANSFER_IN_ACCOUNT_TRANSFER", merchant_name: null, amount_cents: -30000 })
+      .map((row, index) => ({ ...row, transaction_id: `schwab-${index}`, description: "ZELLE PAYMENT FROM DAVID SCHWAB" }));
+    expect(detectRecurringTransactions(rows, "2026-11-11")).toMatchObject([{ kind: "income", familySupport: true }]);
   });
 
   it("rejects cash-outs, own account descriptions and matched linked-account transfers", () => {
