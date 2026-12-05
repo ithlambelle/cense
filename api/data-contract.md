@@ -124,7 +124,7 @@ review sites for estimates, on 2026-10-15; 13 are `recommend`.
     before Supabase checks the code, so parallel guesses cannot pass the
     count. These limits cover the app's routes only: Supabase Auth's own
     `/auth/v1/verify` can be called directly with the public key, so its
-    dashboard settings (README, "Sign-in limit key, in order") still matter.
+    dashboard settings (docs/operations.md, "Sign-in limit key, in order") still matter.
     When the count cannot be checked (the call fails or takes over 3
     seconds, or production has no key), code and password checks answer `503`
     `sign_in_busy`, "Sign-in is busy right now. Try again in a minute.", and

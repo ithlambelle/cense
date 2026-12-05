@@ -43,7 +43,7 @@
 -- per-email cap of 50 code checks a day still bounds all of it. These limits
 -- cover the app's routes only: Supabase Auth's /auth/v1/verify can be called
 -- directly with the public key, which only the hosted Auth settings limit
--- (README, "Supabase Auth settings").
+-- (docs/operations.md, "Supabase Auth settings").
 --
 -- auth_code_check(step, email_hash, ip_hash, send_ms), keys made by the app's server
 -- with AUTH_THROTTLE_KEY exactly as for claim_auth_attempt_hashed():

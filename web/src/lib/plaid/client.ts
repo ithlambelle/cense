@@ -38,7 +38,7 @@ const errorSchema = z.object({
 // Disconnect and the cleanup queue would drop a real Item without removing it
 // at Plaid, and a sandbox link would pass for a real bank. Instead the call
 // fails, Disconnect queues the Item, and the cleanup retries it until the app
-// is back in the token's environment (README, "Production pilot").
+// is back in the token's environment (docs/operations.md, "Production pilot").
 export function tokenEnvironment(accessToken: string): "sandbox" | "production" | null {
   const match = /^access-(sandbox|production)-/.exec(accessToken);
   return match ? (match[1] as "sandbox" | "production") : null;

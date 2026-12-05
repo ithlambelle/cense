@@ -2,8 +2,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+// Next keeps this router stable across client renders. A new mock object on
+// every render retriggers the effect after its failure status is shown.
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+const refresh = router.refresh;
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const client = vi.hoisted(() => ({ refreshBank: vi.fn() }));
 vi.mock("@/lib/api-client/safe-to-spend", () => client);
@@ -40,6 +43,7 @@ describe("RefreshWhenStale", () => {
     client.refreshBank.mockResolvedValue({ kind: "failed", code: "bank_unavailable", message: "x" });
     render(<RefreshWhenStale refreshedAt={HOURS_AGO} />);
     expect(await screen.findByText(/Couldn’t update/)).toBeTruthy();
+    expect(client.refreshBank).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
   });
 });
