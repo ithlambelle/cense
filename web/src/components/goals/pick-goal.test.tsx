@@ -91,7 +91,7 @@ describe("PickGoal", () => {
   it("opened from Profile, goes back to Profile and keeps the flag on the way to the plan", async () => {
     saveGoal.mockResolvedValue({ kind: "ok", data: { goal: {} } });
     render(<PickGoal saved={null} setAsideCents={0} today={TODAY} suggestions={SUGGESTIONS} fromAccount />);
-    expect(screen.getByRole("link", { name: /Profile/ }).getAttribute("href")).toBe("/settings");
+    expect(screen.getByRole("link", { name: "Back to Your account" }).getAttribute("href")).toBe("/settings");
     expect(screen.getByRole("link", { name: "Not now" }).getAttribute("href")).toBe("/settings");
     choose("Pay off my card");
     submit();

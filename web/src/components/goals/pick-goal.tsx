@@ -50,7 +50,7 @@ export function PickGoal({
   // to Profile, and Your plan keeps the flag.
   fromAccount?: boolean;
 }) {
-  const exit = fromAccount ? { href: ROUTES.settings, label: "Profile" } : { href: ROUTES.home, label: "Home" };
+  const exit = fromAccount ? { href: ROUTES.settings, label: "Your account" } : { href: ROUTES.home, label: "Home" };
   const router = useRouter();
   const isMounted = useIsMounted();
   const titleId = useId();

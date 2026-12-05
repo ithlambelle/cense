@@ -166,7 +166,7 @@ test("a student picks Emergency fund with the suggestion, accepts the plan, and 
   await expect(page).toHaveURL(/\/settings$/);
   await page.getByRole("link", { name: "Goal and plan" }).click();
   await page.getByRole("link", { name: "Edit" }).click();
-  await page.getByRole("link", { name: "Back to Profile" }).click();
+  await page.getByRole("link", { name: "Back to Your account" }).click();
   await expect(page).toHaveURL(/\/settings$/);
 
   // Your money's savings goal line leads back to the goal.
