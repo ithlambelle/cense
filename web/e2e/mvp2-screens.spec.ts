@@ -148,7 +148,6 @@ test("your account shows the student's card and email, every link opens its scre
 
   for (const [name, path] of [
     [/Discover it Student Cash Back/, /\/home$/],
-    ["Cards", /\/cards\?from=account$/],
     ["Add a card I already have", /\/home\/add-card\?from=account$/],
     ["Reminder settings", /\/settings\/reminders$/],
     ["Security and privacy", /\/settings\/privacy$/],

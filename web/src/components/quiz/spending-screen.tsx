@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef } from "react";
 
 import { QuizHeader } from "@/components/quiz/quiz-screen";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { Button } from "@/components/ui/button";
 import { legacyCard } from "@/components/legacy/answer-card";
 import { ChoiceCard } from "@/components/ui/choice-card";
@@ -132,7 +132,7 @@ export function SpendingScreen({
             </div>
           ) : null}
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

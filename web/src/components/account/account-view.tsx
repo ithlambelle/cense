@@ -53,7 +53,7 @@ export function AccountView({
     // With no card tracked the Your card section leads to the quiz or its
     // result, so this row is only for a student with a card (as on main).
     ...(card ? [done ? { href: ROUTES.results, label: "Card quiz results" } : quiz] : []),
-    { href: fromAccount(ROUTES.cards), label: "Cards" },
+    // No Cards row: Cards is its own tab (Ben, Dec 4).
     { href: fromAccount(ROUTES.addCard), label: "Add a card I already have" },
     ...(bankLinked ? [{ href: ROUTES.accounts, label: "Accounts" }, { href: ROUTES.countedAccounts, label: "Safe to spend" }] : []),
     { href: ROUTES.reminderSettings, label: "Reminder settings" },

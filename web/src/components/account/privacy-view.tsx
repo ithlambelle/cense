@@ -5,7 +5,7 @@ import { useId, useState, useSyncExternalStore } from "react";
 
 import { DeleteAccount } from "@/components/account/delete-account";
 import { AppHeader } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { Switch } from "@/components/ui/switch";
 import { applyAnalyticsChoice, browserAsksNotToTrack } from "@/lib/analytics";
@@ -94,7 +94,7 @@ export function PrivacyView({ analyticsOn: initial, studentId, isInternal }: Pro
           <div className="flex-1" />
           <DeleteAccount />
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

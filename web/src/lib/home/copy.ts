@@ -1,6 +1,6 @@
 // Created with Claude Code (2026-11-26). The words of Home's next step card
 // (Flow 1 N1, Figma 821:8595): its eyebrow, the "Why this step first" box,
-// the credit to the flowchart the order comes from, and each step's title, why
+// and each step's title, why
 // line and button. Only N1's own step is drawn (as "Find your first card");
 // the rest follow its pattern and are proposed to Ben and design. Never
 // "first card": it may not be the student's first (Mikhaela, Nov 9; #151).
@@ -10,9 +10,6 @@ import { moneyAmount } from "@/lib/money";
 export const NEXT_STEP_CARD_COPY = {
   eyebrow: "Your next step",
   whyTitle: "Why this step first",
-  // The order follows the r/personalfinance US flowchart (Gap Plan, "The
-  // priority rules"); the general rule is credited to its source, never "you should".
-  credit: "Order from the r/personalfinance flowchart.",
 } as const;
 
 export const NEXT_STEP_COPY = {
