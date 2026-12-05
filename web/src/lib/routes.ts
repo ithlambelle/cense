@@ -50,6 +50,9 @@ export const ROUTES = {
   // Security and privacy (the "Soon" row of Profile, Figma 222:2282): the
   // Analytics switch and Delete my account.
   privacy: "/settings/privacy",
+  // The public privacy policy, open signed out (linked from sign-up and Link
+  // your bank).
+  privacyPolicy: "/privacy",
   // Accounts (Figma E4, 709:1609): the linked bank's Refresh now, Change your
   // answers and Disconnect bank, opened from Profile once a bank is linked.
   accounts: "/settings/accounts",

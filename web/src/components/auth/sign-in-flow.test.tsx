@@ -37,6 +37,11 @@ afterEach(() => {
 });
 
 describe("SignInFlow", () => {
+  it("links the public Privacy Policy from the note under the form", () => {
+    render(<SignInFlow mode="sign-up" next="/quiz" initialError={null} />);
+    expect(screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href")).toBe("/privacy");
+  });
+
   it("offers Google first, pointed at an allowed place to return to", () => {
     render(<SignInFlow mode="sign-in" next="/quiz" initialError={null} />);
     const google = screen.getByRole("link", { name: "Continue with Google" });

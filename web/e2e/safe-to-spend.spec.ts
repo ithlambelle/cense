@@ -302,9 +302,9 @@ test("Link your bank: the three rows survive a reload, and Skip for now goes Hom
       await expect(rows.nth(index)).toContainText(body);
     }
     await expect(page.getByRole("button", { name: "Link your bank" })).toBeVisible();
-    await expect(page.getByText("Secured by Plaid.")).toBeVisible();
+    await expect(page.getByText("Secured by Plaid. By continuing you agree to the Privacy Policy.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
     await expect(page.getByText("Sandbox only, no live data")).toBeVisible();
-    await expect(page.getByText(/Privacy Policy/)).toHaveCount(0);
   };
   await screenAsDrawn();
   await checkA11y("safe to spend: link your bank");

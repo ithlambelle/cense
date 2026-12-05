@@ -296,7 +296,13 @@ export function SignInFlow({ mode, next, initialError }: SignInFlowProps) {
       </p>
       <p className="text-center text-body-s text-indigo-black/70">
         Cense saves your email, your quiz answers, the cards you track and which issuer links you open. We never ask for
-        your Social Security number or date of birth.
+        your Social Security number or date of birth.{" "}
+        <Link
+          href={ROUTES.privacyPolicy}
+          className="text-violet underline underline-offset-2 hover:text-violet-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          Privacy Policy
+        </Link>
       </p>
     </AuthLayout>
   );

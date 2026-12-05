@@ -52,8 +52,12 @@ describe("ConnectView", () => {
     render(<ConnectView sandbox />);
     expect(screen.getByRole("button", { name: "Link your bank" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Skip for now" }).getAttribute("href")).toBe("/home");
-    // One way on in the app (Skip for now); the other link is Plaid's privacy policy.
-    expect(screen.getAllByRole("link").filter((link) => link.textContent !== "How Plaid handles your data")).toHaveLength(1);
+    // No back arrow: the only links are Skip for now, our policy and Plaid's.
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Skip for now",
+      "Privacy Policy",
+      "How Plaid handles your data",
+    ]);
   });
 
   it("draws Skip for now 36px tall with a tap area 4px beyond it above and below (44px)", () => {
@@ -64,17 +68,17 @@ describe("ConnectView", () => {
     expect(classes).not.toContain("h-11");
   });
 
-  it("says Secured by Plaid and keeps the Preview and sandbox note, with no Privacy Policy line yet", () => {
+  it("says the frame's footer, linking the public Privacy Policy, and keeps the Preview and sandbox note", () => {
     const { container } = render(<ConnectView sandbox />);
-    expect(screen.getByText("Secured by Plaid.")).toBeTruthy();
+    expect(container.textContent).toContain("Secured by Plaid. By continuing you agree to the Privacy Policy.");
+    expect(screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href")).toBe("/privacy");
     expect(screen.getByText("Preview")).toBeTruthy();
     expect(screen.getByText("Sandbox only, no live data")).toBeTruthy();
-    expect(container.textContent).not.toMatch(/Privacy Policy|agree/);
   });
 
   it("drops the sandbox note on real banks for the pilot, keeping Preview", () => {
     const { container } = render(<ConnectView sandbox={false} />);
-    expect(screen.getByText("Secured by Plaid.")).toBeTruthy();
+    expect(container.textContent).toContain("Secured by Plaid.");
     expect(screen.getByText("Preview")).toBeTruthy();
     expect(container.textContent).not.toMatch(/sandbox|no live data/i);
   });
@@ -109,8 +113,12 @@ describe("ConnectView on first sign-in (E1)", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Link your bank");
     expect(screen.getByRole("button", { name: "Link your bank" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Skip for now" }).getAttribute("href")).toBe("/start/next-step");
-    // One way on in the app (Skip for now); the other link is Plaid's privacy policy.
-    expect(screen.getAllByRole("link").filter((link) => link.textContent !== "How Plaid handles your data")).toHaveLength(1);
+    // No back arrow: the only links are Skip for now, our policy and Plaid's.
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Skip for now",
+      "Privacy Policy",
+      "How Plaid handles your data",
+    ]);
   });
 
   it("still sends a student who links a bank where linking leads today: Penny reading the bank", async () => {

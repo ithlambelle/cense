@@ -63,6 +63,9 @@ export const SAFE_TO_SPEND_COPY = {
   // so "opening to more students" would not be true for them.
   linkSoon: "Bank linking is opening to more students soon.",
   linkFull: "To link a bank, ask the Cense team for a new pilot spot.",
+  // The footer's second sentence (821:9662), ending in the policy link.
+  privacyAgree: "By continuing you agree to the",
+  privacyPolicy: "Privacy Policy",
   familyNote: "Family support counts as income.",
   setAsideTitle: "Anything to keep aside each month?",
   // D4 (Flow D, 709:1427).

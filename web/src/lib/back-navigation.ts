@@ -55,6 +55,7 @@ const SCREEN_NAMES: Record<string, string> = {
   [ROUTES.settings]: "Your account",
   [ROUTES.reminderSettings]: "Reminder settings",
   [ROUTES.privacy]: "Security and privacy",
+  [ROUTES.privacyPolicy]: "Privacy Policy",
   [ROUTES.cards]: "Cards",
   [ROUTES.calendar]: "Calendar",
   [ROUTES.results]: "Your match",
