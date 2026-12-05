@@ -112,7 +112,7 @@ test.describe("the reapply reminder's confirmation email", () => {
   });
 });
 
-test("Profile: Cards and Add a card return to Profile, and Log out lands on Welcome back", async ({ page }) => {
+test("Profile: no Cards row, Add a card returns to Profile, and Log out lands on Welcome back", async ({ page }) => {
   const checkA11y = axeChecker(page);
   await signUp(page, uniqueEmail("fix-profile"), async () => {});
   await track(page, "approved", 50000);
@@ -121,11 +121,8 @@ test("Profile: Cards and Add a card return to Profile, and Log out lands on Welc
   await expect(page.getByRole("region", { name: "Your card" })).toContainText("$500 limit");
   await checkA11y("profile");
 
-  // Cards, opened from Profile, has a back arrow to Profile.
-  await page.getByRole("list", { name: "Account" }).getByRole("link", { name: "Cards", exact: true }).click();
-  await expect(page).toHaveURL(/\/cards\?from=account$/);
-  await page.getByRole("link", { name: "Back to Your account" }).click();
-  await expect(page).toHaveURL(/\/settings$/);
+  // Cards is its own tab, so Profile has no Cards row (Ben, Dec 4).
+  await expect(page.getByRole("list", { name: "Account" }).getByRole("link", { name: "Cards", exact: true })).toHaveCount(0);
 
   // Add a card: Cancel returns to Profile, and Back then does not reopen the form.
   await page.getByRole("link", { name: "Add a card I already have" }).click();
