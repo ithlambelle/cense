@@ -7,6 +7,7 @@ import Link from "next/link";
 import type { ComponentType, SVGProps } from "react";
 
 import { PennyComposer } from "@/components/learn/penny-composer";
+import { PennyAnimation } from "@/components/mascot/penny-animation";
 import { MascotStill } from "@/components/mascot/mascot";
 import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { choiceCardClass } from "@/components/ui/choice-card";
@@ -28,7 +29,7 @@ const TOPIC_ICONS: Record<PennyTopic, ComponentType<SVGProps<SVGSVGElement>>> = 
 // server can answer typed questions (canType: ANTHROPIC_API_KEY is set). The
 // frame's "Credit basics" progress card waits for lessons (C22), which are
 // not built yet.
-export function LearnHub({ canType }: { canType: boolean }) {
+export function LearnHub({ canType, animatedPenny = false }: { canType: boolean; animatedPenny?: boolean }) {
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       <div className="flex w-full max-w-phone flex-col">
@@ -40,7 +41,7 @@ export function LearnHub({ canType }: { canType: boolean }) {
             <div className="flex items-start gap-3">
               {/* Penny, the astro pig since #42, in the frame's Off-white circle. */}
               <div className="flex size-[67px] shrink-0 items-center justify-center overflow-hidden rounded-pill bg-off-white">
-                <MascotStill pose="happy" size={60} />
+                {animatedPenny ? <PennyAnimation pose="hello" size={60} /> : <MascotStill pose="happy" size={60} />}
               </div>
               <div className="flex flex-col text-white">
                 <h2 id="penny-card" className="font-heading text-[16px] leading-[23px] font-medium">
