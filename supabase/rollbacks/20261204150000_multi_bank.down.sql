@@ -7,7 +7,8 @@
 -- plaid.account_cleanup, so the daily job removes the Item at Plaid, and its
 -- transactions and balances are deleted. Every account choice is deleted.
 -- Run it only together with the app before that PR. Run it before undoing
--- 20261204120000_bank_data_hardening.sql. Safe to run again.
+-- 20261204120000_bank_data_hardening.sql. It works whether or not the
+-- contract step (20261205120000) was pasted. Safe to run again.
 
 -- 1. One bank per student: the oldest stays, the others are queued and deleted.
 do $$
@@ -91,6 +92,8 @@ alter table public.bank_balances drop column if exists account_id;
 alter table public.bank_balances drop column if exists subtype;
 
 drop table if exists public.bank_items;
+-- the expand step's mirror to bank_links (its trigger went with the table)
+drop function if exists plaid.mirror_first_bank_to_link();
 
 -- 5. plaid.items keyed by student again; transactions without item_id.
 alter table plaid.transactions drop constraint if exists transactions_item_fkey;

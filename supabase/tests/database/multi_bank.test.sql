@@ -10,7 +10,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(95);
+select plan(100);
 
 -- ana links two banks; bo is another student with one.
 insert into auth.users (id, email) values
@@ -61,8 +61,9 @@ $$;
 select ok(not has_function_privilege('anon', 'public.save_bank_link_as(uuid,text,text,text,text)', 'execute')
   and not has_function_privilege('authenticated', 'public.save_bank_link_as(uuid,text,text,text,text)', 'execute')
   and has_function_privilege('service_role', 'public.save_bank_link_as(uuid,text,text,text,text)', 'execute')
+  and to_regprocedure('public.save_bank_link(text,text,text)') is null
   and to_regprocedure('public.save_bank_link(text,text,text,text)') is null,
-  'only the server saves a link: no student makes an Item, real or made up');
+  'only the server saves a link: no student makes an Item, real or made up (the old one-bank save goes with the contract step)');
 select ok(not has_function_privilege('anon', 'public.claim_plaid_bank_slot(text)', 'execute')
   and has_function_privilege('authenticated', 'public.claim_plaid_bank_slot(text)', 'execute'), 'a student claims a pilot slot only for themselves');
 select ok(not has_function_privilege('anon', 'public.disconnect_bank(uuid,text[])', 'execute'), 'anon may not disconnect a bank');
@@ -293,6 +294,20 @@ select is(public.apply_plaid_transactions_sync('cy-item-6', null, jsonb_build_ar
   'the old sync saves for her second bank');
 reset role;
 select is((select item_id from plaid.transactions where transaction_id = 't-old'), 'cy-item-6', 'under that bank''s Item');
+
+-- A bank Plaid could not name is saved with no institution, never with the id
+-- the browser sent (the app keeps only Plaid's), and the next read fills
+-- Plaid's id; a later id never replaces it (#190 review, Dec 4).
+select pg_temp.as_student('ab000000-0000-4000-8000-000000000003');
+select isnt(pg_temp.save_link('cy-item-7', 'v1.' || repeat('H', 40), 'Your bank', null), null,
+  'a bank Plaid could not name is saved with no institution');
+select is(public.save_bank_balances(pg_temp.bank_id('cy-item-7'), '[]', 'ins_real'), true, 'then read again');
+reset role;
+select is((select institution_id from plaid.items where item_id = 'cy-item-7'), 'ins_real', 'which fills Plaid''s id');
+select pg_temp.as_student('ab000000-0000-4000-8000-000000000003');
+select is(public.save_bank_balances(pg_temp.bank_id('cy-item-7'), '[]', 'ins_other'), true, 'a later read with another id');
+reset role;
+select is((select institution_id from plaid.items where item_id = 'cy-item-7'), 'ins_real', 'never replaces it');
 
 select * from finish();
 rollback;

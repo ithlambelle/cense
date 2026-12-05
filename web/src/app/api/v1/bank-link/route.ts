@@ -132,7 +132,12 @@ export async function POST(request: Request): Promise<Response> {
     }
   }
   const institutionName = plaidName?.trim().slice(0, 100) || "Your bank";
-  const institutionId = plaidInstitution ?? parsed.data.institutionId ?? null;
+  // Only Plaid's own id is kept: the id Link sent comes from the browser, and
+  // a wrong one saved here would stick (a refresh fills only an empty id) and
+  // defeat the same-bank check for every later link (Mabelle, Dec 4). With no
+  // id from Plaid the bank is saved without one, and the next refresh fills
+  // it. Link's id served only for the checks before the exchange.
+  const institutionId = plaidInstitution;
   // Plaid says it is a bank the student already linked: the new Item goes.
   if (institutionId && institutionIds.has(institutionId)) {
     await discard(config, accessToken);

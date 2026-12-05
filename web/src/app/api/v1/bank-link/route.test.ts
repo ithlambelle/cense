@@ -262,6 +262,36 @@ describe("POST /bank-link: a new bank Plaid cannot name", () => {
   });
 });
 
+describe("POST /bank-link: the institution id saved is only ever Plaid's", () => {
+  // Mabelle's reproduction (#190 review, Dec 4): the first link, both of
+  // Plaid's naming reads fail, and the browser sends an id that is not this
+  // bank's. Saving that id would keep it for good, since a refresh fills only
+  // an empty id, and the same-bank check would compare against the wrong bank.
+  it("saves the first bank with no id when Plaid cannot name it, whatever id Link sent", async () => {
+    plaid.getAccounts.mockResolvedValue({ ok: false, kind: "network" });
+    plaid.getItem.mockResolvedValue({ ok: false, kind: "network" });
+    const response = await post({ publicToken: "public-sandbox-good", institutionId: "ins_wrong" });
+    expect(response.status).toBe(201);
+    expect(store.saveBankLink.mock.calls[0][2]).toMatchObject({ itemId: "item-new", institutionName: "Your bank", institutionId: null });
+  });
+
+  it("saves Plaid's id, not Link's, when the two differ", async () => {
+    plaid.getAccounts.mockResolvedValue({ ...ACCOUNTS, data: { ...ACCOUNTS.data, item: { institution_name: "Second Otter", institution_id: "ins_2" } } });
+    expect((await post({ publicToken: "public-sandbox-good", institutionId: "ins_wrong" })).status).toBe(201);
+    expect(store.saveBankLink.mock.calls[0][2]).toMatchObject({ institutionId: "ins_2" });
+  });
+
+  it("never saves Link's id beside another bank when Plaid cannot name the new one: the Item is removed and the answer is retryable", async () => {
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [LINKED] });
+    plaid.getAccounts.mockResolvedValue({ ok: false, kind: "network" });
+    plaid.getItem.mockResolvedValue({ ok: false, kind: "network" });
+    const response = await post({ publicToken: "public-sandbox-good", institutionId: "ins_2" });
+    expect(response.status).toBe(502);
+    expect(plaid.removeItem).toHaveBeenCalledWith(CONFIG, "access-sandbox-new");
+    expect(store.saveBankLink).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /bank-link: after the bank is saved", () => {
   it("a failed first balance save still answers 201 and pulls transactions: the bank is linked, and the next refresh writes the balances", async () => {
     store.saveBalances.mockResolvedValue({ ok: false, error: { code: "57014", message: "statement timeout" } });
