@@ -4,6 +4,7 @@
 // built from (Figma 709:1520 Today, 709:1769 This month, 709:1865 Short):
 // the designers' navy hero (371:13007), the two tabs, read-only rows, rows
 // with an amount the student edits in place, and the total row.
+import ChevronRight from "@gravity-ui/icons/ChevronRight";
 import Image from "next/image";
 import Link from "next/link";
 import { createContext, useContext, type ReactNode } from "react";
@@ -193,6 +194,8 @@ export function amountInput(cents: number | null): string {
 // under it, and the amount in a white box with a 35% Amethyst edge that is the
 // field itself. Saved when the field loses focus or on Enter. `action` sits
 // just before the amount: This month's undo on a line the student typed.
+// `onOpen` makes the label a button that opens what is behind the number
+// (This month's payments, D44), with a small chevron so it reads as one.
 export function EditRow({
   id,
   label,
@@ -203,6 +206,7 @@ export function EditRow({
   error,
   pending,
   action,
+  onOpen,
   onChange,
   onCommit,
 }: {
@@ -217,6 +221,7 @@ export function EditRow({
   error?: string | null;
   pending?: boolean;
   action?: ReactNode;
+  onOpen?: () => void;
   onChange: (value: string) => void;
   onCommit: () => void;
 }) {
@@ -226,10 +231,25 @@ export function EditRow({
   return (
     <li className={cn(SENSITIVE, "flex flex-col border-b border-off-white [&:has(+[data-total])]:border-b-0")}>
       <div className="flex items-center gap-3">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="text-body-m text-indigo-black">{label}</span>
-          {sub ? <span className="text-[13px] leading-[18px] text-indigo-black/70">{sub}</span> : null}
-        </div>
+        {onOpen ? (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={onOpen}
+            className="-my-1 -ml-1 flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-[10px] py-1 pl-1 text-left hover:bg-off-white/60 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <span className="flex items-center gap-1 text-body-m text-indigo-black">
+              {label}
+              <ChevronRight aria-hidden="true" width={14} height={14} className="shrink-0 text-violet" />
+            </span>
+            {sub ? <span className="text-[13px] leading-[18px] text-indigo-black/70">{sub}</span> : null}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="text-body-m text-indigo-black">{label}</span>
+            {sub ? <span className="text-[13px] leading-[18px] text-indigo-black/70">{sub}</span> : null}
+          </div>
+        )}
         {action}
         <label
           className={cn(
