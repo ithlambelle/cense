@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { GroupHeading, ReadRow, TotalRow } from "@/components/your-money/parts";
 import { BACK_CONTROL } from "@/components/ui/app-header";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button, ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { SENSITIVE, track } from "@/lib/analytics";
 import type { Goal } from "@/lib/api/goals";
@@ -16,7 +16,7 @@ import { formatIsoDate } from "@/lib/dates";
 import { PLAN_COPY } from "@/lib/goals/copy";
 import type { PlanSummary } from "@/lib/goals/plan";
 import { moneyAmount } from "@/lib/money";
-import { ROUTES, signInPath } from "@/lib/routes";
+import { ROUTES, signInPath, startGoalPath, startPlanPath } from "@/lib/routes";
 import { MAX_MONTHLY_CENTS } from "@/lib/safe-to-spend/compute";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { cn } from "@/lib/utils";
@@ -35,13 +35,19 @@ export function YourPlan({
   previousSetAsideCents,
   summary,
   autopayHref = null,
+  fromAccount = false,
 }: {
   goal: Goal;
   // Pay off my card's step: autopay setup for an approved card without it.
   autopayHref?: string | null;
   previousSetAsideCents: number;
   summary: PlanSummary;
+  // Opened from Profile's Goal and plan row: Back and Edit keep the flag, and
+  // the last button returns to Profile instead of Home.
+  fromAccount?: boolean;
 }) {
+  const exit = fromAccount ? ROUTES.settings : ROUTES.home;
+  const editHref = startGoalPath(undefined, fromAccount);
   const router = useRouter();
   const isMounted = useIsMounted();
   const [pending, setPending] = useState(false);
@@ -52,10 +58,14 @@ export function YourPlan({
   const replaces = previousSetAsideCents > 0 && previousSetAsideCents !== monthlyCents;
   const short = summary.leftCents !== null && summary.leftCents < 0;
   const card = goal.preset === "pay_off_card";
+  // Accepted and still in force: the set-aside is what this plan wrote. Seen
+  // again later (Profile, Home's See your plan), it says so and Done leaves,
+  // instead of asking to accept it a second time.
+  const saved = goal.acceptedMonthlyCents === monthlyCents && previousSetAsideCents === monthlyCents;
 
   function done() {
     track("goal_plan_saved", { preset: goal.preset });
-    router.replace(ROUTES.home);
+    router.replace(exit);
   }
 
   async function accept() {
@@ -68,12 +78,12 @@ export function YourPlan({
       track("goal_plan_saved", { preset: goal.preset });
       // Home, where safe to spend now leaves the set-aside out. Replace: the
       // plan is saved, so Back never reopens it.
-      router.replace(ROUTES.home);
+      router.replace(exit);
       router.refresh();
       return;
     }
     setPending(false);
-    if (result.kind === "signed-out") return router.replace(signInPath(ROUTES.startPlan));
+    if (result.kind === "signed-out") return router.replace(signInPath(startPlanPath(fromAccount)));
     // Saved again in another tab: show that plan instead of accepting it unseen.
     if (result.code === "plan_changed") {
       setError(PLAN_COPY.changed);
@@ -89,7 +99,7 @@ export function YourPlan({
         {/* Back replaces this step with Pick a goal, as the setup questions'
             arrow does, so the steps never stack in history. */}
         <header className="box-content flex h-14 items-center px-6 pt-8">
-          <Link href={ROUTES.startGoal} replace aria-label="Back to Pick a goal" className={cn(BACK_CONTROL, "focus-visible:outline-ring")}>
+          <Link href={editHref} replace aria-label="Back to Pick a goal" className={cn(BACK_CONTROL, "focus-visible:outline-ring")}>
             <Image src="/icons/arrow-left-dark.svg" alt="" width={48} height={48} />
           </Link>
         </header>
@@ -119,7 +129,7 @@ export function YourPlan({
                 <Button type="button" onClick={done}>
                   {PLAN_COPY.cardDone}
                 </Button>
-                <Link href={ROUTES.startGoal} replace className={buttonVariants({ variant: "secondary" })}>
+                <Link href={editHref} replace className={buttonVariants({ variant: "secondary" })}>
                   {PLAN_COPY.edit}
                 </Link>
               </div>
@@ -138,16 +148,24 @@ export function YourPlan({
                 </ul>
               </section>
 
+              {saved ? <p className="text-body-s text-indigo-black/70">{PLAN_COPY.saved}</p> : null}
               {replaces ? <p className={cn(SENSITIVE, "text-body-s text-indigo-black/70")}>{PLAN_COPY.replaces(moneyAmount(previousSetAsideCents))}</p> : null}
               {tooMuch ? <ErrorMessage>{PLAN_COPY.tooMuch}</ErrorMessage> : null}
 
               <div className="flex-1" />
               {error ? <ErrorMessage>{error}</ErrorMessage> : null}
               <div className="flex flex-col gap-2">
-                <Button type="button" pending={pending} disabled={tooMuch} onClick={accept}>
-                  {PLAN_COPY.accept}
-                </Button>
-                <Link href={ROUTES.startGoal} replace className={buttonVariants({ variant: "secondary" })}>
+                {saved ? (
+                  <Link href={exit} replace className={buttonVariants()}>
+                    {PLAN_COPY.done}
+                    <ButtonChevron />
+                  </Link>
+                ) : (
+                  <Button type="button" pending={pending} disabled={tooMuch} onClick={accept}>
+                    {PLAN_COPY.accept}
+                  </Button>
+                )}
+                <Link href={editHref} replace className={buttonVariants({ variant: "secondary" })}>
                   {PLAN_COPY.edit}
                 </Link>
               </div>
