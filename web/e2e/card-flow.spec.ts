@@ -88,6 +88,8 @@ test("no credit, turned down: secured cards first, each explained, Penny one tap
   // Turned down for a card: the denial plan offers a secured card to this student.
   const denied = await track(page, { id: "capital-one-quicksilver-students", name: "Quicksilver Rewards for Students" }, "rejected");
   await page.goto(`/denied/plan?application=${denied}`);
+  // Loading the saved plan remounts the screen; wait until its controls are ready.
+  await expect(page.getByRole("button", { name: "Done: Build credit another way", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: /^Build credit another way/ }).click();
   const plan = page.getByText("When you’re ready, no rush:").locator("xpath=..");
   await expect(plan.getByText(/^A secured card\./)).toBeVisible();
@@ -129,6 +131,8 @@ test("has a card, turned down: not steered to a secured card, neutral Home words
   // The denial plan: three options, each a link that goes somewhere, and no
   // secured card, which Your match does not lead with for this student.
   await page.goto(`/denied/plan?application=${denied}`);
+  // Loading the saved plan remounts the screen; wait until its controls are ready.
+  await expect(page.getByRole("button", { name: "Done: Build credit another way", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: /^Build credit another way/ }).click();
   const detail = page.getByText("When you’re ready, no rush:").locator("xpath=..");
   await expect(detail.getByRole("listitem")).toHaveCount(3);
@@ -141,6 +145,8 @@ test("has a card, turned down: not steered to a secured card, neutral Home words
   await expect(page.getByRole("heading", { level: 1, name: "Credit" })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("five-step");
+  // Loading the saved plan remounts the screen; wait until its controls are ready.
+  await expect(page.getByRole("button", { name: "Done: Build credit another way", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: /^Build credit another way/ }).click();
   await detail.getByRole("link", { name: "See cards that fit you" }).click();
   await expect(page).toHaveURL(/\/results$/);

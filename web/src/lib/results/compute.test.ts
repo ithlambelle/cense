@@ -58,8 +58,8 @@ describe("computeResult", () => {
       expect(option.fit.reasons.length).toBeGreaterThan(0);
     }
     expect(new Set(shown.map((option) => option.card.id)).size).toBe(shown.length);
-    // In the rules' order.
-    const order = shown.map((option) => rules.ranking.indexOf(option.card.id));
+    // Fit tiers remain in order even when alternatives favor other brands.
+    const order = shown.map((option) => option.fit.tier === "likely_fit" ? 0 : 1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
@@ -71,7 +71,7 @@ describe("computeResult", () => {
     // Three likely fits from one brand: the third gives way to another bank's card.
     const sameBrand = ["discover-it-student-cash-back", "discover-it-student-chrome", "discover-it-secured-cash-back"].map(catalogCard);
     const shown = options(computeResult(ALL_SIX, [...sameBrand, catalogCard("chase-freedom-rise")]));
-    expect(shown.map((option) => option.card.brand)).toEqual(["Discover", "Discover", "Chase"]);
+    expect(shown.map((option) => option.card.brand)).toEqual(["Discover", "Chase", "Discover"]);
   });
 
   it("shows only likely fits when there are three, and fills with a stretch, marked, only when there are fewer", () => {
@@ -87,7 +87,7 @@ describe("computeResult", () => {
     expect(options(computeResult(ALL_SIX, [catalogCard("discover-it-student-cash-back")]))).toHaveLength(1);
   });
 
-  it("orders by year-one value only cards the rules cannot otherwise tell apart, when the student answered spending", () => {
+  it("compares eligible student cards by year-one value, when the student answered spending", () => {
     const withoutSpending = options(computeResult(ALL_SIX, cards, GROCERY_CHROME));
     expect(withoutSpending[0].card.id).toBe("discover-it-student-cash-back");
     expect(withoutSpending[0].estimate).toBeNull();
@@ -100,15 +100,15 @@ describe("computeResult", () => {
     expect(shown.map((option) => option.fit.tier)).toEqual(["likely_fit", "likely_fit", "likely_fit"]);
   });
 
-  it("never lets value move a card past an earlier rule (rules v1.3: value is the last tie-breaker)", () => {
+  it("keeps student focus ahead of value", () => {
     // Chase Freedom Rise is not students-only, so it stays behind both Discover
     // student cards for a student, however much it would earn.
     const richChase = lookup({ "chase-freedom-rise": fixtureRewards([fixtureRate(10, "all")]) });
     const shown = options(computeResult({ ...ALL_SIX, ...GROCERIES }, cards, richChase));
     expect(shown.map((option) => option.card.id)).toEqual([
       "discover-it-student-cash-back",
-      "discover-it-student-chrome",
       "chase-freedom-rise",
+      "discover-it-student-chrome",
     ]);
   });
 

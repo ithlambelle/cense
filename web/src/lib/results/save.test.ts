@@ -57,10 +57,29 @@ describe("recommendationRecord", () => {
     expect(recommendationRecord(ALL_SIX, cards, GROCERY_CHROME)?.p_card_id).toBe("discover-it-student-cash-back");
   });
 
+  it("saves the displayed alternatives in order, not the first three ranked cards", () => {
+    const base = cards.find((card) => card.id === "discover-it-student-cash-back")!;
+    const catalog = [
+      { ...base, id: "a-1", brand: "A" },
+      { ...base, id: "a-2", brand: "A" },
+      { ...base, id: "a-3", brand: "A" },
+      { ...base, id: "b-1", brand: "B" },
+    ];
+    const rewards = () => null;
+    const record = recommendationRecord(ALL_SIX, catalog, rewards)!;
+    const view = computeResult(ALL_SIX, catalog, rewards);
+    if (view.kind !== "match") throw new Error("expected a match");
+    const displayed = view.options.map((option) => option.card.id);
+    expect(displayed).not.toEqual(record.p_result_snapshot.ranking.slice(0, 3));
+    expect(record.p_result_snapshot.displayedCardIds).toEqual(displayed);
+    expect(displayed[0]).toBe(record.p_card_id);
+  });
+
   it("saves no card as not_yet with the income gate's reason", () => {
     const record = recommendationRecord({ ...ALL_SIX, incomeBand: "none" }, cards);
     expect(record?.p_card_id).toBeNull();
     expect(record?.p_fit_tier).toBe("not_yet");
+    expect(record?.p_result_snapshot.displayedCardIds).toEqual([]);
     expect(record?.p_reason).toBe(record?.p_result_snapshot.noCardReason?.reason);
   });
 });
@@ -101,6 +120,14 @@ describe("alreadySaved", () => {
     expect(alreadySaved({ ...same, rules_version: "fit-rules v1.1" }, record)).toBe(false);
     expect(alreadySaved({ ...same, card_data_version: "cards-000000000000" }, record)).toBe(false);
     expect(alreadySaved(null, record)).toBe(false);
+  });
+
+  it("records display changes and upgrades old snapshots once without duplicating reloads", () => {
+    const { displayedCardIds: omitted, ...legacy } = record.p_result_snapshot;
+    expect(omitted.length).toBeGreaterThan(0);
+    expect(alreadySaved({ ...same, result_snapshot: legacy }, record)).toBe(false);
+    expect(alreadySaved({ ...same, result_snapshot: { ...record.p_result_snapshot, displayedCardIds: [] } }, record)).toBe(false);
+    expect(alreadySaved(same, record)).toBe(true);
   });
 
   it("does not match the same answers once a card the student has is left out", () => {

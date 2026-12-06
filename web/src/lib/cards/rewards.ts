@@ -1,7 +1,7 @@
 // What each card in the catalog earns and its sign-up bonus, for the card's
 // page and for estimating a student's first-year value (Ben, Oct 29). Kept
 // apart from cards.json like deposit.ts: they never change a card's tier. Since
-// fit rules v1.3 the first-year value built from them breaks the last ties in
+// fit rules v1.3 the first-year value built from them helps determine
 // the card order, so save.ts hashes them into card_data_version: editing a rate
 // or bonus changes it.
 //

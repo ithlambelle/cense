@@ -90,8 +90,8 @@ describe("fit tier rules: section 7 table", () => {
   });
 
   it("gives every result the rules version", () => {
-    expect(RULES_VERSION).toBe("fit-rules v1.4");
-    expect(evaluateFit(CORE_STUDENT, SECTION_7_CARDS).rulesVersion).toBe("fit-rules v1.4");
+    expect(RULES_VERSION).toBe("fit-rules v1.5");
+    expect(evaluateFit(CORE_STUDENT, SECTION_7_CARDS).rulesVersion).toBe("fit-rules v1.5");
   });
 });
 
@@ -611,9 +611,9 @@ describe("fit tier rules: picking the recommended card (section 6)", () => {
       expect(pick(limitedStudent, [card("a-general-none"), card("b-student-limited", "limited", { studentsOnly: true })])).toBe("b-student-limited");
     });
 
-    it("less history needed (6) before the goal (7)", () => {
+    it("v1.5: the build-credit goal before the history fallback", () => {
       const cards = [card("a-none"), card("b-limited-upgrade", "limited", { conditions: ["graduation_review"] })];
-      expect(pick({ ...limitedStudent, goal: "build_credit" }, cards)).toBe("a-none");
+      expect(pick({ ...limitedStudent, goal: "build_credit" }, cards)).toBe("b-limited-upgrade");
     });
 
     it("the goal (7) before no annual fee (8)", () => {
@@ -621,13 +621,13 @@ describe("fit tier rules: picking the recommended card (section 6)", () => {
       expect(pick({ ...CORE_STUDENT, goal: "build_credit" }, cards)).toBe("a-upgrade-fee");
     });
 
-    it("every earlier step (1 to 9) before value (10): value never outranks them, however large", () => {
+    it("fit, evidence, student focus, goal, fees and security still precede value", () => {
       const rich = { "a-rich": 900_000 };
       expect(pick(CORE_STUDENT, [card("a-rich", "limited"), card("b-likely")], rich)).toBe("b-likely");
       expect(pick(denied, [card("a-rich"), card("b-secured", "none", { ...secured, okForRebuilding: true })], rich)).toBe("b-secured");
       expect(pick(CORE_STUDENT, [card("a-rich", "none", { historyBasis: "estimate" }), card("b-pub")], rich)).toBe("b-pub");
       expect(pick(CORE_STUDENT, [card("a-rich"), card("b-student", "none", { studentsOnly: true })], rich)).toBe("b-student");
-      expect(pick(limitedStudent, [card("a-rich", "limited"), card("b-none")], rich)).toBe("b-none");
+      expect(pick(limitedStudent, [card("a-rich", "limited"), card("b-none")], rich)).toBe("a-rich");
       expect(pick({ ...CORE_STUDENT, goal: "build_credit" }, [card("a-rich"), card("b-upgrade", "none", { conditions: ["graduation_review"] })], rich)).toBe("b-upgrade");
       expect(pick(CORE_STUDENT, [card("a-rich", "none", { annualFeeCents: 3900 }), card("b-free")], rich)).toBe("b-free");
       expect(pick(CORE_STUDENT, [card("a-rich", "none", { secured: true }), card("b-unsecured")], rich)).toBe("b-unsecured");

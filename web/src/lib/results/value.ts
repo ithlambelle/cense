@@ -3,8 +3,7 @@ import type { QuizAnswers } from "../quiz/questions";
 import { spendingFromAnswers, type SpendingBand } from "../quiz/spending";
 
 // Estimated value in a card's first year, from the spending question (Ben,
-// 2026-11-07). It is the last tie-breaker in the pick order (fit rules v1.3),
-// ordering only cards the rules cannot otherwise tell apart, and the "About $X
+// 2026-11-07). It contributes to the ranking and supplies the "About $X
 // in your first year" line on the result. It never
 // decides fit. Pure: whole cents out, nothing read or saved here.
 //
