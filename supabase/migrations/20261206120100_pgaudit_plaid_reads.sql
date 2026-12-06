@@ -44,6 +44,3 @@ alter default privileges in schema plaid grant select on tables to cense_audit_r
 alter role postgres set pgaudit.role = 'cense_audit_reads';
 alter role cense_analytics set pgaudit.role = 'cense_audit_reads';
 alter role cense_analytics set pgaudit.log = 'read';
--- Each log line names the table and leaves out the statement's parameters.
-alter role postgres set pgaudit.log_parameter = off;
-alter role cense_analytics set pgaudit.log_parameter = off;
