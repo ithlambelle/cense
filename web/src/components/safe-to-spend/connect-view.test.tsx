@@ -34,11 +34,26 @@ describe("ConnectView", () => {
     ]);
   });
 
+  it("says the bank sign-in goes through Plaid or the bank, never Cense, under the button with Secured by Plaid (Ben, Dec 4)", () => {
+    render(<ConnectView sandbox={false} />);
+    const trust = screen.getByText("You sign in to your bank through Plaid or your bank, never Cense.");
+    expect(trust.previousElementSibling?.textContent).toBe("Secured by Plaid.");
+  });
+
+  it("links Plaid's End User Privacy Policy before Link opens, in a new tab", () => {
+    render(<ConnectView sandbox={false} />);
+    const link = screen.getByRole("link", { name: "How Plaid handles your data" });
+    expect(link.getAttribute("href")).toBe("https://plaid.com/legal/#end-user-privacy-policy");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
   it("offers Link your bank, Skip for now to Home, and no back arrow", () => {
     render(<ConnectView sandbox />);
     expect(screen.getByRole("button", { name: "Link your bank" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Skip for now" }).getAttribute("href")).toBe("/home");
-    expect(screen.getAllByRole("link")).toHaveLength(1);
+    // One way on in the app (Skip for now); the other link is Plaid's privacy policy.
+    expect(screen.getAllByRole("link").filter((link) => link.textContent !== "How Plaid handles your data")).toHaveLength(1);
   });
 
   it("draws Skip for now 36px tall with a tap area 4px beyond it above and below (44px)", () => {
@@ -94,7 +109,8 @@ describe("ConnectView on first sign-in (E1)", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Link your bank");
     expect(screen.getByRole("button", { name: "Link your bank" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Skip for now" }).getAttribute("href")).toBe("/start/next-step");
-    expect(screen.getAllByRole("link")).toHaveLength(1);
+    // One way on in the app (Skip for now); the other link is Plaid's privacy policy.
+    expect(screen.getAllByRole("link").filter((link) => link.textContent !== "How Plaid handles your data")).toHaveLength(1);
   });
 
   it("still sends a student who links a bank where linking leads today: Penny reading the bank", async () => {

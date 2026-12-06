@@ -13,6 +13,8 @@ import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import { emergencyTargetCents, nextStep, nextStepInputs, NEXT_STEP_IDS, type NextStepInputs } from "./next-step";
 
 type Bank = NonNullable<NextStepInputs["bank"]>;
+// A student who may link a bank: always exactly one step.
+type Linkable = NextStepInputs & { canLink: true };
 
 // A student past every rule: bank read and checked, money in above money out,
 // $1,500 in savings over a $1,000 cushion, a card on the bank, no tracked cards.
@@ -24,14 +26,14 @@ const BANK: Bank = {
   savingsCents: 150_000,
   hasCardAccount: true,
 };
-const DONE: NextStepInputs = { bank: BANK, approvedCards: [], cardTracked: false, quiz: "unfinished", goal: null };
-const with_ = (bank: Partial<Bank>, rest: Partial<NextStepInputs> = {}): NextStepInputs => ({ ...DONE, ...rest, bank: { ...BANK, ...bank } });
+const DONE: Linkable = { bank: BANK, canLink: true, approvedCards: [], cardTracked: false, quiz: "unfinished", goal: null };
+const with_ = (bank: Partial<Bank>, rest: Partial<Linkable> = {}): Linkable => ({ ...DONE, ...rest, bank: { ...BANK, ...bank } });
 
 const CARD_A = "00000000-0000-4000-8000-00000000000a";
 const CARD_B = "00000000-0000-4000-8000-00000000000b";
 
 describe("nextStep: each rule's trigger", () => {
-  it.each<[string, NextStepInputs, string, string, string]>([
+  it.each<[string, Linkable, string, string, string]>([
     ["1 no bank linked", { ...DONE, bank: null }, "link_bank", "Link your bank", "/safe-to-spend/connect"],
     ["2 the bank is linked but not read yet", with_({ answered: false, budgetChecked: false, lastMonth: null }), "check_budget", "Read my bank", "/safe-to-spend/reading"],
     ["2 read but not confirmed", with_({ budgetChecked: false }), "check_budget", "Check what Penny found", "/safe-to-spend/reading"],
@@ -63,8 +65,9 @@ describe("nextStep: each rule's trigger", () => {
 
 describe("nextStep: order", () => {
   // Every trigger at once, then each removed in turn: the next one in order answers.
-  const ALL: NextStepInputs = {
+  const ALL: Linkable = {
     bank: { answered: false, budgetChecked: false, lastMonth: { incomeCents: 0, spentCents: 50_000 }, essentialsCents: 0, savingsCents: null, hasCardAccount: false },
+    canLink: true,
     approvedCards: [{ applicationId: CARD_A, name: "Card A", autopay: "off" }],
     cardTracked: false,
     quiz: "unfinished",
@@ -197,6 +200,72 @@ describe("nextStep: edges", () => {
   });
 });
 
+// Production, outside the bank pilot or with no room left (Ben, Dec 4): no
+// bank and none can be linked yet. The same rules in the same order, skipping
+// every step that needs a bank: Link your bank, the bank's own steps, and
+// goals (Pick a goal and Your plan start from the bank).
+describe("nextStep: a student who cannot link a bank yet", () => {
+  const NO_LINK: NextStepInputs = { ...DONE, bank: null, canLink: false };
+
+  it("never offers Link your bank; offers the card quiz, without mentioning a bank", () => {
+    const step = nextStep(NO_LINK);
+    expect(step?.id).toBe("find_a_card");
+    expect(step?.action).toEqual({ label: "Take the card quiz", href: "/quiz" });
+    expect(step?.why).toBe("A card used lightly and paid in full builds your credit history.");
+    expect(step?.why).not.toMatch(/bank/i);
+  });
+
+  it("follows the quiz: its matches, or why none fits yet", () => {
+    expect(nextStep({ ...NO_LINK, quiz: "match" })?.action).toEqual({ label: "See your matches", href: "/results" });
+    expect(nextStep({ ...NO_LINK, quiz: "no_card" })?.action).toEqual({ label: "See why", href: "/results" });
+  });
+
+  it("keeps the order: a card without autopay before a card search", () => {
+    const step = nextStep({ ...NO_LINK, approvedCards: [{ applicationId: CARD_A, name: "Card A", autopay: "off" }], cardTracked: true });
+    expect(step?.id).toBe("turn_on_autopay");
+    expect(step?.action.href).toBe(`/applications/${CARD_A}/setup/autopay`);
+  });
+
+  it("has no step once a card is tracked and autopay is on, rather than one that needs a bank", () => {
+    expect(nextStep({ ...NO_LINK, cardTracked: true })).toBeNull();
+    expect(nextStep({ ...NO_LINK, cardTracked: true, approvedCards: [{ applicationId: CARD_A, name: "A", autopay: "on" }] })).toBeNull();
+    expect(nextStep({ ...NO_LINK, cardTracked: true, goal: { preset: "trip", name: "Trip", accepted: false } })).toBeNull();
+  });
+
+  it("never offers a step that needs a bank", () => {
+    const bankSteps = new Set(["link_bank", "check_budget", "cover_essentials", "start_emergency_fund", "your_goals"]);
+    for (const quiz of ["unfinished", "match", "no_card"] as const) {
+      for (const cardTracked of [false, true]) {
+        const id = nextStep({ ...NO_LINK, quiz, cardTracked })?.id;
+        expect(id === undefined || !bankSteps.has(id)).toBe(true);
+      }
+    }
+  });
+
+  it("a pilot student with no bank still gets Link your bank first, as before", () => {
+    expect(nextStep({ ...DONE, bank: null }).id).toBe("link_bank");
+  });
+
+  it("over every combination: one step whenever there is a bank or Link, never a bank step without a bank, and no bank in the card step's why", () => {
+    const banks = [null, BANK, { ...BANK, answered: false }, { ...BANK, hasCardAccount: false }, { ...BANK, savingsCents: null }];
+    const cards: NextStepInputs["approvedCards"][] = [[], [{ applicationId: "a", name: "A", autopay: "off" }], [{ applicationId: "a", name: "A", autopay: "unknown" }]];
+    const goals: NextStepInputs["goal"][] = [null, { preset: "trip", name: "Trip", accepted: false }, { preset: "emergency_fund", name: "E", accepted: true }];
+    const bankSteps = new Set(["link_bank", "check_budget", "cover_essentials", "start_emergency_fund", "your_goals"]);
+    for (const bank of banks) for (const canLink of [true, false]) for (const approvedCards of cards) for (const cardTracked of [true, false])
+      for (const quiz of ["unfinished", "match", "no_card"] as const) for (const goal of goals) {
+        const step = nextStep({ bank, canLink, approvedCards, cardTracked, quiz, goal });
+        if (bank || canLink) expect(step).not.toBeNull();
+        if (!bank && step) expect(bankSteps.has(step.id) && !(canLink && step.id === "link_bank")).toBe(false);
+        if (step?.id === "find_a_card" && !bank) expect(step.why).not.toMatch(/bank/i);
+      }
+  });
+
+  it("a linked bank's steps do not depend on whether another link could be made", () => {
+    expect(nextStep({ ...with_({ budgetChecked: false }), canLink: false })?.id).toBe("check_budget");
+    expect(nextStep({ ...DONE, canLink: false })?.id).toBe("your_goals");
+  });
+});
+
 describe("nextStepInputs", () => {
   const app = (id: string, status: Application["status"]): Application => ({
     id,
@@ -224,7 +293,7 @@ describe("nextStepInputs", () => {
   const line = (amountCents: number) => ({ key: "x", label: "x", group: "need" as const, amountCents, bankCents: amountCents, typed: false, recurrence: null });
   const budget = { hasBankData: true, income: line(180_000), needs: [line(65_000), line(27_500)], wants: [line(13_200)], saving: line(16_667) } as unknown as Budget;
   const goal = { preset: "emergency_fund", name: "Emergency fund", acceptedMonthlyCents: null } as Goal;
-  const base = { safeToSpend: money, budgetChecked: true, lastMonth: null, applications: [], approvedCards: [], leadingCardId: null, quiz: "unfinished" as const, goal: null };
+  const base = { safeToSpend: money, canLink: true, budgetChecked: true, lastMonth: null, applications: [], approvedCards: [], leadingCardId: null, quiz: "unfinished" as const, goal: null };
 
   it("adds savings accounts, essentials without tuition, and money out without the set-aside", () => {
     const inputs = nextStepInputs({ ...base, lastMonth: budget, goal });
@@ -246,6 +315,7 @@ describe("nextStepInputs", () => {
     expect(inputs.bank?.hasCardAccount).toBe(false);
     expect(inputs.bank?.lastMonth).toBeNull();
     expect(nextStepInputs({ ...base, safeToSpend: null }).bank).toBeNull();
+    expect(nextStepInputs({ ...base, safeToSpend: null, canLink: false }).canLink).toBe(false);
   });
 
   it("keeps approved cards in the tracked order with Coming up's names and autopay, leaving out the one Home leads with", () => {
