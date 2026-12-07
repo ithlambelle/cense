@@ -1230,6 +1230,32 @@ components:
                 - amountCents
               additionalProperties: false
             - type: "null"
+        lookAhead:
+          type:
+            - object
+            - "null"
+          properties:
+            through:
+              type: string
+              format: date
+            days:
+              type: integer
+            payInCents:
+              type: integer
+            billsCents:
+              type: integer
+            setAsideCents:
+              type: integer
+            leftCents:
+              type: integer
+          required:
+            - through
+            - days
+            - payInCents
+            - billsCents
+            - setAsideCents
+            - leftCents
+          additionalProperties: false
         beyondCushionCents:
           type:
             - integer
@@ -1266,6 +1292,7 @@ components:
         - windowLeftCents
         - safetyDailyCents
         - protecting
+        - lookAhead
         - beyondCushionCents
         - spentThisMonthCents
         - overPaceCents

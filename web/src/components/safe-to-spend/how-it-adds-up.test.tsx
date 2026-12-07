@@ -222,7 +222,7 @@ describe("How it adds up, v2", () => {
     ]);
     // Cushion 51,407¢ → $514; over pace 30,000 − 4 × 1,348.68 = 24,605¢ → $246.
     // The lowest-pay note first (Ben, Dec 4), at most three notes.
-    expect(notes()).toEqual(["Counted at your lowest pay, so you’re never short. Extra pay is a bonus.", "$514 beyond your bill cushion isn’t counted", "$246 over pace this month"]);
+    expect(notes()).toEqual(["Counted at your lowest pay, so you’re never short. Extra pay is a bonus.", "Your extra $514 stays as a cushion, not spending money", "$246 over pace this month"]);
   });
 
   it("Maya on Dec 31 with $560: the number keeps rent covered and says so", () => {
@@ -230,9 +230,16 @@ describe("How it adds up, v2", () => {
     render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={MAYA_BILLS} today="2026-12-31" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     // The pace stays in view, so the drop to the number is explained.
-    expect(amounts().slice(-2)).toEqual([
+    // Then the cash side, to the tightest day (Jan 7, the day before payday):
+    // $560 − rent $500 − 8 days × $50 ÷ 30.4 ($13.16) = $46.84, ÷ 8 days = $5.85.
+    expect(amounts().slice(-7)).toEqual([
       { label: "Your paceLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
-      { label: "Safe to spendKeeping $500 for rent on Jan 1", value: "$5.85\u00a0a\u00a0day" },
+      { label: "Your cash through Jan 7", value: "Your cash through Jan 7" },
+      { label: "Everyday cash", value: "$560" },
+      { label: "Bills due", value: "−$500" },
+      { label: "Set aside day by daySavings goal", value: "−$13.16" },
+      { label: "Left through Jan 7", value: "$46.84" },
+      { label: "Safe to spendLeft ÷ 8 days", value: "$5.85\u00a0a\u00a0day" },
     ]);
   });
 

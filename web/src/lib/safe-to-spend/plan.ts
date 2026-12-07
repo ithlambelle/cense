@@ -227,6 +227,19 @@ export type Protecting =
 // has not sent enough history yet (right after linking).
 export type IncomeStatus = "found" | "not_found" | "read_failed" | "reading";
 
+export type LookAhead = {
+  // Today through this date, both included: the day cash is tightest.
+  through: string;
+  days: number;
+  // Paychecks expected after today, on or before `through`.
+  payInCents: number;
+  // Bills (answered and found) due today through `through`, not already paid.
+  billsCents: number;
+  // Bills with no date and the savings goal, a little each day, over `days`.
+  setAsideCents: number;
+  leftCents: number;
+};
+
 export type SafeToSpendPlan = {
   model: "v2";
   today: string;
@@ -265,6 +278,12 @@ export type SafeToSpendPlan = {
   safetyDailyCents: number;
   // What the safe number is keeping back, when it is the number.
   protecting: Protecting | null;
+  // The look-ahead's working at its tightest day, when it is the number
+  // (limitedBy "safety"), so How it adds up can show the cash side (Ben, Dec 6:
+  // the step from pace to a lower number was one unexplained line). The rows
+  // add up exactly: cash − cards + pay in − bills − set aside = left, and the
+  // number is left ÷ days, rounded down, never below 0. Null otherwise.
+  lookAhead: LookAhead | null;
   // Cash the pace never touches; null with no income or when not limited by pace.
   beyondCushionCents: number | null;
   spentThisMonthCents: number | null;
@@ -586,8 +605,26 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   // but the goal and bills with no date, taken a little each day, push the
   // number under the pace, the savings goal, then the biggest bill with no date.
   let protecting: Protecting | null = null;
+  let lookAhead: LookAhead | null = null;
   if (limitedBy !== "pace") {
     const tightestDate = addDays(today, tightest);
+    const days = tightest + 1;
+    let payInCents = 0;
+    let billsCents = 0;
+    for (let d = 0; d < days; d += 1) {
+      const date = addDays(today, d);
+      payInCents += moneyIn.get(date) ?? 0;
+      billsCents += (dueOn.get(date) ?? []).reduce((sum, due) => sum + due.amountCents, 0);
+    }
+    // Left is the walk's own bound × days, rounded down; set aside is what
+    // makes the rows add up to it, so no row is worked out a second way.
+    const leftCents = Math.floor(safest * days + 1e-6);
+    if (limitedBy === "safety") {
+      lookAhead = { through: tightestDate, days, payInCents, billsCents, setAsideCents: start + payInCents - billsCents - leftCents, leftCents };
+    }
+    // The bills hold the number down only when, even with nothing set aside
+    // each day, what is left after them would still be under the pace.
+    const billsHoldItDown = paceExact === null || (start + payInCents - billsCents) / days < paceExact;
     // The biggest bill due on or before the tightest day; a tie goes to the later one.
     const biggest = [...dueOn]
       .filter(([date]) => date <= tightestDate)
@@ -601,7 +638,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     const shortWithoutCards = short && cashBound + cardCents / (tightest + 1) < paceExact!;
     if (cashCents < 0) {
       protecting = { kind: "overdrawn", amountCents: -cashCents };
-    } else if (biggest) {
+    } else if (biggest && billsHoldItDown) {
       protecting =
         "bill" in biggest
           ? { kind: "bill", bill: biggest.bill, amountCents: biggest.amountCents, date: biggest.date }
@@ -648,6 +685,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     windowLeftCents: start - heldInWindowCents,
     safetyDailyCents,
     protecting,
+    lookAhead,
     beyondCushionCents: limitedBy === "pace" ? Math.max(0, floorCents(slack)) : null,
     spentThisMonthCents,
     overPaceCents,

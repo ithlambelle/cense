@@ -25,7 +25,7 @@ import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
 import { SENSITIVE } from "@/lib/analytics";
 import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
-import { BILL_COPY, foundBillsLine, incomeLine, PLAN_COPY, perDayLine, planNotes, protectingLine, streamLine } from "@/lib/safe-to-spend/copy";
+import { BILL_COPY, foundBillsLine, incomeLine, lookAheadLeft, lookAheadTitle, PLAN_COPY, perDayLine, planNotes, protectingLine, streamLine } from "@/lib/safe-to-spend/copy";
 import { billCents, billTimesDue, type BillAnswer, type SafeToSpendSum } from "@/lib/safe-to-spend/compute";
 import type { SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 import { cn } from "@/lib/utils";
@@ -59,7 +59,17 @@ function paidBillsLine(bills: BillAnswer[]): string | null {
 type Line = { label: string; sub?: string | null; value: string };
 // pace: shown only when the look-ahead lowered the number below it, so the
 // step from "left each month" to the number is never hidden.
-type Working = { lines: Line[]; total: { label: string; value: string }; pace?: { cents: number; sub: string }; daily: { cents: number; sub: string }; notes: string[] };
+// lookAhead: v2 only, when cash until the tightest day is what lowers the
+// number under the pace: the cash side of the working, so the step from
+// "Your pace" to the number is never one unexplained line (Ben, Dec 6).
+type Working = {
+  lines: Line[];
+  total: { label: string; value: string };
+  pace?: { cents: number; sub: string };
+  lookAhead?: { title: string; lines: Line[]; total: { label: string; value: string } };
+  daily: { cents: number; sub: string };
+  notes: string[];
+};
 
 // The sum's working (today's model).
 function sumWorking(sum: SafeToSpendSum, cardCount: number, bills: BillAnswer[], today: string): Working {
@@ -76,10 +86,24 @@ function sumWorking(sum: SafeToSpendSum, cardCount: number, bills: BillAnswer[],
   };
 }
 
+// Bills with no date (tuition, groceries through the month) and the savings
+// goal, by name: "Groceries and savings goal". Null when none.
+function setAsideLine(plan: SafeToSpendPlan, bills: BillAnswer[]): string | null {
+  const names = bills
+    .filter((answer) => (answer.coveredBy === "me" || answer.coveredBy === "split") && (answer.monthlyCents ?? 0) > 0)
+    .filter((answer) => answer.dueDay === null || !(answer.dueDay >= 1 && answer.dueDay <= 31) || (answer.bill === "groceries" && answer.dueDay === 31))
+    .map((answer) => BILL_COPY[answer.bill].label.toLowerCase());
+  if (plan.savingsMonthlyCents > 0) names.push("savings goal");
+  if (names.length === 0) return null;
+  const line = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
 // The v2 plan's working: every amount is one of its fields. With no paycheck
 // found, pay is $0 and the number is $0 (Ben, Dec 4): cash is never spread.
 function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[]): Working {
   const left = plan.leftMonthlyCents;
+  const lookAhead = plan.limitedBy === "safety" ? plan.lookAhead : null;
   const pay: Line[] = plan.incomeFound
     ? plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) }))
     : [{ label: PLAN_COPY.pay, sub: incomeLine(plan), value: moneyAmount(0) }];
@@ -93,11 +117,26 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[]): Working {
     ],
     total: { label: PLAN_COPY.leftEachMonth, value: signedMoney(left) },
     pace: plan.limitedBy === "safety" && plan.paceDailyCents !== null ? { cents: plan.paceDailyCents, sub: perDayLine(plan.daysPerMonth) } : undefined,
+    lookAhead: lookAhead
+      ? {
+          title: lookAheadTitle(lookAhead.through),
+          lines: [
+            { label: YOUR_MONEY_COPY.cash, value: signedMoney(plan.cashCents) },
+            ...(plan.cardCents !== 0 ? [{ label: YOUR_MONEY_COPY.card, value: minus(plan.cardCents) }] : []),
+            ...(lookAhead.payInCents > 0 ? [{ label: PLAN_COPY.payIn, value: `+${moneyAmount(lookAhead.payInCents)}` }] : []),
+            ...(lookAhead.billsCents > 0 ? [{ label: PLAN_COPY.billsDue, value: minus(lookAhead.billsCents) }] : []),
+            ...(lookAhead.setAsideCents > 0 ? [{ label: PLAN_COPY.setAsideDaily, sub: setAsideLine(plan, bills), value: minus(lookAhead.setAsideCents) }] : []),
+          ],
+          total: { label: lookAheadLeft(lookAhead.through), value: signedMoney(lookAhead.leftCents) },
+        }
+      : undefined,
     daily: {
       cents: plan.dailyCents,
       sub:
         plan.limitedBy === "no_income"
           ? incomeLine(plan)
+          : lookAhead
+            ? perDayLine(lookAhead.days)
           : plan.limitedBy === "safety"
             ? (protectingLine(plan) ?? perDayLine(plan.daysPerMonth))
             : left < 0
@@ -174,6 +213,26 @@ export function HowItAddsUp({
                 {" a day"}
               </span>
             </li>
+          ) : null}
+          {working.lookAhead ? (
+            <>
+              <li className="mt-1 border-t border-white/25 pt-2 pb-1 font-semibold">
+                <span>{working.lookAhead.title}</span>
+              </li>
+              {working.lookAhead.lines.map((line, index) => (
+                <li key={`ahead-${index}-${line.label}`} className="flex items-baseline justify-between gap-3 py-1">
+                  <span className="flex min-w-0 flex-col">
+                    <span>{line.label}</span>
+                    {line.sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>{line.sub}</span> : null}
+                  </span>
+                  <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{line.value}</span>
+                </li>
+              ))}
+              <li className="mt-1 flex items-baseline justify-between gap-3 border-t border-white/25 pt-2 pb-1 font-semibold">
+                <span className="min-w-0">{working.lookAhead.total.label}</span>
+                <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{working.lookAhead.total.value}</span>
+              </li>
+            </>
           ) : null}
           <li className="flex items-baseline justify-between gap-3 py-1">
             <span className="flex min-w-0 flex-col">

@@ -194,6 +194,18 @@ export const safeToSpendPlanSchema = z
         z.strictObject({ kind: z.literal("undated"), bill: billSchema, amountCents: z.int() }),
       ])
       .nullable(),
+    // The look-ahead's working at its tightest day, when it is the number:
+    // cash − cards + payInCents − billsCents − setAsideCents = leftCents, over `days`.
+    lookAhead: z
+      .strictObject({
+        through: isoDate,
+        days: z.int(),
+        payInCents: z.int(),
+        billsCents: z.int(),
+        setAsideCents: z.int(),
+        leftCents: z.int(),
+      })
+      .nullable(),
     // Counted cash the number never uses; null unless the pace is the number.
     beyondCushionCents: z.int().nullable(),
     spentThisMonthCents: z.int().nullable(),

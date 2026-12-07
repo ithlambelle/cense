@@ -120,7 +120,27 @@ export const PLAN_COPY = {
   foundBills: "Bills we found",
   // Ben, Dec 4: "estimate the lowest... and then note that clearly".
   lowestPay: "Counted at your lowest pay, so you’re never short. Extra pay is a bonus.",
+  // The look-ahead's rows (Ben, Dec 6: show why the number is under the pace).
+  payIn: "Pay coming in",
+  billsDue: "Bills due",
+  setAsideDaily: "Set aside day by day",
 } as const;
+
+// "Your cash through Dec 18": the look-ahead's heading, to its tightest day.
+export function lookAheadTitle(through: string): string {
+  return `Your cash through ${shortDate(through)}`;
+}
+
+// "Left through Dec 18".
+export function lookAheadLeft(through: string): string {
+  return `Left through ${shortDate(through)}`;
+}
+
+// Cash the pace never touches (Ben, Dec 6: "beyond your bill cushion" was
+// unclear): "Your extra $258 stays as a cushion, not spending money".
+export function extraCashNote(cents: number): string {
+  return `Your extra ${dollarsDown(cents)} stays as a cushion, not spending money`;
+}
 
 // The detector names a payment sent by transfer "Recurring payment".
 const GENERIC_FOUND = "Recurring payment";
@@ -189,7 +209,7 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   if (plan.protecting?.kind === "overdrawn" && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
   if (plan.incomeFound) notes.push(PLAN_COPY.lowestPay);
   if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS) {
-    notes.push(`${dollarsDown(plan.beyondCushionCents)} beyond your bill cushion isn’t counted`);
+    notes.push(extraCashNote(plan.beyondCushionCents));
   }
   if (plan.overPaceCents !== null && plan.overPaceCents >= OVER_PACE_MIN_CENTS) {
     notes.push(`${dollarsDown(plan.overPaceCents)} over pace this month`);

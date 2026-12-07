@@ -857,3 +857,46 @@ describe("audit of #191", () => {
     expect(spentThisMonth([tx("2026-12-01", 20_000), tx("2026-12-02", 20_000)], [due("rent", 120_000, 1)])).toBe(40_000);
   });
 });
+
+// Ben, Dec 6: the line under the number named rent even when rent was not what
+// held it down, and the step from pace to the number was not shown.
+describe("what the look-ahead shows and names", () => {
+  // $2,000 every two weeks (next Dec 14) = $4,000 a month; rent $50 on the 7th;
+  // saves $1,500. Left = 4,000 − 50 − 1,500 = $2,450; pace = 245,000 ÷ 30.4 =
+  // 8,059.21¢. Cash $1,000. Through Dec 13 (10 days): 100,000 − 5,000 −
+  // 10 × 4,934.21 (the goal a day) = 45,657.9¢ → $45.65 a day, under the pace.
+  const input = {
+    today: "2026-12-04",
+    accounts: [cash(100_000)],
+    bills: [due("rent", 5_000, 7)],
+    savingsMonthlyCents: 150_000,
+    income: [{ name: "Job", familySupport: false, amountCents: 200_000, cadence: "biweekly" as const, nextDate: "2026-12-14" }],
+  };
+
+  it("names the savings goal, not a small bill the cash covers easily", () => {
+    const result = plan(input);
+    expect(result.limitedBy).toBe("safety");
+    expect(result.dailyCents).toBe(4_565);
+    // Without the goal, (100,000 − 5,000) ÷ 10 = $95 a day, over the pace: rent is not the reason.
+    expect(result.protecting).toEqual({ kind: "savings", amountCents: 150_000 });
+  });
+
+  it("shows the cash side to the tightest day, and its rows add up to the number", () => {
+    const { lookAhead, dailyCents, cashCents, cardCents } = plan(input);
+    expect(lookAhead).toEqual({ through: "2026-12-13", days: 10, payInCents: 0, billsCents: 5_000, setAsideCents: 49_343, leftCents: 45_657 });
+    expect(cashCents - cardCents + lookAhead!.payInCents - lookAhead!.billsCents - lookAhead!.setAsideCents).toBe(lookAhead!.leftCents);
+    expect(Math.floor(lookAhead!.leftCents / lookAhead!.days)).toBe(dailyCents);
+  });
+
+  it("still names the bill when the bill is what holds the number down", () => {
+    // Rent $900 on the 7th: (100,000 − 90,000) ÷ 10 = $10 a day, under the pace even with nothing set aside.
+    const result = plan({ ...input, bills: [due("rent", 90_000, 7)] });
+    expect(result.protecting).toEqual({ kind: "bill", bill: "rent", amountCents: 90_000, date: "2026-12-07" });
+  });
+
+  it("has no look-ahead working when the pace is the number", () => {
+    const result = plan({ ...input, accounts: [cash(5_000_000)] });
+    expect(result.limitedBy).toBe("pace");
+    expect(result.lookAhead).toBeNull();
+  });
+});

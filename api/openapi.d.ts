@@ -1303,6 +1303,15 @@ export interface components {
                 bill: "rent" | "phone" | "tuition" | "groceries" | "car";
                 amountCents: number;
             } | null;
+            lookAhead: {
+                /** Format: date */
+                through: string;
+                days: number;
+                payInCents: number;
+                billsCents: number;
+                setAsideCents: number;
+                leftCents: number;
+            } | null;
             beyondCushionCents: number | null;
             spentThisMonthCents: number | null;
             overPaceCents: number | null;
