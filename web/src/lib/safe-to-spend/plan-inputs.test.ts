@@ -202,6 +202,48 @@ describe("pay counts only in accounts that count toward safe to spend", () => {
   });
 });
 
+// Bench of Dec 6, findings 11 and 12: a mortgage, a car loan and an electric
+// bill that varies were never found, so the number was $137.64 a day for a
+// student whose bills take most of the pay.
+describe("loans and utilities that vary are found bills", () => {
+  const months = ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11"];
+  const electric = [6_012, 7_430, 11_250, 15_870, 19_030]; // $60.12 to $190.30
+  const bill = (posted_on: string, amount_cents: number, category: string, category_detailed: string, merchant_name: string | null) =>
+    row(posted_on, amount_cents, { category, category_detailed, merchant_name });
+  const rows = [
+    ...[...months, "2026-12"].map((m) => row(`${m}-01`, -420_000, { merchant_name: "Acme Corp" })),
+    ...[...months, "2026-12"].map((m) => bill(`${m}-05`, 180_000, "LOAN_PAYMENTS", "LOAN_PAYMENTS_MORTGAGE_PAYMENT", "Rocket Mortgage")),
+    ...months.map((m) => bill(`${m}-12`, 42_000, "LOAN_PAYMENTS", "LOAN_PAYMENTS_CAR_PAYMENT", "Toyota Financial")),
+    ...months.map((m, k) => bill(`${m}-18`, electric[k], "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_GAS_AND_ELECTRICITY", "Eversource")),
+    ...months.map((m) => bill(`${m}-21`, 1_549, "ENTERTAINMENT", "ENTERTAINMENT_TV_AND_MOVIES", "Netflix")),
+    // A credit card payment is never a bill: the card balance is already taken off.
+    ...months.map((m) => bill(`${m}-25`, 30_000, "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", "Chase Card")),
+  ];
+  const run = (bills: Parameters<typeof planSafeToSpend>[0]["bills"]) => {
+    const read = incomeFromTransactions(rows, "2026-12-06");
+    return planSafeToSpend({ today: "2026-12-06", accounts: [{ kind: "cash", counted: true, balanceCents: 500_000 }], bills, savingsMonthlyCents: 0, ...read, spentThisMonthCents: null });
+  };
+
+  it("finds the mortgage, the car loan and the electric bill at its recent most, never a card payment", () => {
+    expect(incomeFromTransactions(rows, "2026-12-06").foundBills.map(({ name, amountCents, nextDate }) => [name, amountCents, nextDate])).toEqual([
+      ["Toyota Financial", 42_000, "2026-12-12"],
+      // The most in the three months to Nov 18 (Sep 18 on): $190.30, not the $112.50 median.
+      ["Eversource", 19_030, "2026-12-18"],
+      ["Netflix", 1_549, "2026-12-21"],
+      ["Rocket Mortgage", 180_000, "2027-01-05"],
+    ]);
+  });
+
+  it("the test student: $4,200 − $1,800 − $420 − $190.30 − $15.49 = $1,774.21 a month, $58.36 a day", () => {
+    // 177,421 ÷ 30.4 = 5,836.2¢. Before: Netflix alone, (420,000 − 1,549) ÷ 30.4 = 13,764.8¢.
+    expect(run([])).toMatchObject({ foundBillsMonthlyCents: 242_579, leftMonthlyCents: 177_421, paceDailyCents: 5_836 });
+    // Car answered: the car loan is that answer (its category), counted once. Before: 12,383¢.
+    expect(run([{ bill: "car", coveredBy: "me", monthlyCents: 42_000, dueDay: 12 }])).toMatchObject({
+      billsMonthlyCents: 42_000, foundBillsMonthlyCents: 200_579, leftMonthlyCents: 177_421, paceDailyCents: 5_836,
+    });
+  });
+});
+
 describe("recentPayments", () => {
   // 17 days: rent sent up to 10 days before a due date that is up to 7 days past.
   it("is money out posted in the last 17 days, today included", () => {

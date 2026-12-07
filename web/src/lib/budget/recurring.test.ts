@@ -238,6 +238,29 @@ describe("recurring transaction suggestions", () => {
     expect(new Set(candidates.map(({ key }) => key)).size).toBe(3);
   });
 
+  it("suggests every loan payment but a credit card's, named by its kind when the bank names no one", () => {
+    const dates = ["2026-09-03", "2026-10-03", "2026-11-03"];
+    const loan = (category_detailed: string, merchant_name: string | null, amount_cents: number) =>
+      series(dates, { category: "LOAN_PAYMENTS", category_detailed, merchant_name, amount_cents });
+    expect(detectRecurringTransactions([
+      ...loan("LOAN_PAYMENTS_MORTGAGE_PAYMENT", null, 180000),
+      ...loan("LOAN_PAYMENTS_OTHER_PAYMENT", "Affirm", 4500),
+      ...loan("LOAN_PAYMENTS_PERSONAL_LOAN_PAYMENT", null, 9000),
+      ...loan("LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", "Card payment", 30000),
+    ], "2026-11-11").map(({ name, amountCents }) => [name, amountCents]).sort()).toEqual([
+      ["Affirm", 4500], ["Loan payment", 9000], ["Mortgage payment", 180000],
+    ]);
+  });
+
+  it("reads a utility that varies with use from its dates, at the most of the last three months", () => {
+    const rows = series(["2026-07-18", "2026-08-18", "2026-09-18", "2026-10-19", "2026-11-18"], {
+      category: "RENT_AND_UTILITIES", category_detailed: "RENT_AND_UTILITIES_GAS_AND_ELECTRICITY", merchant_name: "Eversource",
+    }).map((row, k) => ({ ...row, amount_cents: [6012, 7430, 11250, 15870, 19030][k] }));
+    expect(detectRecurringTransactions(rows, "2026-12-06")).toMatchObject([{ cadence: "monthly", amountCents: 19030, nextDate: "2026-12-18" }]);
+    // A subscription whose price jumps is still held to the 30% band.
+    expect(detectRecurringTransactions(rows.map((row) => ({ ...row, category: "ENTERTAINMENT", category_detailed: "ENTERTAINMENT_TV_AND_MOVIES" })), "2026-12-06")).toEqual([]);
+  });
+
   it("suggests student loan payments while excluding credit card payments", () => {
     const dates = ["2026-09-03", "2026-10-03", "2026-11-03"];
     expect(detectRecurringTransactions([

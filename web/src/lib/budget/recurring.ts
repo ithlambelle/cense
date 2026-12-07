@@ -23,7 +23,8 @@ export type RecurringCandidate = {
   // The account it lands in or leaves from: safe to spend counts only pay
   // into accounts that count toward it.
   accountId: string;
-  // Bills: the median amount matched. Income: the typical recent paycheck
+  // Bills: the median amount matched (a utility that varies: the most in the
+  // last three months, variableBill). Income: the typical recent paycheck
   // (payAmounts).
   amountCents: number;
   // Bills: the smallest amount matched (never under 70% of amountCents).
@@ -86,7 +87,17 @@ const NON_BILL_OUTFLOWS = new Set([
   "TRANSFER_OUT_WITHDRAWAL",
 ]);
 const REFERENCE_SUFFIX = /\s+(?:(?:conf(?:irmation)?|ref(?:erence)?|trace)(?:\b|#)|(?:ppd\s+)?id\b).*$/i;
-const STUDENT_LOAN = "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT";
+// Every loan payment is a bill (a mortgage, a car loan, a personal loan, buy
+// now pay later), named by its kind when the bank gives no merchant, except
+// a credit card payment: safe to spend already takes card balances off, so
+// the payment would count twice (bench of Dec 6: a $1,800 mortgage was never
+// found, and the number was $114 a day too high).
+const LOAN_NAMES: Record<string, string> = {
+  LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT: "Student loan payment",
+  LOAN_PAYMENTS_MORTGAGE_PAYMENT: "Mortgage payment",
+  LOAN_PAYMENTS_CAR_PAYMENT: "Car payment",
+};
+const CARD_PAYMENT = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
 const NON_INCOME_TRANSFERS = new Set([
   "TRANSFER_IN_SAVINGS",
   "TRANSFER_IN_INVESTMENT_AND_RETIREMENT_FUNDS",
@@ -182,7 +193,7 @@ export function detectRecurringTransactions(
 
     const kind = row.amount_cents < 0 ? "income" : "bill";
     const amount = Math.abs(row.amount_cents);
-    const studentLoan = row.category === "LOAN_PAYMENTS" && detail === STUDENT_LOAN;
+    const loan = row.category === "LOAN_PAYMENTS" && detail && detail !== CARD_PAYMENT ? (Object.hasOwn(LOAN_NAMES, detail) ? LOAN_NAMES[detail] : "Loan payment") : undefined;
     const deposit = row.category === "TRANSFER_IN" && detail === "TRANSFER_IN_DEPOSIT";
     const description = row.description?.trim().replace(/\s+/g, " ") ?? "";
     let familySupport = false;
@@ -221,14 +232,14 @@ export function detectRecurringTransactions(
         if (namesInstitution(transferParty)) continue;
       }
     } else if ((kind === "income") !== (row.category === "INCOME") ||
-      (row.category === "LOAN_PAYMENTS" && !studentLoan)) {
+      (row.category === "LOAN_PAYMENTS" && !loan)) {
       continue;
     }
-    if (!merchant && !transferParty && kind === "bill" && !studentLoan) continue;
+    if (!merchant && !transferParty && kind === "bill" && !loan) continue;
     seen.add(row.transaction_id);
     const transferName = kind === "income" ? "Family support" : "Recurring payment";
     const name = transferParty && transferParty !== merchant ? transferName : merchant ||
-      (studentLoan ? "Student loan payment" : deposit ? "Deposit" : "Income");
+      (loan ?? (deposit ? "Deposit" : "Income"));
     const knownSource = transferParty || merchant;
     const source = knownSource ? knownSource.normalize("NFKC").toLowerCase() : detail ?? row.category;
     const unnamed = !knownSource;
@@ -446,14 +457,37 @@ function payAmounts(observations: readonly Observed[]): { amountCents: number; l
   return { amountCents: median(regular), lowestCents: Math.min(...regular) };
 }
 
+// Utilities that follow use (the electric bill is $60 in May and $190 in
+// January) come on a steady day for amounts the 30% band rejects (bench of
+// Dec 6). Their schedule is read from the dates alone, and the bill is
+// counted at the most it was in the last three months (VARIABLE_BILL_DAYS
+// before the latest, at least the last three), so it is never short.
+const VARIABLE_BILLS = new Set([
+  "RENT_AND_UTILITIES_GAS_AND_ELECTRICITY",
+  "RENT_AND_UTILITIES_WATER",
+  "RENT_AND_UTILITIES_SEWAGE_AND_WASTE_MANAGEMENT",
+  "RENT_AND_UTILITIES_INTERNET_AND_CABLE",
+  "RENT_AND_UTILITIES_TELEPHONE",
+]);
+const VARIABLE_BILL_DAYS = 92;
+
+function variableBill(observations: readonly Observed[]): { amountCents: number; lowestCents: number } {
+  const last = observations[observations.length - 1];
+  let recent = observations.filter(({ day }) => day >= last.day - VARIABLE_BILL_DAYS);
+  if (recent.length < 3) recent = observations.slice(-3);
+  const amounts = recent.map(({ amount }) => amount);
+  return { amountCents: Math.max(...amounts), lowestCents: Math.min(...amounts) };
+}
+
 // share: how far each amount may be from the median, or null to accept any
 // (lenientIncome, which reads the schedule from dates alone).
 function candidateBase(identity: string, kind: RecurringCandidate["kind"], familySupport: boolean, observations: readonly Observed[], share: number | null) {
   const last = observations[observations.length - 1];
   const amounts = observations.map((row) => row.amount).sort((a, b) => a - b);
   const typical = median(amounts);
-  if (share !== null && amounts.some((amount) => Math.abs(amount - typical) > Math.max(50, typical * share))) return;
-  const pay = kind === "income" ? payAmounts(observations) : { amountCents: typical, lowestCents: amounts[0] };
+  const variable = kind === "bill" && last.detail !== null && VARIABLE_BILLS.has(last.detail);
+  if (share !== null && !variable && amounts.some((amount) => Math.abs(amount - typical) > Math.max(50, typical * share))) return;
+  const pay = kind === "income" ? payAmounts(observations) : variable ? variableBill(observations) : { amountCents: typical, lowestCents: amounts[0] };
   return {
     key: createHash("sha256").update(identity).digest("hex"),
     name: last.name, kind, ...pay, occurrences: observations.length,
