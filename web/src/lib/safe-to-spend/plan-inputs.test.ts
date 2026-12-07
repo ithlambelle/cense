@@ -268,3 +268,33 @@ describe("monthTransactions", () => {
     ]);
   });
 });
+
+// Bench of #191 (Dec 7): pay with no merchant name, named only by the bank's
+// line, was grouped by amount, so a raise split one job in two and the old
+// group looked like it had stopped: "We couldn't find your paycheck".
+describe("pay named only by the bank's line", () => {
+  const line = (merchant: null, description: string) => ({ merchant_name: merchant, description });
+  const fridays = Array.from({ length: 9 }, (_, k) => addDays("2026-08-07", 14 * k)); // Aug 7 to Nov 27
+
+  it("keeps a raise in one stream, counted at the recent low", () => {
+    // $500 × 7 then $800 × 2 (Nov 13, Nov 27). Recent (62 days to Dec 6): Oct 16, Oct 30, Nov 13, Nov 27: 500, 500, 800, 800: lowest $500; next payday Dec 11.
+    const rows = fridays.map((d, k) => row(d, k >= 7 ? -80_000 : -50_000, line(null, "CAMPUS PAYROLL - Payroll Deposit PPD")));
+    expect(incomeFromTransactions(rows, "2026-12-06").income).toMatchObject([{ cadence: "biweekly", amountCents: 50_000, nextDate: "2026-12-11" }]);
+  });
+
+  it("a real weekly campus job named only by its line: counted at the recent low", () => {
+    const pay: [string, number][] = [
+      ["2026-09-03", 9_500], ["2026-09-10", 9_500], ["2026-09-17", 9_500], ["2026-09-24", 9_500], ["2026-10-01", 9_500], ["2026-10-08", 9_500],
+      ["2026-10-15", 23_037], ["2026-10-22", 19_879], ["2026-10-29", 20_330], ["2026-11-05", 18_074], ["2026-11-12", 23_940],
+      ["2026-11-19", 23_940], ["2026-11-24", 27_550], ["2026-12-03", 13_110],
+    ];
+    const rows = pay.map(([date, cents]) => row(date, -cents, line(null, "Bostonuniversity - Payroll Deposit DEPOSIT")));
+    expect(incomeFromTransactions(rows, "2026-12-06").income).toMatchObject([{ cadence: "weekly", amountCents: 13_110, nextDate: "2026-12-10" }]);
+  });
+
+  it("two employers named only by their lines are two streams", () => {
+    const a = fridays.map((d) => row(d, -50_000, line(null, "CAMPUS DINING PAYROLL")));
+    const b = fridays.map((d) => row(addDays(d, 3), -30_000, line(null, "BOOKSTORE INC DIR DEP")));
+    expect(incomeFromTransactions([...a, ...b], "2026-12-06").income).toHaveLength(2);
+  });
+});

@@ -137,6 +137,16 @@ function transferSender(description: string, merchant: string, detail: string | 
   if (merchant && !GENERIC_APP_OR_TRANSFER.test(merchant)) return merchant;
 }
 
+// Generic deposit words that name no payer.
+const GENERIC_LINE_WORDS = /\b(?:direct|dir|dep|deposit|deposits|payroll|pay|ppd|ach|credit|cr|electronic|online|transfer|xfer|from|ref|id|co|entry|descr|des|web|tel|ccd)\b/gi;
+// The payer a bank line names, lower case with digits and references dropped:
+// "BOSTONUNIVERSITY - Payroll Deposit DEPOSIT 12345" is "bostonuniversity".
+// Undefined when only generic deposit words are left.
+export function payerFromLine(line: string): string | undefined {
+  const rest = line.normalize("NFKC").replace(REFERENCE_SUFFIX, "").replace(GENERIC_LINE_WORDS, " ").replace(/[^a-z]+/gi, " ").trim().toLowerCase();
+  return rest.replace(/\s/g, "").length >= 3 ? rest : undefined;
+}
+
 function iso(day: number): string {
   return new Date(day * DAY).toISOString().slice(0, 10);
 }
@@ -240,7 +250,14 @@ export function detectRecurringTransactions(
     const transferName = kind === "income" ? "Family support" : "Recurring payment";
     const name = transferParty && transferParty !== merchant ? transferName : merchant ||
       (loan ?? (deposit ? "Deposit" : "Income"));
-    const knownSource = transferParty || merchant;
+    // Pay with no merchant name is often named only by the bank's line
+    // ("BOSTONUNIVERSITY - Payroll Deposit DEPOSIT"). Grouped by amount, a raise
+    // split one job into two groups and the old one looked like it had stopped
+    // (bench of #191, Dec 7: $0 for a student paid $500 then $800). The line's
+    // payer keeps every paycheck in one group; a generic line ("DIRECT DEPOSIT")
+    // still groups by amount.
+    const linePayer = kind === "income" && !merchant && !transferParty ? payerFromLine(description) : undefined;
+    const knownSource = transferParty || merchant || linePayer;
     const source = knownSource ? knownSource.normalize("NFKC").toLowerCase() : detail ?? row.category;
     const unnamed = !knownSource;
     const identity = JSON.stringify([row.account_id, kind, source, ...(unnamed || familySupport ? [unnamed, familySupport] : [])]);
