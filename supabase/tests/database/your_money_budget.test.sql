@@ -21,45 +21,45 @@ insert into auth.users (id, email) values
 insert into plaid.items (student_id, item_id, token_ciphertext) values
   ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'v1.test'),
   ('e0000000-0000-4000-8000-000000000002', 'item-budget-ben', 'v1.test');
-insert into public.bank_links (student_id, institution_name) values
-  ('e0000000-0000-4000-8000-000000000001', 'First Platypus Bank'),
-  ('e0000000-0000-4000-8000-000000000002', 'First Platypus Bank');
+insert into public.bank_links (student_id) values
+  ('e0000000-0000-4000-8000-000000000001'),
+  ('e0000000-0000-4000-8000-000000000002');
 
 -- ana's last full month (the 10th of it) and this month
 create function pg_temp.last_month(p_day int default 10) returns date language sql as $$
   select (date_trunc('month', current_date) - interval '1 month')::date + (p_day - 1);
 $$;
-insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed) values
-  ('e0000000-0000-4000-8000-000000000001', 'a-groc-1', 'acc', pg_temp.last_month(3), 4000, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-groc-2', 'acc', pg_temp.last_month(20), 2500, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-rest', 'acc', pg_temp.last_month(5), 1800, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-shop', 'acc', pg_temp.last_month(6), 6000, false, 'GENERAL_MERCHANDISE', 'GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-refund', 'acc', pg_temp.last_month(12), -2000, false, 'GENERAL_MERCHANDISE', 'GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-pay', 'acc', pg_temp.last_month(15), -90000, false, 'INCOME', 'INCOME_WAGES'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-pending', 'acc', pg_temp.last_month(28), 999, true, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-nocat', 'acc', pg_temp.last_month(8), 700, false, null, null),
-  ('e0000000-0000-4000-8000-000000000001', 'a-first', 'acc', pg_temp.last_month(1), 100, false, 'TRANSPORTATION', 'TRANSPORTATION_PUBLIC_TRANSIT'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-this-month', 'acc', date_trunc('month', current_date)::date, 5000, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-two-ago', 'acc', (date_trunc('month', current_date) - interval '1 day' * 1 - interval '1 month')::date, 3000, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'),
-  ('e0000000-0000-4000-8000-000000000002', 'b-groc', 'acc', pg_temp.last_month(4), 7700, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES');
+insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed) values
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-groc-1', 'acc', pg_temp.last_month(3), 4000, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-groc-2', 'acc', pg_temp.last_month(20), 2500, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-rest', 'acc', pg_temp.last_month(5), 1800, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-shop', 'acc', pg_temp.last_month(6), 6000, false, 'GENERAL_MERCHANDISE', 'GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-refund', 'acc', pg_temp.last_month(12), -2000, false, 'GENERAL_MERCHANDISE', 'GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-pay', 'acc', pg_temp.last_month(15), -90000, false, 'INCOME', 'INCOME_WAGES'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-pending', 'acc', pg_temp.last_month(28), 999, true, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-nocat', 'acc', pg_temp.last_month(8), 700, false, null, null),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-first', 'acc', pg_temp.last_month(1), 100, false, 'TRANSPORTATION', 'TRANSPORTATION_PUBLIC_TRANSIT'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-this-month', 'acc', date_trunc('month', current_date)::date, 5000, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-two-ago', 'acc', (date_trunc('month', current_date) - interval '1 day' * 1 - interval '1 month')::date, 3000, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'),
+  ('e0000000-0000-4000-8000-000000000002', 'item-budget-ben', 'b-groc', 'acc', pg_temp.last_month(4), 7700, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES');
 -- Money ana sent out (Ben, Nov 15): cash, a payment to a named person and
 -- any payment app payment (a bare "Venmo" or "Zelle", whatever Plaid's
 -- category) are spending; no name, a general transfer that is not a payment
 -- app, a move to savings and a move that lands in her other account
 -- (a PayPal top-up included) are not.
-insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name) values
-  ('e0000000-0000-4000-8000-000000000001', 'a-atm', 'acc', pg_temp.last_month(9), 6000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_WITHDRAWAL', null),
-  ('e0000000-0000-4000-8000-000000000001', 'a-zelle-rent', 'acc', pg_temp.last_month(1), 65000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', 'Zelle to Jordan Lee'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-venmo-bare', 'acc', pg_temp.last_month(11), 2500, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', 'Venmo'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-no-name', 'acc', pg_temp.last_month(13), 1500, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', null),
-  ('e0000000-0000-4000-8000-000000000001', 'a-to-savings', 'acc', pg_temp.last_month(14), 10000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_SAVINGS', 'Savings'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-move-out', 'acc', pg_temp.last_month(16), 30000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', 'Online transfer'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-move-in', 'acc-other', pg_temp.last_month(17), -30000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'Online transfer'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-venmo-acct', 'acc', pg_temp.last_month(5), 1800, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'Venmo'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-zelle-bare', 'acc', pg_temp.last_month(6), 1200, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'Zelle'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-own-move', 'acc', pg_temp.last_month(7), 20000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'Online transfer to CHK 1234'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-paypal-out', 'acc', pg_temp.last_month(19), 4000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'PayPal'),
-  ('e0000000-0000-4000-8000-000000000001', 'a-paypal-in', 'acc-paypal', pg_temp.last_month(20), -4000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'PayPal');
+insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name) values
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-atm', 'acc', pg_temp.last_month(9), 6000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_WITHDRAWAL', null),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-zelle-rent', 'acc', pg_temp.last_month(1), 65000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', 'Zelle to Jordan Lee'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-venmo-bare', 'acc', pg_temp.last_month(11), 2500, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', 'Venmo'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-no-name', 'acc', pg_temp.last_month(13), 1500, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', null),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-to-savings', 'acc', pg_temp.last_month(14), 10000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_SAVINGS', 'Savings'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-move-out', 'acc', pg_temp.last_month(16), 30000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', 'Online transfer'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-move-in', 'acc-other', pg_temp.last_month(17), -30000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'Online transfer'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-venmo-acct', 'acc', pg_temp.last_month(5), 1800, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'Venmo'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-zelle-bare', 'acc', pg_temp.last_month(6), 1200, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'Zelle'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-own-move', 'acc', pg_temp.last_month(7), 20000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'Online transfer to CHK 1234'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-paypal-out', 'acc', pg_temp.last_month(19), 4000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'PayPal'),
+  ('e0000000-0000-4000-8000-000000000001', 'item-budget-ana', 'a-paypal-in', 'acc-paypal', pg_temp.last_month(20), -4000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'PayPal');
 
 -- What anon and students can reach.
 select ok(not has_function_privilege('anon', 'public.spending_by_detailed_category(date)', 'execute'), 'anon cannot read monthly totals');

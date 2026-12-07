@@ -67,7 +67,7 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
     if (outcome.kind === "failed") return done({ kind: "error", text: FAILED });
     if (outcome.kind === "unavailable") return done({ kind: "error", text: UNAVAILABLE });
 
-    const linked = await linkBank(outcome.publicToken);
+    const linked = await linkBank(outcome.publicToken, outcome.institutionId);
     if (linked.kind === "signed-out") return router.replace(signInPath(ROUTES.safeToSpendConnect));
     if (linked.kind === "failed") {
       if (linked.code === "already_linked") return router.replace(ROUTES.safeToSpend);

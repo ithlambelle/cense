@@ -176,8 +176,23 @@ export async function getAccounts(config: PlaidConfig, accessToken: string) {
     { access_token: accessToken },
     z.object({
       accounts: z.array(plaidAccountSchema),
-      item: z.object({ institution_name: z.string().nullable().optional() }),
+      // institution_id: which bank, so the same bank is never linked twice
+      // (Plaid's duplicate Item guidance).
+      item: z.object({ institution_name: z.string().nullable().optional(), institution_id: z.string().nullable().optional() }),
     }),
+  );
+}
+
+// Which bank an Item is at, without reading any product. It still answers
+// when the bank wants a new sign-in, where /accounts/get does not, so it is
+// how the same bank is caught before a second Item is made for it.
+// https://plaid.com/docs/api/items/#itemget
+export async function getItem(config: PlaidConfig, accessToken: string) {
+  return call(
+    config,
+    "/item/get",
+    { access_token: accessToken },
+    z.object({ item: z.object({ institution_id: z.string().nullable().optional(), institution_name: z.string().nullable().optional() }) }),
   );
 }
 

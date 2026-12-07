@@ -186,6 +186,12 @@ export function nextStepInputs({
   quiz: NextStepInputs["quiz"];
   goal: Goal | null;
 }): NextStepInputs {
+  // Savings: what the account is, never whether it counts in safe to spend.
+  // Kind other is every everyday-bank account that is not for spending
+  // (Plaid's savings, money market, CD, HSA; accountKind in
+  // lib/safe-to-spend/compute.ts), and rows read before Dec 4 have it too.
+  // Ticking a savings account does not stop it being savings, and unticking
+  // checking does not make it savings.
   const savings = safeToSpend?.accounts.filter((account) => account.kind === "other") ?? [];
   const spent = lastMonth ? [...lastMonth.needs, ...lastMonth.wants].reduce((sum, line) => sum + line.amountCents, 0) : 0;
   return {

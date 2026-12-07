@@ -308,6 +308,45 @@ describe("nextStepInputs", () => {
     expect(inputs.goal).toEqual({ preset: "emergency_fund", name: "Emergency fund", accepted: false });
   });
 
+  it("savings is the kind of account, whatever counts in safe to spend: a counted money market is savings, an unticked checking is not", () => {
+    const chosen = {
+      ...money,
+      accounts: [
+        { name: "Checking", mask: "0000", kind: "cash", balanceCents: 124_000, counted: false },
+        { name: "Saving", mask: "1111", kind: "other", balanceCents: 50_000, counted: false },
+        { name: "Money market", mask: "2222", kind: "other", balanceCents: 10_000, counted: true },
+        { name: "Card", mask: "3333", kind: "card", balanceCents: 31_000, counted: null },
+      ],
+    } as SafeToSpend;
+    expect(nextStepInputs({ ...base, safeToSpend: chosen }).bank?.savingsCents).toBe(60_000);
+  });
+
+  it("a savings account ticked to count in safe to spend is still seen as savings (walk, Dec 4)", () => {
+    const ticked = {
+      ...money,
+      accounts: [
+        { name: "Checking", mask: "0000", kind: "cash", balanceCents: 64_000, counted: true },
+        { name: "Savings", mask: "1111", kind: "other", balanceCents: 1_550_000, counted: true },
+      ],
+    } as SafeToSpend;
+    const inputs = nextStepInputs({ ...base, safeToSpend: ticked });
+    expect(inputs.bank?.savingsCents).toBe(1_550_000);
+    expect(nextStep(inputs)?.why).not.toMatch(/doesn’t see a savings account/);
+  });
+
+  it("an unticked checking account is never called savings (walk, Dec 4)", () => {
+    const unticked = {
+      ...money,
+      accounts: [{ name: "Checking", mask: "0000", kind: "cash", balanceCents: 64_000, counted: false }],
+    } as SafeToSpend;
+    const inputs = nextStepInputs({ ...base, safeToSpend: unticked });
+    expect(inputs.bank?.savingsCents).toBeNull();
+    const step = nextStep(inputs);
+    expect(step?.id).toBe("start_emergency_fund");
+    expect(step?.why).toMatch(/^Cense doesn’t see a savings account\./);
+    expect(step?.why).not.toMatch(/\$640/);
+  });
+
   it("no savings account is null, not $0; no bank is null; a budget with no bank data is no month", () => {
     const checkingOnly = { ...money, accounts: money.accounts.filter((account) => account.kind === "cash") };
     const inputs = nextStepInputs({ ...base, safeToSpend: checkingOnly, budgetChecked: false, lastMonth: { ...budget, hasBankData: false } });

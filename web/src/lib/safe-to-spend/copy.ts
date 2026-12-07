@@ -68,6 +68,9 @@ export const SAFE_TO_SPEND_COPY = {
   // D4 (Flow D, 709:1427).
   setAsideBody: "Savings or a cushion. We leave this out of your Safe to spend.",
   setAsideLabel: "Set aside each month",
+  // Under a $0 when no account is counted (Ben, Dec 4: one line).
+  noneCounted: "No account counted.",
+  noneCountedLink: "Choose in Profile.",
   reconnect: "Your bank needs you to sign in again.",
   relink: "Your bank connection ended.",
   // Production pilot, no room left for a new link (lib/plaid/offer.ts).
