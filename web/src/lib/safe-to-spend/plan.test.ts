@@ -186,7 +186,7 @@ describe("a bill cushion for a student short of cash", () => {
     // 11,027 ÷ 31 = 355.7 → 356¢ a day, under half the pace. 855 − 356 = 499¢.
     const result = casey("2026-10-31", 90_000, { payments: [] });
     expect(result).toMatchObject({ dailyCents: 499, limitedBy: "pace", cushion: { neededCents: 11_027, dailyCents: 356, readyBy: "2026-11-30" } });
-    expect(planHeadline(result)).toBe("Building a $110 bill cushion by Nov 30");
+    expect(planHeadline(result)).toBe("Building a $110 bill cushion by Nov 30, so bills never wait on payday");
   });
 
   it("following the plan keeps the same amount and date; not spending closes the gap on its own", () => {
@@ -216,7 +216,7 @@ describe("a bill cushion for a student short of cash", () => {
     // The look-ahead, Nov 30 (day 29): (16,000 − 4,000) ÷ 29 = 413.8¢, is lower.
     const result = casey("2026-11-02", 16_000);
     expect(result).toMatchObject({ dailyCents: 413, limitedBy: "safety", cushion: { neededCents: 13_316, dailyCents: 222, readyBy: "2026-12-31" } });
-    expect(planNotes(result)).toContain("Building a $133 bill cushion by Dec 31");
+    expect(planNotes(result)).toContain("Building a $133 bill cushion by Dec 31, so bills never wait on payday");
     // Nov 3 after spending nothing: 13,316 − 855.26 → 12,461¢ (12,874¢ after spending the $4.13).
     expect(casey("2026-11-03", 16_000).cushion?.neededCents).toBe(12_461);
     expect(casey("2026-11-03", 16_000 - 413).cushion?.neededCents).toBe(12_874);
@@ -228,7 +228,7 @@ describe("a bill cushion for a student short of cash", () => {
     // 99,000 − 52 × 32.89 = −99,710.5¢, so $997.11, which would take 6,232 days.
     const result = plan({ today: "2026-12-07", accounts: [cash(0)], bills: [due("rent", 99_000, 8)], income: [{ name: "Job", familySupport: false, amountCents: 100_000, cadence: "monthly", paydayDay: 28, nextDate: "2026-12-28" }] });
     expect(result.cushion).toEqual({ neededCents: 99_711, dailyCents: 16, readyBy: null });
-    expect(planNotes(result)).toContain("Building a $997 bill cushion");
+    expect(planNotes(result)).toContain("Building a $997 bill cushion, so bills never wait on payday");
   });
 
   it("no cushion when cash already carries the pace (Maya, Dec 4)", () => {
@@ -517,7 +517,7 @@ describe("a paycheck that posted early is counted once", () => {
     // 31 = 355.7 → 356¢ a day. 855 − 356 = 499¢, under the look-ahead, so the
     // cushion is what holds the number, and the line says so.
     expect(result).toMatchObject({ dailyCents: 499, limitedBy: "pace", protecting: null, cushion: { neededCents: 11_027, dailyCents: 356, readyBy: "2026-11-30" } });
-    expect(planHeadline(result)).toBe("Building a $110 bill cushion by Nov 30");
+    expect(planHeadline(result)).toBe("Building a $110 bill cushion by Nov 30, so bills never wait on payday");
   });
 });
 

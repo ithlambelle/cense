@@ -7,6 +7,7 @@
 // (PUT /safe-to-spend/answers). Disconnect lives on Accounts (E4), not here.
 import Link from "next/link";
 import { BankUpdateNotice } from "@/components/safe-to-spend/bank-update-notice";
+import { PlanHeadline } from "@/components/safe-to-spend/bill-cushion-info";
 import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -21,7 +22,7 @@ import { parseAmount, refreshBank, saveSafeToSpendAnswers, type SafeToSpendData 
 import { cardNameLine, cardsTotalLine, ordinalDay, YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
-import { BILL_COPY, foundBillsLine, PLAN_COPY, planHeadline, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
+import { BILL_COPY, foundBillsLine, PLAN_COPY, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 import { billTimesDue, computeSafeToSpend, noneCounted, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useNow } from "@/lib/use-now";
@@ -198,7 +199,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
         label={YOUR_MONEY_COPY.todayLabel}
         amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(dailyCents)}
         unit={broken ? undefined : " a day"}
-        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : noneCounted(data.accounts) ? <NoneCounted /> : plan ? planHeadline(plan) : `For the next ${sum.days} days`}
+        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : noneCounted(data.accounts) ? <NoneCounted /> : plan ? <PlanHeadline plan={plan} /> : `For the next ${sum.days} days`}
         // Home's label: the time when read today, the day when not.
         right={broken ? null : <span suppressHydrationWarning>{now && data.refreshedAt ? updatedLabel(data.refreshedAt, now) : ""}</span>}
       >

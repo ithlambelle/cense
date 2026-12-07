@@ -231,7 +231,7 @@ describe("How it adds up, v2", () => {
     // $300 is $259.56 over: "Lowered by $259" replaces "$246 over pace this month".
     // The counted-pay note first (Ben, Dec 4), at most three notes.
     expect(notes()).toEqual([
-      "Counted at a low recent paycheck, so you’re rarely short. Extra pay is a bonus.",
+      "Counted based on a low recent paycheck, so you’re rarely short. Extra pay is a bonus.",
       "Your extra $514 stays as a cushion, not spending money",
       "Lowered by $259 you spent over pace this month",
     ]);
@@ -287,7 +287,7 @@ describe("How it adds up, v2", () => {
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     expect(amounts().slice(-3)).toEqual([
       { label: "Your paceLeft ÷ 30.4 days", value: "$8.55\u00a0a\u00a0day" },
-      { label: "Bill cushionBuilding a $110 bill cushion by Nov 30", value: "−$3.56\u00a0a\u00a0day" },
+      { label: "Bill cushionBuilding a $110 bill cushion by Nov 30, so bills never wait on payday", value: "−$3.56\u00a0a\u00a0day" },
       { label: "Safe to spendYour pace − bill cushion", value: "$4.99\u00a0a\u00a0day" },
     ]);
   });

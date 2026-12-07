@@ -120,8 +120,9 @@ export const PLAN_COPY = {
   foundBills: "Bills we found",
   // Ben, Dec 4: "estimate the lowest... and then note that clearly". Since
   // Dec 7 the counted paycheck is the second lowest of the last two months
-  // (the lowest with fewer than four), so "lowest" and "never" would not be true.
-  lowPay: "Counted at a low recent paycheck, so you’re rarely short. Extra pay is a bonus.",
+  // (the lowest with fewer than four), so "lowest" and "never" would not be
+  // true. Wording exactly as Ben wrote it (Dec 7).
+  lowPay: "Counted based on a low recent paycheck, so you’re rarely short. Extra pay is a bonus.",
   // The look-ahead's rows (Ben, Dec 6: show why the number is under the pace).
   payIn: "Pay coming in",
   billsDue: "Bills due",
@@ -136,12 +137,32 @@ export const PLAN_COPY = {
   paceLessCushion: "Your pace − bill cushion",
 } as const;
 
-// "Building a $180 bill cushion by Dec 31", or null when none is needed.
+// "Building a $180 bill cushion by Dec 31, so bills never wait on payday",
+// or null when none is needed. Ben, Dec 7: "student won't understand what
+// this cushion means. Education must be built in." So the line says why in
+// plain words, and an "i" beside it opens cushionExplainer (BillCushionInfo).
 export function cushionLine(plan: SafeToSpendPlan): string | null {
   const cushion = plan.cushion;
   if (cushion === null) return null;
   const line = `Building a ${dollarsDown(cushion.neededCents)} bill cushion`;
-  return cushion.readyBy === null ? line : `${line} by ${shortDate(cushion.readyBy)}`;
+  return `${cushion.readyBy === null ? line : `${line} by ${shortDate(cushion.readyBy)}`}, so bills never wait on payday`;
+}
+
+// The info button's name and the explainer's title.
+export const CUSHION_INFO_TITLE = "What’s a bill cushion?";
+
+// The explainer behind the "i": what it is, how it is built, why. Three
+// short lines at most (ruthless brevity), every amount one of the plan's own
+// fields, so it never disagrees with the line beside it. Null with no cushion.
+export function cushionExplainer(plan: SafeToSpendPlan): string[] | null {
+  const cushion = plan.cushion;
+  if (cushion === null) return null;
+  const until = cushion.readyBy === null ? "until it’s built" : `until ${shortDate(cushion.readyBy)}`;
+  return [
+    `A ${dollarsDown(cushion.neededCents)} cushion is a little extra kept in your account, so bills due before payday are paid on time.`,
+    `We set aside ${moneyAmount(cushion.dailyCents)} a day ${until}. Then your full pace comes back.`,
+    "So you’re never waiting on a paycheck to pay rent or other bills.",
+  ];
 }
 
 // "$7.20 a day × 25 days": the cushion's part of this month.

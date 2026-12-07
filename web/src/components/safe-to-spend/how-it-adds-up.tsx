@@ -25,6 +25,7 @@
 import ChevronDown from "@gravity-ui/icons/ChevronDown";
 import { useId, useState } from "react";
 
+import { WithCushionInfo } from "@/components/safe-to-spend/bill-cushion-info";
 import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
 import { SENSITIVE } from "@/lib/analytics";
 import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
@@ -294,7 +295,11 @@ export function HowItAddsUp({
             <li className="flex items-baseline justify-between gap-3 py-1">
               <span className="flex min-w-0 flex-col">
                 <span>{PLAN_COPY.billCushion}</span>
-                {working.cushion.sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>{working.cushion.sub}</span> : null}
+                {working.cushion.sub ? (
+                  <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>
+                    {plan ? <WithCushionInfo plan={plan} text={working.cushion.sub} /> : working.cushion.sub}
+                  </span>
+                ) : null}
               </span>
               <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>
                 {minusMoney(working.cushion.cents)}
@@ -322,8 +327,9 @@ export function HowItAddsUp({
         {open && working.notes.length > 0 ? (
           // v2: what the number keeps back or leaves out, at most three lines.
           <ul aria-label={YOUR_MONEY_COPY.aboutNumber} className={cn(SENSITIVE, "mt-1 flex flex-col gap-1 border-t border-white/25 pt-2 pb-1 text-[13px] leading-[18px] text-white/85")}>
+            {/* The cushion line has its "i" here too (Ben, Dec 7: education built in). */}
             {working.notes.map((note) => (
-              <li key={note}>{note}</li>
+              <li key={note}>{plan ? <WithCushionInfo plan={plan} text={note} /> : note}</li>
             ))}
           </ul>
         ) : null}
