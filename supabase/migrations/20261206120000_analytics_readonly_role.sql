@@ -23,7 +23,10 @@
 --
 -- The role is created without login, and no password is in this file (the
 -- repo is public). To use it, an admin runs once in the SQL editor, with a
--- password kept in a password manager:
+-- password kept in a password manager. Run both lines together in one tab:
+-- production logs DDL (log_statement = ddl), and the first line keeps the
+-- password out of the Postgres logs for that session.
+--   set log_statement = 'none';
 --   alter role cense_analytics with login password '<new password>';
 -- To shut it off again: alter role cense_analytics nologin;
 -- Every session is read-only and stops a query after 30 seconds.

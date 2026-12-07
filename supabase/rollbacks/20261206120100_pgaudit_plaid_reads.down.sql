@@ -12,7 +12,8 @@ begin
   end if;
   if exists (select 1 from pg_roles where rolname = 'cense_audit_reads') then
     execute 'alter default privileges in schema plaid revoke select on tables from cense_audit_reads';
-    execute 'drop owned by cense_audit_reads';
+    execute 'revoke all on all tables in schema plaid from cense_audit_reads';
+    execute 'revoke usage on schema plaid from cense_audit_reads';
     execute 'drop role cense_audit_reads';
   end if;
 end

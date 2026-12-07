@@ -69,7 +69,9 @@ create temp table before_counts as
   where date_trunc('week', asked_at) = date_trunc('week', now());
 grant select on before_counts to cense_analytics;
 
--- 5. As cense_analytics.
+-- 5. As cense_analytics. pgTAP lives in the extensions schema, which the
+-- role cannot use on Supabase; this grant is rolled back with the test.
+grant usage on schema extensions to cense_analytics;
 set local role cense_analytics;
 
 select lives_ok($$ select * from analytics.students_by_week $$, 'cense_analytics reads students_by_week');

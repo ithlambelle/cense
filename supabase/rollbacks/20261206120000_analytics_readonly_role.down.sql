@@ -7,7 +7,6 @@ drop schema if exists analytics cascade;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'cense_analytics') then
-    execute 'drop owned by cense_analytics';
     execute 'drop role cense_analytics';
   end if;
 end
