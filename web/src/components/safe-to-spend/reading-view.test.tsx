@@ -91,7 +91,7 @@ describe("ReadingView, Looks right?", () => {
   // Dec 7: no set payday, so the least the student makes comes first.
   it("with money in but no set payday and no answer yet, Looks right asks the least they make, then Pick a goal", async () => {
     markBudgetChecked.mockResolvedValue({ kind: "ok", data: null });
-    const income = { irregular: { averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3 }, leastMonthlyCents: null, paycheckQuestion: null };
+    const income = { irregular: { averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3, suggestedMonthlyCents: 98_000 }, leastMonthlyCents: null, paycheckQuestion: null };
     readBankFindings.mockResolvedValue({ kind: "ok", data: { findings: FINDINGS, answeredFromBank: true, enoughHistory: true, safeToSpend: { answered: true, income }, lastMonth: BUDGET } });
     render(<ReadingView />);
     fireEvent.click(await finished());

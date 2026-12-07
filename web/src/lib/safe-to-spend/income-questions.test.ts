@@ -106,17 +106,38 @@ describe("irregular income: the least you're sure you'll make", () => {
 
   it("shows the average and the lowest of the last 3 full months: $1,210 and $980", () => {
     // (1,240 + 980 + 1,410) ÷ 3 = $1,210 a month on average; October is the lowest.
-    expect(irregularIncome(incomeGroups(dana, today), today, "2026-08-20")).toEqual({ averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3 });
+    expect(irregularIncome(incomeGroups(dana, today), today, "2026-08-20")).toEqual({ averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3, suggestedMonthlyCents: 98_000 });
     const read = incomeFromTransactions(dana, today);
-    expect(answeredIncome(dana, today, read, answers(null)).questions).toEqual({ irregular: { averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3 }, leastMonthlyCents: null, paycheckQuestion: null });
+    expect(answeredIncome(dana, today, read, answers(null)).questions).toEqual({ irregular: { averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3, suggestedMonthlyCents: 98_000 }, leastMonthlyCents: null, paycheckQuestion: null });
   });
 
   it("only months the bank's history covers from their 1st; none when money in is under $50 a month", () => {
     // History from Oct 3: only November is a full month the bank covers.
-    expect(irregularIncome(incomeGroups(dana, today), today, "2026-10-03")).toEqual({ averageMonthlyCents: 141_000, lowestMonthlyCents: 141_000, months: 1 });
+    expect(irregularIncome(incomeGroups(dana, today), today, "2026-10-03")).toEqual({ averageMonthlyCents: 141_000, lowestMonthlyCents: 141_000, months: 1, suggestedMonthlyCents: 141_000 });
     expect(irregularIncome(incomeGroups(dana, today), today, "2026-12-01")).toBeNull();
     const tiny = [row("2026-08-20", 450, "Cafe", { category: "FOOD_AND_DRINK" }), row("2026-10-10", -2_000, null, { category: "TRANSFER_IN", category_detailed: "TRANSFER_IN_ACCOUNT_TRANSFER", description: "ZELLE FROM SAM LEE" })];
     expect(irregularIncome(incomeGroups(tiny, today), today, "2026-08-20")).toBeNull();
+  });
+
+  // Audit, Dec 8: a $0 month prefilled $0, and an aid refund counted as months of pay.
+  it("a month with no money in: the prefill is the lowest month above $0 when 2 had money in, else none", () => {
+    // September $1,240, October nothing, November $1,410: (1,240 + 0 + 1,410) ÷ 3 = $883.33.
+    const gap = dana.filter((r) => !r.posted_on.startsWith("2026-10"));
+    expect(irregularIncome(incomeGroups(gap, today), today, "2026-08-20")).toEqual({ averageMonthlyCents: 88_333, lowestMonthlyCents: 0, months: 3, suggestedMonthlyCents: 124_000 });
+    // November only: $1,410 ÷ 3 = $470, and no prefill.
+    const once = dana.filter((r) => !r.posted_on.startsWith("2026-10") && !r.posted_on.startsWith("2026-09"));
+    expect(irregularIncome(incomeGroups(once, today), today, "2026-08-20")).toEqual({ averageMonthlyCents: 47_000, lowestMonthlyCents: 0, months: 3, suggestedMonthlyCents: null });
+  });
+
+  it("a lump sum is left out: a $2,500 aid refund is not $833 a month", () => {
+    // $2,500 on Sep 3, over 3 × the median of the other months' payouts
+    // ($370: 220, 300, 370, 390, 440, 510 and 160 → 160, 220, 300, 370, 390, 440, 510).
+    const aid = [...dana, row("2026-09-03", -250_000, "Boston University", { description: "BU STUDENT AID REFUND" })];
+    expect(irregularIncome(incomeGroups(aid, today), today, "2026-08-20")).toEqual({ averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3, suggestedMonthlyCents: 98_000 });
+    // $1,000 is not a lump next to $1,200 months of family money: under 3 × $1,200.
+    const family = (date: string, cents: number) => row(date, -cents, null, { category: "TRANSFER_IN", category_detailed: "TRANSFER_IN_ACCOUNT_TRANSFER", description: "ZELLE FROM JANE DOE" });
+    const steady = [dana[0], family("2026-09-02", 120_000), family("2026-10-02", 120_000), family("2026-11-02", 100_000)];
+    expect(irregularIncome(incomeGroups(steady, today), today, "2026-08-20")?.averageMonthlyCents).toBe(113_333);
   });
 
   it("answered with the prefilled $980: a pace from $980, spread over the month, no paycheck expected", () => {

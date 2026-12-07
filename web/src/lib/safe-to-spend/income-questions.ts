@@ -47,7 +47,11 @@ export type IncomeAnswers = {
 };
 
 // Irregular income: the last full months' money in, each month added up.
-export type IrregularIncome = { averageMonthlyCents: number; lowestMonthlyCents: number; months: number };
+// suggestedMonthlyCents is what "the least you're sure you'll make" starts
+// at (audit, Dec 8: a month with no money in prefilled $0): the lowest month,
+// or with a $0 month the lowest month above $0 when at least 2 of the months
+// had money in; else null, and the field starts empty.
+export type IrregularIncome = { averageMonthlyCents: number; lowestMonthlyCents: number; months: number; suggestedMonthlyCents: number | null };
 
 export type PaycheckQuestion =
   | { kind: "confirm"; key: string; name: string; amountCents: number; cadence: PayCadence; cue: PayrollCue }
@@ -56,6 +60,14 @@ export type PaycheckQuestion =
 // The last 3 full months (Ben, Dec 7): long enough that one slow month is
 // not the picture, short enough that last spring's hours are not counted.
 export const IRREGULAR_MONTHS = 3;
+// A lump sum is not a month's pay (audit, Dec 8: a $2,500 aid refund made a
+// student's average $1,000 a month for 3 months): a deposit of at least
+// LUMP_MIN_CENTS that is more than LUMP_SHARE times the median of the other
+// months' deposits is left out of the average and the lowest month.
+// TODO(Ben, pending): spread a lump sum over the term it is for (a semester's
+// aid refund over 4 months) instead of leaving it out.
+export const LUMP_MIN_CENTS = 100_000;
+export const LUMP_SHARE = 3;
 // Under this a month on average (a friend's $20 Venmo now and then), there
 // is no income to ask about. Open to tuning.
 export const IRREGULAR_MIN_MONTHLY_CENTS = 5_000;
@@ -90,16 +102,23 @@ export function irregularIncome(groups: readonly IncomeGroup[], today: string, o
   }
   if (months.length === 0) return null;
   const totals = new Map(months.map((key) => [key, 0]));
-  for (const group of groups) {
-    for (const deposit of group.deposits) {
-      const key = deposit.date.slice(0, 7);
-      if (totals.has(key)) totals.set(key, totals.get(key)! + deposit.amountCents);
+  const deposits = groups.flatMap((group) => group.deposits).filter((deposit) => totals.has(deposit.date.slice(0, 7)));
+  for (const deposit of deposits) {
+    const month = deposit.date.slice(0, 7);
+    if (deposit.amountCents >= LUMP_MIN_CENTS) {
+      const others = deposits.filter((other) => other.date.slice(0, 7) !== month).map((other) => other.amountCents).sort((a, b) => a - b);
+      const median = others.length === 0 ? 0 : others.length % 2 === 1 ? others[(others.length - 1) / 2] : (others[others.length / 2 - 1] + others[others.length / 2]) / 2;
+      if (deposit.amountCents > LUMP_SHARE * median) continue;
     }
+    totals.set(month, totals.get(month)! + deposit.amountCents);
   }
   const values = [...totals.values()];
   const averageMonthlyCents = Math.floor(values.reduce((sum, cents) => sum + cents, 0) / values.length);
   if (averageMonthlyCents < IRREGULAR_MIN_MONTHLY_CENTS) return null;
-  return { averageMonthlyCents, lowestMonthlyCents: Math.min(...values), months: values.length };
+  const lowestMonthlyCents = Math.min(...values);
+  const withIncome = values.filter((cents) => cents > 0);
+  const suggestedMonthlyCents = lowestMonthlyCents > 0 ? lowestMonthlyCents : withIncome.length >= 2 ? Math.min(...withIncome) : null;
+  return { averageMonthlyCents, lowestMonthlyCents, months: values.length, suggestedMonthlyCents };
 }
 
 // The schedule two paychecks from one payer fit, or null when the gap fits

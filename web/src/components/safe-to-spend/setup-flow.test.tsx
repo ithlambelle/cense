@@ -66,7 +66,7 @@ describe("SetupFlow opened from Profile's Budget answers", () => {
 // answers too, so it can be changed there.
 describe("SetupFlow, then the least the student makes", () => {
   const bills = (["rent", "phone", "tuition", "groceries", "car"] as const).map((bill) => ({ bill, coveredBy: "none" as const, monthlyCents: null, dueDay: null }));
-  const income = { irregular: { averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3 }, leastMonthlyCents: 98_000, paycheckQuestion: null };
+  const income = { irregular: { averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3, suggestedMonthlyCents: 98_000 }, leastMonthlyCents: 98_000, paycheckQuestion: null };
 
   it("goes on to the question after saving, from Profile back to Profile after it", async () => {
     saveSafeToSpendAnswers.mockResolvedValue({ kind: "ok", data: { income } });

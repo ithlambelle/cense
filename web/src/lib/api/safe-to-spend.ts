@@ -285,8 +285,11 @@ export const incomeQuestionsSchema = z
     // Money in with no schedule (gig payouts, tips, family money now and
     // then): the average and the lowest of the last full months (up to 3),
     // present only when no paycheck on a schedule is counted.
+    // suggestedMonthlyCents (Dec 8): what the answer starts at, the lowest
+    // month, or the lowest month above $0 when at least 2 had money in; null
+    // starts it empty.
     irregular: z
-      .strictObject({ averageMonthlyCents: z.int().min(0), lowestMonthlyCents: z.int().min(0), months: z.int().min(1).max(3) })
+      .strictObject({ averageMonthlyCents: z.int().min(0), lowestMonthlyCents: z.int().min(0), months: z.int().min(1).max(3), suggestedMonthlyCents: z.int().min(0).nullable() })
       .nullable(),
     // The student's saved answer to "What's the least you're sure you'll make
     // in a month?"; null when not answered.

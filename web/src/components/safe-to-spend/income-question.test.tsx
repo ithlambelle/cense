@@ -20,7 +20,7 @@ import { IncomeQuestion } from "./income-question";
 const KEY = "a".repeat(64);
 const CONFIRM = { kind: "confirm" as const, key: KEY, name: "Campus Cafe", amountCents: 48_000, cadence: "biweekly" as const, cue: "bank_line" as const };
 const FREQUENCY = { kind: "frequency" as const, key: KEY, name: "Acme", amountCents: 61_000, date: "2026-12-04", cue: "both" as const };
-const income = (paycheckQuestion: typeof CONFIRM | typeof FREQUENCY | null, irregular: { averageMonthlyCents: number; lowestMonthlyCents: number; months: number } | null = null, leastMonthlyCents: number | null = null) => ({ irregular, leastMonthlyCents, paycheckQuestion });
+const income = (paycheckQuestion: typeof CONFIRM | typeof FREQUENCY | null, irregular: { averageMonthlyCents: number; lowestMonthlyCents: number; months: number; suggestedMonthlyCents: number | null } | null = null, leastMonthlyCents: number | null = null) => ({ irregular, leastMonthlyCents, paycheckQuestion });
 
 beforeEach(() => savePaycheckAnswer.mockResolvedValue({ kind: "ok", data: {} }));
 afterEach(() => {
@@ -81,7 +81,7 @@ describe("New job? How often are you paid?", () => {
 });
 
 describe("no set payday", () => {
-  const irregular = { averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3 };
+  const irregular = { averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3, suggestedMonthlyCents: 98_000 };
 
   it("not answered yet: one card leading to the question", () => {
     render(<IncomeQuestion income={income(null, irregular)} place="home" />);
@@ -92,7 +92,7 @@ describe("no set payday", () => {
 
   it("the average fell below the answer: the same card asks to update it (audit, Dec 8)", () => {
     // Answered $980; the last 3 months now average $743.33, so $743.33 is what counts.
-    render(<IncomeQuestion income={income(null, { averageMonthlyCents: 74_333, lowestMonthlyCents: 0, months: 3 }, 98_000)} place="home" />);
+    render(<IncomeQuestion income={income(null, { averageMonthlyCents: 74_333, lowestMonthlyCents: 0, months: 3, suggestedMonthlyCents: 74_333 }, 98_000)} place="home" />);
     const card = screen.getByRole("region", { name: "No set payday?" });
     const line = within(card).getByText("Your average is now $743.33 a month. Update the least you make?");
     expect(line.className).toContain("ph-sensitive");

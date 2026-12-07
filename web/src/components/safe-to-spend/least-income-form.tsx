@@ -6,6 +6,9 @@
 // the least you're sure you'll make in a month?", prefilled with the lowest
 // month. "If you make more, it's extra." They may lower it freely; above the
 // average the helper says so and nothing is saved (the server checks it too).
+// A month with no money in is never prefilled as $0 (audit, Dec 8): the
+// field starts at the lowest month above $0 when at least 2 months had money
+// in, or empty.
 // The screen is the setup questions' own: one question, a field, one button.
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -36,20 +39,24 @@ const SOURCE = { reading: "reading", account: "budget_answers", home: "home" } a
 export function LeastIncomeForm({
   averageCents,
   lowestCents,
+  suggestedCents,
   months,
   savedCents,
   from,
 }: {
   averageCents: number;
   lowestCents: number;
+  // What the field starts at with no saved answer (irregular.suggestedMonthlyCents); null: empty.
+  suggestedCents: number | null;
   months: number;
-  // The saved answer, or null: then the field starts at the lowest month.
+  // The saved answer, or null: then the field starts at suggestedCents.
   savedCents: number | null;
   from: IncomeFrom;
 }) {
   const router = useRouter();
   const isMounted = useIsMounted();
-  const [value, setValue] = useState(centsToInput(savedCents ?? lowestCents));
+  const start = savedCents ?? suggestedCents;
+  const [value, setValue] = useState(start === null ? "" : centsToInput(start));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const typed = parseAmount(value);

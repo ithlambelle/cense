@@ -28,6 +28,7 @@ export default async function SafeToSpendIncomePage({ searchParams }: PageProps<
     <LeastIncomeForm
       averageCents={irregular.averageMonthlyCents}
       lowestCents={irregular.lowestMonthlyCents}
+      suggestedCents={irregular.suggestedMonthlyCents}
       months={irregular.months}
       savedCents={loaded.value.income?.leastMonthlyCents ?? null}
       from={from}

@@ -1398,6 +1398,7 @@ export interface components {
                 averageMonthlyCents: number;
                 lowestMonthlyCents: number;
                 months: number;
+                suggestedMonthlyCents: number | null;
             } | null;
             leastMonthlyCents: number | null;
             paycheckQuestion: {

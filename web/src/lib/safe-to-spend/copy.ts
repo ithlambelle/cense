@@ -109,6 +109,12 @@ export const PLAN_COPY = {
   payReading: "Still reading your pay",
   overdrawn: "Your balance is below $0",
   overIncome: "Bills and savings are more than your pay",
+  // The least the student is sure of is $0 and there are no bills (Dec 8):
+  // "more than your pay" would not be true.
+  leastZero: "The least you’re sure of is $0",
+  // The cushion's reason for a student with no payday (Dec 8).
+  cushionWhy: "so bills never wait on payday",
+  cushionWhyNoPayday: "so bills are paid on time",
   fromPay: "From your pay",
   pay: "Pay",
   family: "Family money",
@@ -153,8 +159,12 @@ export function cushionLine(plan: SafeToSpendPlan): string | null {
   const cushion = plan.cushion;
   if (cushion === null) return null;
   const line = `Building a ${dollarsDown(cushion.neededCents)} bill cushion`;
-  return `${cushion.readyBy === null ? line : `${line} by ${shortDate(cushion.readyBy)}`}, so bills never wait on payday`;
+  return `${cushion.readyBy === null ? line : `${line} by ${shortDate(cushion.readyBy)}`}, ${noPayday(plan) ? PLAN_COPY.cushionWhyNoPayday : PLAN_COPY.cushionWhy}`;
 }
+
+// With no paycheck on a schedule (the least the student is sure of is the
+// income), there is no payday to name (audit, Dec 8).
+const noPayday = (plan: SafeToSpendPlan) => plan.streams.length === 0;
 
 // The info button's name and the explainer's title.
 export const CUSHION_INFO_TITLE = "What’s a bill cushion?";
@@ -168,9 +178,11 @@ export function cushionExplainer(plan: SafeToSpendPlan): string[] | null {
   if (cushion === null) return null;
   const until = cushion.readyBy === null ? "until it’s built" : `until ${shortDate(cushion.readyBy)}`;
   return [
-    `A ${dollarsDown(cushion.neededCents)} cushion is a little extra kept in your account, so bills due before payday are paid on time.`,
+    noPayday(plan)
+      ? `A ${dollarsDown(cushion.neededCents)} cushion is a little extra kept in your account, so bills are paid on time.`
+      : `A ${dollarsDown(cushion.neededCents)} cushion is a little extra kept in your account, so bills due before payday are paid on time.`,
     `We set aside ${moneyAmount(cushion.dailyCents)} a day ${until}. Then your full pace comes back.`,
-    "So you’re never waiting on a paycheck to pay your bills.",
+    noPayday(plan) ? "So you’re never waiting on money to come in to pay your bills." : "So you’re never waiting on a paycheck to pay your bills.",
   ];
 }
 
@@ -332,12 +344,17 @@ const overdrawn = (plan: SafeToSpendPlan) => plan.protecting?.kind === "overdraw
 // The pace is $0 because bills and savings take all the pay, or all but under
 // 30.4¢ a month (audit, Dec 6: 20¢ left said "From your pay" over $0).
 const overIncome = (plan: SafeToSpendPlan) => plan.incomeFound && plan.paceDailyCents === 0;
+// The least the student is sure of is $0 with nothing to pay (audit, Dec 8):
+// the pace is $0 because the income is, not because bills are more than it.
+const leastZero = (plan: SafeToSpendPlan) =>
+  plan.leastMonthlyCents === 0 && plan.billsMonthlyCents + plan.foundBillsMonthlyCents + plan.longBillsMonthlyCents + plan.savingsMonthlyCents === 0;
 
 // Under the number on Home and Your money: why it is what it is, in one line.
 export function planHeadline(plan: SafeToSpendPlan): string {
   if (overdrawn(plan)) return PLAN_COPY.overdrawn;
   if (plan.limitedBy === "no_income") return incomeLine(plan);
   if (plan.limitedBy === "safety") return protectingLine(plan) ?? PLAN_COPY.fromPay;
+  if (leastZero(plan)) return PLAN_COPY.leastZero;
   if (overIncome(plan) || plan.leftMonthlyCents <= 0) return PLAN_COPY.overIncome;
   // Spending over the pace or the cushion is what holds the number under
   // the pace: say so, never "From your pay" (Dec 8: not over a $0 either).
@@ -351,7 +368,7 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   // overdrawn balance takes the headline, so the income line is a note.
   if (overdrawn(plan) && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
   // Overdrawn with bills over pay: the headline says the first, a note the second.
-  if (overdrawn(plan) && overIncome(plan)) notes.push(PLAN_COPY.overIncome);
+  if (overdrawn(plan) && overIncome(plan)) notes.push(leastZero(plan) ? PLAN_COPY.leastZero : PLAN_COPY.overIncome);
   // A paycheck on a schedule is counted low; the least the student is sure
   // of is their own number, so its note is Ben's line instead (Dec 7).
   if (plan.streams.length > 0) notes.push(PLAN_COPY.lowPay);

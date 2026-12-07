@@ -21,7 +21,7 @@ import { LeastIncomeForm } from "./least-income-form";
 
 // Dana: $1,240, $980 and $1,410 from DoorDash in the last 3 months.
 const dana = (props: Partial<Parameters<typeof LeastIncomeForm>[0]> = {}) =>
-  render(<LeastIncomeForm averageCents={121_000} lowestCents={98_000} months={3} savedCents={null} from="home" {...props} />);
+  render(<LeastIncomeForm averageCents={121_000} lowestCents={98_000} suggestedCents={98_000} months={3} savedCents={null} from="home" {...props} />);
 const field = () => screen.getByLabelText("Least a month") as HTMLInputElement;
 const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
 
@@ -49,6 +49,19 @@ describe("LeastIncomeForm", () => {
     expect(saveLeastIncome).toHaveBeenCalledWith(98_000);
     expect(track).toHaveBeenCalledWith("least_income_saved", { source: "home", amount: "lowest_month" });
     expect(replace).toHaveBeenCalledWith("/home");
+  });
+
+  // Audit, Dec 8: a month with no money in prefilled $0, and Save made $0 the
+  // student's income.
+  it("a $0 month: the lowest month above $0 when 2 months had money in, else empty", () => {
+    // $0, $450 and $700: starts at $450.
+    dana({ averageCents: 38_333, lowestCents: 0, suggestedCents: 45_000 });
+    expect(field().value).toBe("450");
+    cleanup();
+    // $0, $0 and $1,200: empty, with the same helper; Save asks for an amount.
+    dana({ averageCents: 40_000, lowestCents: 0, suggestedCents: null });
+    expect(field().value).toBe("");
+    expect(screen.getByText("If you make more, it’s extra.")).toBeTruthy();
   });
 
   it("lowered freely: $500 is saved; after the reading, Pick a goal follows", async () => {

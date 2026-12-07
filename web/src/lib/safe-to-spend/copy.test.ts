@@ -2,7 +2,7 @@
 // contradicts it (review of #191: "$0 a day" over "From your pay").
 import { describe, expect, it } from "vitest";
 
-import { foundBillsLine, monthSpendingLine, PLAN_COPY, planHeadline, planNotes, rolloverLine, spendingMoneyLine } from "./copy";
+import { cushionExplainer, cushionLine, foundBillsLine, monthSpendingLine, PLAN_COPY, planHeadline, planNotes, rolloverLine, spendingMoneyLine } from "./copy";
 import { planSafeToSpend, type IncomeStream, type PlanInput } from "./plan";
 
 const job = (nextDate: string): IncomeStream => ({ name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate });
@@ -114,6 +114,23 @@ describe("the headline names overspending", () => {
     const small = plan({ today: "2026-12-31", accounts: [cash(500_000)], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 96_960, dueDay: 1 }], income: [job("2027-01-08")], spentThisMonthCents: 3_050 });
     expect(small).toMatchObject({ paceDailyCents: 100, dailyCents: 50 });
     expect(planHeadline(small)).toBe("Lowered by $0.50 you spent over pace this month");
+  });
+});
+
+// Audit, Dec 8 (probe6): lines that were not true for a student with no payday.
+describe("no set payday", () => {
+  it("$0 answered with nothing to pay: says that, not \"more than your pay\"", () => {
+    const result = plan({ today: "2027-01-15", accounts: [cash(80_000)], leastMonthlyCents: 0 });
+    expect(result.dailyCents).toBe(0);
+    expect(planHeadline(result)).toBe("The least you’re sure of is $0");
+    // With rent, bills are more than $0 of pay: as before.
+    expect(planHeadline(plan({ today: "2027-01-15", accounts: [cash(80_000)], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 50_000, dueDay: 1 }], leastMonthlyCents: 0 }))).toBe("Bills and savings are more than your pay");
+  });
+  it("the bill cushion never says payday", () => {
+    // $980 a month, $150 in the bank, no bills: 35 × 3,223 − 15,000 short.
+    const result = plan({ today: "2027-01-15", accounts: [cash(15_000)], leastMonthlyCents: 98_000 });
+    expect(cushionLine(result)).toMatch(/^Building a \$\d+ bill cushion by \w+ \d+, so bills are paid on time$/);
+    expect(cushionExplainer(result)!.join(" ")).not.toMatch(/payday|paycheck/);
   });
 });
 
