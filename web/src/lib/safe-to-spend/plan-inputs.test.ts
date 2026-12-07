@@ -325,3 +325,34 @@ describe("pay named only by the bank's line", () => {
     expect(incomeFromTransactions([...a, ...b], "2026-12-06").income).toHaveLength(2);
   });
 });
+
+// Ben, Dec 7: learn when each student's pay lands (early-pay banks post 1 to
+// 2 days early) and expect it then; never call a paycheck late.
+describe("when pay lands", () => {
+  // Every other Friday from Aug 14 (8 paychecks, next Dec 4).
+  const fridays = Array.from({ length: 8 }, (_, k) => addDays("2026-08-14", 14 * k));
+
+  it("a bank that posts two days early for the last four paychecks: pay is expected two days early", () => {
+    // Oct 9, Oct 23, Nov 6 and Nov 20 posted the Wednesday before (−2 each).
+    const rows = fridays.map((d, k) => row(k >= 4 ? addDays(d, -2) : d, -50_000));
+    const income = incomeFromTransactions(rows, "2026-12-01").income;
+    expect(income).toMatchObject([{ cadence: "biweekly", nextDate: "2026-12-04", landsDays: -2 }]);
+    // The walk expects it Wednesday Dec 2, not Friday Dec 4.
+    const result = planSafeToSpend({ today: "2026-12-01", accounts: [{ kind: "cash", counted: true, balanceCents: 10_000 }], bills: [], savingsMonthlyCents: 0, income, spentThisMonthCents: null });
+    expect(result.streams[0].nextPayday).toBe("2026-12-02");
+  });
+
+  it("one of the last four on the day keeps the schedule: pay is never expected before it has been coming", () => {
+    // Oct 9, Oct 23 and Nov 6 two days early; Nov 20 on the Friday: the latest is 0.
+    const rows = fridays.map((d, k) => row(k >= 4 && k < 7 ? addDays(d, -2) : d, -50_000));
+    const [stream] = incomeFromTransactions(rows, "2026-12-01").income;
+    expect(stream).toMatchObject({ nextDate: "2026-12-04" });
+    expect(stream.landsDays).toBeUndefined();
+  });
+
+  it("a pending deposit on the day pay lands is that paycheck", () => {
+    const rows = fridays.map((d, k) => row(k >= 4 ? addDays(d, -2) : d, -50_000));
+    // Pending Wednesday Dec 2 for Friday Dec 4's pay (within 2 days of either): next counted is Dec 18.
+    expect(incomeFromTransactions([...rows, row("2026-12-02", -50_000, { pending: true })], "2026-12-02").income[0].nextDate).toBe("2026-12-18");
+  });
+});

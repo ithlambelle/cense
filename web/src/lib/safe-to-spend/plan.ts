@@ -39,6 +39,11 @@
 //    with no day ending below zero. When it is under the pace, it is the
 //    number, and what holds it down is named ("Keeping $650 for rent on Jan
 //    1", or cash lasting until money comes in on Jan 8).
+//    Pay is expected on the day this student's paychecks have been landing
+//    (landsDays: an early-pay bank posts 1 to 2 days before payday; Ben, Dec
+//    7), never before the latest any recent one landed, and never called late
+//    anywhere: on payday morning the line stays "Making your cash last until
+//    today's pay comes in".
 // 4. Cash above what the walk needs never raises the number: the number is
 //    the smaller of the two, and the extra is shown, not spent ("$X beyond
 //    your bill cushion isn't counted").
@@ -130,6 +135,9 @@ export type IncomeStream = {
   // the counted one: a pending deposit near either is that paycheck arriving.
   typicalCents?: number;
   nextDate: string;
+  // How many days from its scheduled payday this student's pay has been
+  // landing (the detector's landsDays): −2 is two days early. Left out: 0.
+  landsDays?: number;
 } & (
   | { cadence: "weekly" | "biweekly" }
   // paydayDay: the detector's day of the month, or "last" (every paycheck
@@ -157,7 +165,14 @@ export function incomeStreams(candidates: readonly RecurringCandidate[]): Income
   return candidates.flatMap((candidate): IncomeStream[] => {
     if (candidate.kind !== "income") return [];
     const amountCents = PAYCHECK_AMOUNT === "lowest" ? candidate.lowestCents : candidate.amountCents;
-    const base = { name: candidate.name, familySupport: candidate.familySupport === true, amountCents, typicalCents: candidate.amountCents, nextDate: candidate.nextDate };
+    const base = {
+      name: candidate.name,
+      familySupport: candidate.familySupport === true,
+      amountCents,
+      typicalCents: candidate.amountCents,
+      nextDate: candidate.nextDate,
+      ...(candidate.landsDays ? { landsDays: candidate.landsDays } : {}),
+    };
     if (candidate.cadence === "semimonthly") return [{ ...base, cadence: "semimonthly", paydayDays: candidate.paydayDays }];
     if (candidate.cadence === "monthly") return [{ ...base, cadence: "monthly", ...(candidate.paydayDay === undefined ? {} : { paydayDay: candidate.paydayDay }) }];
     return [{ ...base, cadence: candidate.cadence }];
@@ -188,7 +203,10 @@ export function withPendingPaychecks(
       const share = Math.min(
         ...[stream.amountCents, stream.typicalCents ?? stream.amountCents].filter((cents) => cents > 0).map((cents) => Math.abs(-row.amount_cents - cents) / cents),
       );
-      const days = Math.abs(Date.parse(`${row.posted_on}T00:00:00Z`) - Date.parse(`${stream.nextDate}T00:00:00Z`)) / 86_400_000;
+      // Near the scheduled payday, or the day this student's pay has been landing.
+      const days = Math.min(
+        ...[stream.nextDate, addDays(stream.nextDate, stream.landsDays ?? 0)].map((date) => Math.abs(Date.parse(`${row.posted_on}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000),
+      );
       if (share <= PENDING_AMOUNT_SHARE && days <= PENDING_PAYDAY_DAYS) pairs.push({ stream: s, row: r, share, days });
     });
   });
@@ -404,6 +422,26 @@ export function paydaysBetween(stream: IncomeStream, after: string, through: str
   return [...new Set(dates)].sort();
 }
 
+// The days a stream's pay is expected after `after` and on or before
+// `through`: each scheduled payday (paydaysBetween) moved by landsDays, the
+// day this student's pay has been landing. A payday whose landing day has
+// passed without the pay is expected on the payday itself, never dropped; one
+// whose payday has passed is not counted until it posts, as before.
+export function payInDates(stream: IncomeStream, after: string, through: string): string[] {
+  const lands = Number.isInteger(stream.landsDays) ? stream.landsDays! : 0;
+  if (lands === 0) return paydaysBetween(stream, after, through);
+  return paydaysBetween(stream, addDays(after, -Math.max(0, lands)), addDays(through, Math.max(0, -lands)))
+    .flatMap((scheduled) => {
+      const landing = addDays(scheduled, lands);
+      if (landing > after) return landing <= through ? [landing] : [];
+      return scheduled > after && scheduled <= through ? [scheduled] : [];
+    })
+    .sort();
+}
+
+// The day a stream's next paycheck is expected: its nextDate moved by landsDays.
+const expectedOn = (stream: IncomeStream) => addDays(stream.nextDate, Number.isInteger(stream.landsDays) ? stream.landsDays! : 0);
+
 // A posted transaction, money out above $0 (Plaid's sign).
 export type Payment = {
   postedOn: string;
@@ -607,7 +645,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
         amountCents: stream.amountCents,
         paychecksPerMonth,
         monthlyCents: paychecksPerMonth * stream.amountCents,
-        nextPayday: paydaysBetween(stream, today, lookFrom)[0] ?? stream.nextDate,
+        nextPayday: payInDates(stream, today, lookFrom)[0] ?? stream.nextDate,
       };
     });
   const scheduled = income.filter((stream) => Number.isSafeInteger(stream.amountCents) && stream.amountCents > 0);
@@ -637,14 +675,14 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     const order = streams.map((stream, index) => ({ stream, index }));
     order.sort((a, b) => b.stream.monthlyCents - a.stream.monthlyCents || a.stream.nextPayday.localeCompare(b.stream.nextPayday));
     const main = scheduled[order[0].index];
-    windowEnd = paydaysBetween(main, addDays(minEnd, -1), addDays(minEnd, 62))[0] ?? minEnd;
+    windowEnd = payInDates(main, addDays(minEnd, -1), addDays(minEnd, 62))[0] ?? minEnd;
   }
   const windowDays = Math.round((Date.parse(`${windowEnd}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) + 1;
 
   // Money in and out on each day of the window.
   const moneyIn = new Map<string, number>();
   for (const stream of scheduled) {
-    for (const date of paydaysBetween(stream, today, windowEnd)) moneyIn.set(date, (moneyIn.get(date) ?? 0) + stream.amountCents);
+    for (const date of payInDates(stream, today, windowEnd)) moneyIn.set(date, (moneyIn.get(date) ?? 0) + stream.amountCents);
   }
   // dueDate: a bill already late, held today, keeps the day it was due.
   type Due = { amountCents: number; dueDate?: string } & ({ bill: Bill } | { name: string });
@@ -813,10 +851,11 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
           : { kind: "found", name: biggest.name, amountCents: biggest.amountCents, date: biggest.dueDate ?? biggest.date };
     } else if (short && cardCents > 0 && !shortWithoutCards) {
       protecting = { kind: "cards", amountCents: cardCents };
-    } else if (short && scheduled.some((stream) => stream.nextDate <= today)) {
-      // Payday morning (or a paycheck running late): it is not counted until it
-      // posts, and the screen says that is what the cash is waiting for, not
-      // the payday after it (audit, Dec 6).
+    } else if (short && scheduled.some((stream) => expectedOn(stream) <= today)) {
+      // Payday morning (or the day this student's pay has been landing, or a
+      // paycheck running late): it is not counted until it posts, and the
+      // screen says that is what the cash is waiting for, not the payday after
+      // it (audit, Dec 6). Never "late" (Ben, Dec 7).
       protecting = { kind: "payday", date: today };
     } else if (short && (moneyIn.get(payday) ?? 0) > 0) {
       protecting = { kind: "payday", date: payday };

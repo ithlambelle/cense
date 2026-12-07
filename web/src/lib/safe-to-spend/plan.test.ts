@@ -20,6 +20,7 @@ import {
   LOOKAHEAD_DAYS,
   PAYCHECKS_PER_MONTH,
   paydaysBetween,
+  payInDates,
   planSafeToSpend,
   spentThisMonth,
   PAYCHECK_AMOUNT,
@@ -232,6 +233,42 @@ describe("a bill cushion for a student short of cash", () => {
 
   it("no cushion when cash already carries the pace (Maya, Dec 4)", () => {
     expect(plan({ today: "2026-12-04", accounts: [cash(62_000)], bills: [due("rent", 50_000, 1), due("phone", 4_000, 15)], savingsMonthlyCents: 5_000, income: [{ name: "Campus cafe", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2026-12-11" }] }).cushion).toBeNull();
+  });
+});
+
+// Ben, Dec 7: pay is expected on the day this student's paychecks have been
+// landing (landsDays, recurring.ts), and never called late. $1,000 on the
+// 15th (next Dec 15), landing 2 days early; no bills. Pace 100,000 ÷ 30.4 =
+// 3,289¢, so the look-ahead is the number while cash is short.
+describe("pay expected when it lands", () => {
+  const job = (landsDays: number): IncomeStream => ({ name: "Job", familySupport: false, amountCents: 100_000, cadence: "monthly", paydayDay: 15, nextDate: "2026-12-15", landsDays });
+  const run = (today: string, checking: number, landsDays: number) =>
+    plan({ today, accounts: [cash(checking)], income: [job(landsDays)] });
+
+  it("moves each payday by landsDays; a landing day passed without pay falls back to the payday", () => {
+    expect(payInDates(job(-2), "2026-12-07", "2027-02-20")).toEqual(["2026-12-13", "2027-01-13", "2027-02-13"]);
+    // Dec 13 has passed with no pay: Dec 15 is still expected, never dropped.
+    expect(payInDates(job(-2), "2026-12-13", "2027-01-20")).toEqual(["2026-12-15", "2027-01-13"]);
+    // A payday that has passed is not counted until it posts, as before.
+    expect(payInDates(job(-2), "2026-12-15", "2027-01-20")).toEqual(["2027-01-13"]);
+  });
+
+  it("Dec 7, $100: the cash lasts to Dec 12, not Dec 14", () => {
+    // Expected Dec 13: (10,000) ÷ 6 days = 1,666.7¢. On the schedule (Dec 15): 10,000 ÷ 8 = 1,250¢.
+    const early = run("2026-12-07", 10_000, -2);
+    expect(early).toMatchObject({ dailyCents: 1_666, limitedBy: "safety", lookAhead: { through: "2026-12-12", days: 6 }, protecting: { kind: "payday", date: "2026-12-13" } });
+    expect(early.streams[0].nextPayday).toBe("2026-12-13");
+    expect(run("2026-12-07", 10_000, 0)).toMatchObject({ dailyCents: 1_250, lookAhead: { through: "2026-12-14", days: 8 } });
+  });
+
+  it("on the landing day and after it, before the pay posts: today's pay, never late", () => {
+    // Dec 13: expected Dec 15 now; $10 lasts Dec 13 and 14: 500¢.
+    const landing = run("2026-12-13", 1_000, -2);
+    expect(landing).toMatchObject({ dailyCents: 500, protecting: { kind: "payday", date: "2026-12-13" } });
+    expect(planHeadline(landing)).toBe("Making your cash last until today’s pay comes in");
+    const after = run("2026-12-14", 1_000, -2);
+    expect(planHeadline(after)).toBe("Making your cash last until today’s pay comes in");
+    for (const result of [landing, after]) for (const line of [planHeadline(result), ...planNotes(result)]) expect(line).not.toMatch(/late/i);
   });
 });
 

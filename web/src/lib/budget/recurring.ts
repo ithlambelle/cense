@@ -38,6 +38,10 @@ export type RecurringCandidate = {
   categoryDetailed?: string;
   nextDate: string;
   occurrences: number;
+  // Income read with lenientIncome only: how many days from its scheduled
+  // payday this student's paychecks have been landing (landsDays): −2 is two
+  // days early (an early-pay bank). Left out when 0.
+  landsDays?: number;
 } & (
   | { cadence: "weekly" | "biweekly" }
   // paydayDay: the day of the month it is paid, or "last" when every
@@ -285,7 +289,9 @@ export function detectRecurringTransactions(
       const streams = lenient ? splitPaydays(band) : [band];
       for (const [index, stream] of streams.entries()) {
         const candidate = estimateCandidate(streams.length > 1 ? JSON.stringify([key, index]) : key, kind, familySupport, stream, today, lenient);
-        if (candidate) candidates.push({ ...candidate, accountId });
+        if (!candidate) continue;
+        const lands = lenient ? landsDays(candidate, stream) : 0;
+        candidates.push({ ...candidate, accountId, ...(lands === 0 ? {} : { landsDays: lands }) });
       }
     }
   }
@@ -439,6 +445,48 @@ function splitPaydays(observations: readonly Observed[]): Observed[][] {
     }
   }
   return streams;
+}
+
+// When pay lands (Ben, Dec 7: learn each student's usual arrival day, since
+// early-pay banks post 1 to 2 days early, and expect pay then; never call a
+// paycheck late). From the last LANDS_PAYCHECKS paychecks within
+// LANDS_MAX_DAYS of a scheduled payday, the latest any of them landed,
+// relative to its payday: all four 2 days early is −2; three early and one on
+// the day is 0. The latest, not the usual, so pay is never expected before it
+// has been coming: one paycheck on time keeps the schedule. A Friday paid for
+// a weekend payday counts as on the day (offsetFrom), so the payday the walk
+// moves is never earlier than the student's bank has posted it. Fewer than
+// three such paychecks: 0, the schedule as it is.
+const LANDS_PAYCHECKS = 4;
+const LANDS_MAX_DAYS = 3;
+
+// How many days from its nearest scheduled payday a paycheck posted on `day` landed.
+function landedOffset(estimate: Estimate, day: number): number {
+  const next = dayOf(estimate.nextDate)!;
+  if (estimate.cadence === "weekly" || estimate.cadence === "biweekly") {
+    const step = estimate.cadence === "weekly" ? 7 : 14;
+    return day - (next - Math.round((next - day) / step) * step);
+  }
+  const anchors: Payday[] =
+    "paydayDays" in estimate ? [...estimate.paydayDays] : [("paydayDay" in estimate ? estimate.paydayDay : undefined) ?? dayOfMonth(next)];
+  let best = Infinity;
+  for (const month of [monthOf(day) - 1, monthOf(day), monthOf(day) + 1]) {
+    for (const anchor of anchors) {
+      const offset = offsetFrom(day, payday(month, anchor));
+      if (Math.abs(offset) < Math.abs(best)) best = offset;
+    }
+  }
+  return best;
+}
+
+function landsDays(estimate: Estimate, observations: readonly Observed[]): number {
+  if (estimate.kind !== "income") return 0;
+  const offsets = [...observations]
+    .sort((a, b) => a.day - b.day)
+    .map(({ day }) => landedOffset(estimate, day))
+    .filter((offset) => Math.abs(offset) <= LANDS_MAX_DAYS)
+    .slice(-LANDS_PAYCHECKS);
+  return offsets.length < 3 ? 0 : Math.max(...offsets);
 }
 
 function estimateCandidate(

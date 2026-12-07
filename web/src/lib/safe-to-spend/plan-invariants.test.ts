@@ -46,7 +46,8 @@ function amount(r: R) {
   return pick(r, [0, 1, 99, 4_500, 9_500, 23_940, 50_000, 90_000, 150_000, 400_000, 1_000_000, 99_999_999]);
 }
 function randomStream(r: R, today: string): IncomeStream {
-  const base = { name: pick(r, ["Job", "Campus Dining", "Mom", "DoorDash"]), familySupport: chance(r, 0.3), amountCents: amount(r), nextDate: addDays(today, int(r, -6, 40)) };
+  // landsDays (Dec 7): pay that has been landing up to 3 days early or late.
+  const base = { name: pick(r, ["Job", "Campus Dining", "Mom", "DoorDash"]), familySupport: chance(r, 0.3), amountCents: amount(r), nextDate: addDays(today, int(r, -6, 40)), ...(chance(r, 0.3) ? { landsDays: int(r, -3, 3) } : {}) };
   const cadence = pick(r, ["weekly", "biweekly", "monthly", "semimonthly"] as const);
   if (cadence === "monthly") return { ...base, cadence, ...(chance(r, 0.6) ? { paydayDay: pick(r, [1, 5, 15, 28, 29, 30, 31, "last"] as Payday[]) } : {}) };
   if (cadence === "semimonthly") return { ...base, cadence, paydayDays: pick(r, [[1, 15], [15, "last"], [5, 20], [15, 31], [14, 28]] as [Payday, Payday][]) };
