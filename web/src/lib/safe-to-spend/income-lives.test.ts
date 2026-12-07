@@ -9,7 +9,8 @@
 // - Sam started a campus job and said Yes to "Is this your paycheck?" after
 //   his 2nd paycheck (and, again, answered "New job?" after his 1st).
 // - Riley has a campus job on a schedule and said No about a second payer
-//   (reimbursements through payroll): it is never counted.
+//   (a lab stipend paid through payroll, Dec 8: reimbursements are no
+//   longer asked about at all): it is never counted.
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -157,18 +158,18 @@ describe("60 days spending exactly the number", () => {
     console.info(`Sam (every two weeks): lowest balance ${result.lowest}¢, average number ${average(result.numbers)}¢, range ${Math.min(...result.numbers)} to ${Math.max(...result.numbers)}¢`);
   });
 
-  it("Riley said No about reimbursements through payroll: never counted, never below $0", () => {
-    // Campus job: $600 every other Friday since September. Reimbursements: $300 from "LAB REIMB PAYROLL" on Nov 27 and Dec 11, then Dec 25.
+  it("Riley said No about a stipend through payroll: never counted, never below $0", () => {
+    // Campus job: $600 every other Friday since September. A lab stipend: $300 from "LAB STIPEND PAYROLL" on Nov 27 and Dec 11, then Dec 25.
     const job = Array.from({ length: 14 }, (_, k) => addDays("2026-09-04", 14 * k));
     const reimb = ["2026-11-27", "2026-12-11", "2026-12-25", "2027-01-08"];
     const posts = (date: string) => [
       ...(job.includes(date) ? [tx(date, -60_000, "BU Dining", "INCOME", "INCOME_WAGES", "BU DINING PAYROLL")] : []),
-      ...(reimb.includes(date) ? [tx(date, -30_000, "Lab Reimb", "INCOME", "INCOME_OTHER_INCOME", "LAB REIMB PAYROLL")] : []),
+      ...(reimb.includes(date) ? [tx(date, -30_000, "Lab Stipend", "INCOME", "INCOME_OTHER_INCOME", "LAB STIPEND PAYROLL")] : []),
       ...(date.endsWith("-01") ? [rent(date, 70_000)] : []),
     ];
     const history = [coffee("2026-08-20", 450), ...Array.from({ length: 110 }, (_, k) => addDays("2026-08-30", k)).filter((date) => date < "2026-12-12").flatMap(posts)];
     const result = live({ start: "2026-12-12", cash: 40_000, history, bills: [due("rent", 70_000, 1)], least: null, says: () => "no", on: posts });
-    // Asked once (the 2 reimbursements), said No: only the job counts, 2 × $600.
+    // Asked once (the 2 stipend payments), said No: only the job counts, 2 × $600.
     expect(result.asked).toEqual(["2026-12-12 confirm no"]);
     for (const plan of result.plans) expect(plan.streams.map((stream) => stream.name)).toEqual(["BU Dining"]);
     expect(result.plans.at(-1)!.incomeMonthlyCents).toBe(120_000);

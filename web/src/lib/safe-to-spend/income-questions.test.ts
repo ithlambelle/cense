@@ -25,12 +25,11 @@ const plan = (input: Partial<PlanInput> & Pick<PlanInput, "today">) =>
   planSafeToSpend({ accounts: [], bills: [], savingsMonthlyCents: 0, income: [], spentThisMonthCents: null, ...input });
 
 describe("the payroll cue", () => {
-  it("is in the bank line (PAYROLL, DIR DEP, DIRECT DEP, PPD) or Plaid's wages category", () => {
-    const cue = (description: string | null, category_detailed: string | null = "INCOME_OTHER_INCOME", merchant_name: string | null = null) => payrollCue({ description, category_detailed, merchant_name });
+  it("is in the bank line (PAYROLL, DIR DEP, DIRECT DEP) or Plaid's wages category", () => {
+    const cue = (description: string | null, category_detailed: string | null = "INCOME_OTHER_INCOME", merchant_name: string | null = null, amount_cents = -50_000) => payrollCue({ description, category_detailed, merchant_name, amount_cents });
     expect(cue("CAMPUS CAFE PAYROLL")).toBe("bank_line");
     expect(cue("ACME DIR DEP 1234")).toBe("bank_line");
     expect(cue("DIRECT DEPOSIT ACME")).toBe("bank_line");
-    expect(cue("ACME CORP PPD ID: 99")).toBe("bank_line");
     expect(cue(null, "INCOME_WAGES")).toBe("category");
     expect(cue(null, "INCOME_SALARY")).toBe("category");
     expect(cue("ACME PAYROLL", "INCOME_WAGES")).toBe("both");
@@ -40,6 +39,46 @@ describe("the payroll cue", () => {
     expect(cue("ZELLE FROM MOM")).toBeNull();
     expect(cue("DOORDASH DASHER PAYOUT")).toBeNull();
     expect(cue("PAYPAL TRANSFER")).toBeNull();
+  });
+
+  // Audit, Dec 8 (probe4): PPD is the ACH code for any company's deposit,
+  // and refunds and claims carry payroll categories now and then.
+  it("is never PPD, never a line that says it is a refund, a claim or the like, never under $50", () => {
+    const cue = (description: string, category_detailed = "INCOME_OTHER_INCOME", amount_cents = -50_000) => payrollCue({ description, category_detailed, merchant_name: null, amount_cents });
+    expect(cue("ACME CORP PPD ID: 99")).toBeNull();
+    for (const line of ["BU PAYROLL REFUND", "GEICO CLAIM PAYROLL", "LAB REIMB PAYROLL", "REIMBURSEMENT DIR DEP", "VISA REBATE DIRECT DEP", "RETURN DIR DEP", "ACH REVERSAL PAYROLL", "PAYROLL ADJ", "PAYROLL ADJUSTMENT", "INTEREST DIR DEP", "IRS TAX REFUND DIR DEP"]) {
+      expect([line, cue(line)]).toEqual([line, null]);
+      expect([line, cue(line, "INCOME_WAGES")]).toEqual([line, null]);
+    }
+    // $49.99 is not a paycheck to ask about; $50 is.
+    expect(cue("ACME PAYROLL", "INCOME_WAGES", -4_999)).toBeNull();
+    expect(cue("ACME PAYROLL", "INCOME_WAGES", -5_000)).toBe("both");
+  });
+
+  // The audit's table (probe4): before, every row but the transfers asked "Is
+  // this your paycheck?" (an aid refund twice, as "Deposit"; an insurance
+  // claim; a parent's ACH by name; unemployment as "Income"), and an Amazon
+  // refund asked "New job?".
+  it("asks about none of the audit's deposits that are not pay", () => {
+    let k = 0;
+    const tx = (date: string, cents: number, merchant: string | null, category: string, detail: string, description: string): RecurringTransaction =>
+      ({ transaction_id: `p${(k += 1)}`, account_id: "chk", posted_on: date, amount_cents: cents, pending: false, category, category_detailed: detail, merchant_name: merchant, description });
+    const cases: [string, RecurringTransaction[], string][] = [
+      ["aid refund", [tx("2026-09-03", -250_000, "Boston University", "INCOME", "INCOME_OTHER_INCOME", "BOSTON UNIVERSITY REFUND PPD ID: 1234"), tx("2026-09-17", -180_000, "Boston University", "INCOME", "INCOME_OTHER_INCOME", "BOSTON UNIVERSITY REFUND PPD ID: 1234")], "2026-09-18"],
+      ["aid refund, no merchant", [tx("2026-09-03", -250_000, null, "TRANSFER_IN", "TRANSFER_IN_DEPOSIT", "BOSTON UNIV STDNT REFUND PPD ID: 99"), tx("2026-09-17", -180_000, null, "TRANSFER_IN", "TRANSFER_IN_DEPOSIT", "BOSTON UNIV STDNT REFUND PPD ID: 99")], "2026-09-18"],
+      ["insurance claim", [tx("2026-10-01", -40_000, "Geico", "INCOME", "INCOME_OTHER_INCOME", "GEICO CLAIM PMT PPD ID: 55"), tx("2026-10-15", -30_000, "Geico", "INCOME", "INCOME_OTHER_INCOME", "GEICO CLAIM PMT PPD ID: 55")], "2026-10-16"],
+      ["Amazon refund", [tx("2026-10-10", -8_999, "Amazon", "INCOME", "INCOME_OTHER_INCOME", "AMAZON.COM REFUND PPD ID: 77")], "2026-10-11"],
+      ["unemployment", [tx("2026-10-02", -45_000, null, "INCOME", "INCOME_UNEMPLOYMENT", "MA DUA UI BENEFITS PPD ID: 1"), tx("2026-10-09", -45_000, null, "INCOME", "INCOME_UNEMPLOYMENT", "MA DUA UI BENEFITS PPD ID: 1")], "2026-10-10"],
+      ["parent ACH by name", [tx("2026-10-02", -30_000, null, "TRANSFER_IN", "TRANSFER_IN_DEPOSIT", "DOE JOHN PERSONAL PPD ID: 4"), tx("2026-10-16", -30_000, null, "TRANSFER_IN", "TRANSFER_IN_DEPOSIT", "DOE JOHN PERSONAL PPD ID: 4")], "2026-10-17"],
+      ["parent through INCOME", [tx("2026-10-02", -30_000, "John Doe", "INCOME", "INCOME_OTHER_INCOME", "JOHN DOE PPD ID: 4"), tx("2026-10-16", -30_000, "John Doe", "INCOME", "INCOME_OTHER_INCOME", "JOHN DOE PPD ID: 4")], "2026-10-17"],
+    ];
+    for (const [label, rows, date] of cases) expect([label, paycheckQuestion(incomeGroups(rows, date), new Set(), new Map(), date)]).toEqual([label, null]);
+  });
+
+  it("names a payer the bank line names, not \"Deposit\" or \"Income\"", () => {
+    const pay = (date: string) => row(date, -48_000, null, { category: "TRANSFER_IN", category_detailed: "TRANSFER_IN_DEPOSIT", description: "BOSTONUNIVERSITY PAYROLL DEPOSIT" });
+    const question = paycheckQuestion(incomeGroups([pay("2026-11-20"), pay("2026-12-04")], "2026-12-07"), new Set(), new Map(), "2026-12-07");
+    expect(question).toMatchObject({ kind: "confirm", name: "Bostonuniversity", cue: "bank_line" });
   });
 });
 

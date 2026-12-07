@@ -175,18 +175,35 @@ function plusMonths(day: number, months: number): number {
 // A payroll cue (Ben, Dec 7: ask "Is this your paycheck?" after 2 paychecks
 // only with one): the bank line says payroll or direct deposit, or Plaid
 // files it as wages. Plaid's own words for it vary by bank: "PAYROLL",
-// "DIR DEP", "DIRECT DEP" (and DIRECT DEPOSIT), "PPD" (the ACH code employers
-// pay with). INCOME_SALARY is not in Plaid's taxonomy today; kept in case.
+// "DIR DEP", "DIRECT DEP" (and DIRECT DEPOSIT). INCOME_SALARY is not in
+// Plaid's taxonomy today; kept in case.
+//
+// Narrowed (audit, Dec 8), because a false "Is this your paycheck?" is a
+// student being asked about an aid refund: PPD is no cue (it is the ACH code
+// for any company's deposit: aid refunds, insurance claims, a parent's bank
+// transfer, an Amazon refund all carry it); a line that says refund, claim,
+// reimburse, rebate, return, reversal, adjustment, interest or tax is never
+// pay, whatever the category; and a deposit under PAYROLL_MIN_CENTS ($50) is
+// never asked about.
 // Which cue a row has, so analytics can say which one led to a "No" (Ben:
 // "if we get a bunch of no answers, we need to edit"); null for none.
-const PAYROLL_LINE = /\b(?:payroll|dir\.? ?dep|direct ?dep|ppd)/i;
+const PAYROLL_LINE = /\b(?:payroll|dir\.? ?dep|direct ?dep)/i;
+const NOT_PAY_LINE = /\b(?:refunds?|refunded|claims?|reimb\w*|rebates?|returns?|returned|reversal|revers(?:e|ed)|adj(?:ustment)?s?|interest|tax\w*)\b/i;
 const PAYROLL_CATEGORIES = new Set(["INCOME_WAGES", "INCOME_SALARY"]);
+export const PAYROLL_MIN_CENTS = 5_000;
 export type PayrollCue = "bank_line" | "category" | "both";
-export function payrollCue(row: Pick<RecurringTransaction, "merchant_name" | "description" | "category_detailed">): PayrollCue | null {
+export function payrollCue(row: Pick<RecurringTransaction, "merchant_name" | "description" | "category_detailed" | "amount_cents">): PayrollCue | null {
+  const text = `${row.merchant_name ?? ""} ${row.description ?? ""}`;
+  if (!(Math.abs(row.amount_cents) >= PAYROLL_MIN_CENTS) || NOT_PAY_LINE.test(text)) return null;
   const category = PAYROLL_CATEGORIES.has(row.category_detailed ?? "");
-  const line = PAYROLL_LINE.test(`${row.merchant_name ?? ""} ${row.description ?? ""}`);
+  const line = PAYROLL_LINE.test(text);
   return category && line ? "both" : category ? "category" : line ? "bank_line" : null;
 }
+
+// A payer named only by the bank line, as a name to show: "campus cafe" is
+// "Campus Cafe" (audit, Dec 8: "Is this your paycheck? Deposit, $300" named
+// no one).
+const lineName = (payer: string) => payer.split(" ").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ").slice(0, 60);
 
 type Observation = { day: number; amount: number; name: string; detail: string | null; cue: PayrollCue | null };
 type Group = { kind: RecurringCandidate["kind"]; familySupport: boolean; unnamed: boolean; accountId: string; observations: Observation[] };
@@ -292,16 +309,16 @@ function readGroups(rows: readonly RecurringTransaction[], today: number): Map<s
     }
     if (!merchant && !transferParty && kind === "bill" && !loan) continue;
     seen.add(row.transaction_id);
-    const transferName = kind === "income" ? "Family support" : "Recurring payment";
-    const name = transferParty && transferParty !== merchant ? transferName : merchant ||
-      (loan ?? (deposit ? "Deposit" : "Income"));
     // Pay with no merchant name is often named only by the bank's line
     // ("BOSTONUNIVERSITY - Payroll Deposit DEPOSIT"). Grouped by amount, a raise
     // split one job into two groups and the old one looked like it had stopped
     // (bench of #191, Dec 7: $0 for a student paid $500 then $800). The line's
-    // payer keeps every paycheck in one group; a generic line ("DIRECT DEPOSIT")
-    // still groups by amount.
+    // payer keeps every paycheck in one group, and names it (Dec 8); a generic
+    // line ("DIRECT DEPOSIT") still groups by amount, as "Deposit" or "Income".
     const linePayer = kind === "income" && !merchant && !transferParty ? payerFromLine(description) : undefined;
+    const transferName = kind === "income" ? "Family support" : "Recurring payment";
+    const name = transferParty && transferParty !== merchant ? transferName : merchant ||
+      (loan ?? (linePayer ? lineName(linePayer) : deposit ? "Deposit" : "Income"));
     const knownSource = transferParty || merchant || linePayer;
     const source = knownSource ? knownSource.normalize("NFKC").toLowerCase() : detail ?? row.category;
     const unnamed = !knownSource;
