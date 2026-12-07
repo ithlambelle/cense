@@ -145,3 +145,13 @@ test("with no Cense screen behind (a link from an email, a new tab), Back goes t
   await settings.getByRole("link", { name: "Back to Your account" }).click();
   await expect(settings).toHaveURL(/\/settings$/);
 });
+
+test("the Privacy Policy opened from the sign-up form goes back to the form", async ({ page }) => {
+  await page.goto("/sign-up?next=%2Fquiz");
+  await expect(page.getByRole("heading", { level: 1, name: "Let’s get started" })).toBeVisible();
+  await page.getByRole("link", { name: "Privacy Policy" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy Policy" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to Sign up" }).click();
+  await expect(page).toHaveURL(/\/sign-up\?next=%2Fquiz$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Let’s get started" })).toBeVisible();
+});
