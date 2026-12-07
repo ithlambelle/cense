@@ -155,7 +155,8 @@ export const CUSHION_INFO_TITLE = "What’s a bill cushion?";
 
 // The explainer behind the "i": what it is, how it is built, why. Three
 // short lines at most (ruthless brevity), every amount one of the plan's own
-// fields, so it never disagrees with the line beside it. Null with no cushion.
+// fields, so it never disagrees with the line beside it. The last line is true
+// for a student with no rent too (Dec 7). Null with no cushion.
 export function cushionExplainer(plan: SafeToSpendPlan): string[] | null {
   const cushion = plan.cushion;
   if (cushion === null) return null;
@@ -163,7 +164,7 @@ export function cushionExplainer(plan: SafeToSpendPlan): string[] | null {
   return [
     `A ${dollarsDown(cushion.neededCents)} cushion is a little extra kept in your account, so bills due before payday are paid on time.`,
     `We set aside ${moneyAmount(cushion.dailyCents)} a day ${until}. Then your full pace comes back.`,
-    "So you’re never waiting on a paycheck to pay rent or other bills.",
+    "So you’re never waiting on a paycheck to pay your bills.",
   ];
 }
 

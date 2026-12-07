@@ -72,7 +72,8 @@ describe("the bill cushion line and its explainer", () => {
     expect(cushionExplainer(plan)).toEqual([
       "A $110 cushion is a little extra kept in your account, so bills due before payday are paid on time.",
       "We set aside $4.27 a day until Nov 25. Then your full pace comes back.",
-      "So you’re never waiting on a paycheck to pay rent or other bills.",
+      // True for a student with no rent too (review of phase 2, Dec 7).
+      "So you’re never waiting on a paycheck to pay your bills.",
     ]);
   });
 
