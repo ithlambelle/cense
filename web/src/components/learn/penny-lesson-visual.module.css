@@ -1,0 +1,3 @@
+.step { animation: lesson-step 400ms ease-out both; }
+@keyframes lesson-step { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .step { animation: none; } }
