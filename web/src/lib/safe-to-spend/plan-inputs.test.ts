@@ -178,17 +178,18 @@ describe("weekend-shifted paydays keep their real day", () => {
 });
 
 describe("recentPayments", () => {
-  it("is money out posted in the last 10 days, today included", () => {
+  // 17 days: rent sent up to 10 days before a due date that is up to 7 days past.
+  it("is money out posted in the last 17 days, today included", () => {
     const rows = [
       row("2026-12-04", 50_000, { category: "TRANSFER_OUT", category_detailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" }),
-      row("2026-11-24", 4_000, { category: "RENT_AND_UTILITIES", category_detailed: "RENT_AND_UTILITIES_TELEPHONE" }),
-      row("2026-11-23", 1_000, { category: "FOOD_AND_DRINK", category_detailed: null }), // 11 days ago
+      row("2026-11-17", 4_000, { category: "RENT_AND_UTILITIES", category_detailed: "RENT_AND_UTILITIES_TELEPHONE" }),
+      row("2026-11-16", 1_000, { category: "FOOD_AND_DRINK", category_detailed: null }), // 18 days ago
       row("2026-12-03", 2_000, { category: "FOOD_AND_DRINK", pending: true }),
       row("2026-12-03", -50_000),
     ];
     expect(recentPayments(rows, "2026-12-04")).toEqual([
       { postedOn: "2026-12-04", amountCents: 50_000, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" },
-      { postedOn: "2026-11-24", amountCents: 4_000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" },
+      { postedOn: "2026-11-17", amountCents: 4_000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" },
     ]);
   });
 });

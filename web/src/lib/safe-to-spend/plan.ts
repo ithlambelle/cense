@@ -29,8 +29,9 @@
 //    in counted accounts (and any bank account below $0, counted or not)
 //    minus card balances, add each scheduled paycheck on its date (after today
 //    only), take each bill on its due date (today included) unless a recent
-//    payment already paid it (PAID_EARLY_DAYS: rent posted this morning, or
-//    sent by Zelle on the 29th), and take bills with no date (tuition,
+//    payment already paid it (paidEarlyDays: rent posted this morning, or
+//    sent by Zelle up to 10 days before; other bills up to 5), and a bill due
+//    in the last 7 days with no payment seen is still taken today; take bills with no date (tuition,
 //    groceries or car spread through the month) and the savings goal a little
 //    every day. The safe daily number is the most that can be spent every day
 //    with no day ending below zero. When it is under the pace, it is the
@@ -351,33 +352,68 @@ export type MonthTransaction = Payment & { inSpending: boolean };
 
 // A payment sent by transfer (Zelle, Venmo, a bank transfer) is a bill the
 // student pays when its amount is within 10% of the bill and it went out
-// within 5 days of the due day: rent sent by Zelle is not spending over pace.
+// near the due date: rent sent by Zelle is not spending over pace.
 const BILL_MATCH_SHARE = 0.1;
+// Near the due date: up to BILL_MATCH_DAYS after it (paid late), and up to
+// paidEarlyDays before it. Rent and tuition are often sent a week or more
+// ahead (rent by Zelle on the 22nd so the landlord has it by the 1st), so
+// they may be 10 days early (audit of #191, Dec 6: rent sent 7 days early was
+// counted twice); a phone or car payment ahead of time is rarely more than a
+// few days early, and a wider window would let an unrelated transfer of the
+// same size pass for it, so other bills keep 5. Measured on the real
+// calendar, never as days of a 31-day month.
 const BILL_MATCH_DAYS = 5;
+const RENT_EARLY_DAYS = 10;
+const paidEarlyDays = (bill: Bill | null) => (bill === "rent" || bill === "tuition" ? RENT_EARLY_DAYS : BILL_MATCH_DAYS);
 
-// Which found bills no answer already covers. A found bill is an answered
-// bill when its category is one the student answered for (rent, phone, any
-// "who covers"), or when it is within 10% of a bill the student pays and,
-// for a dated bill, its day is within 5 days of the due day (rent sent by
-// Zelle on the 1st). Each answer covers one found bill at most.
-export function uncoveredFoundBills(found: readonly FoundBill[], bills: readonly BillAnswer[]): FoundBill[] {
+// Whether `date` is within `early` days before, or BILL_MATCH_DAYS after, a
+// date on `day` of some month.
+const nearDueDay = (date: string, day: number, early: number) => datesOnDay(day, addDays(date, -BILL_MATCH_DAYS), addDays(date, early)).length > 0;
+
+// Which found bills no answer already covers, and the answers with any
+// amount a found transfer shows is bigger. A found bill is an answered bill
+// when its category is one the student answered for (rent, phone, any "who
+// covers"), or when it is within 10% of a bill the student pays and, for a
+// dated bill, near its due date (rent sent by Zelle on the 1st). Failing
+// that, a transfer out near a dated bill's due date for more than the
+// answer is that bill at the bigger amount, counted once (audit, Dec 6: rent
+// answered as $500 and a $650 Zelle each 1st, rent and utilities, counted
+// $1,150). Each answer covers one found bill at most.
+export function coverFoundBills(found: readonly FoundBill[], bills: readonly BillAnswer[]): { open: FoundBill[]; bills: BillAnswer[] } {
   const answeredCategories = new Set(bills.flatMap((answer) => BILL_CATEGORIES[answer.bill]));
-  const open = bills.filter(pays);
-  return found.filter((bill) => {
+  const raised = bills.map((answer) => ({ ...answer }));
+  const open = raised.filter(pays);
+  const near = (bill: FoundBill, answer: BillAnswer) => {
+    const dueDay = dueDayOf(answer);
+    return dueDay === null || nearDueDay(bill.nextDate, dueDay, paidEarlyDays(answer.bill));
+  };
+  const take = (index: number) => open.splice(index, 1)[0];
+  const left = found.filter((bill) => {
     if (bill.categoryDetailed !== null && answeredCategories.has(bill.categoryDetailed)) return false;
-    const day = ymd(bill.nextDate)[2];
     const match = open.findIndex((answer) => {
       const cents = answer.monthlyCents ?? 0;
-      if (Math.abs(bill.amountCents - cents) > cents * BILL_MATCH_SHARE) return false;
-      const dueDay = dueDayOf(answer);
-      if (dueDay === null) return true;
-      const apart = Math.abs(day - dueDay);
-      return Math.min(apart, 31 - apart) <= BILL_MATCH_DAYS;
+      return Math.abs(bill.amountCents - cents) <= cents * BILL_MATCH_SHARE && near(bill, answer);
     });
     if (match === -1) return true;
-    open.splice(match, 1);
+    take(match);
     return false;
   });
+  const isTransfer = (bill: FoundBill) => bill.categoryDetailed === null || bill.categoryDetailed.startsWith("TRANSFER_OUT");
+  return {
+    open: left.filter((bill) => {
+      if (!isTransfer(bill)) return true;
+      const match = open.findIndex((answer) => dueDayOf(answer) !== null && bill.amountCents > (answer.monthlyCents ?? 0) && near(bill, answer));
+      if (match === -1) return true;
+      take(match).monthlyCents = bill.amountCents;
+      return false;
+    }),
+    bills: raised,
+  };
+}
+
+// The found bills no answer covers (coverFoundBills).
+export function uncoveredFoundBills(found: readonly FoundBill[], bills: readonly BillAnswer[]): FoundBill[] {
+  return coverFoundBills(found, bills).open;
 }
 
 // The dates a found bill is paid from today through `through`: on its day
@@ -394,8 +430,6 @@ function foundBillDates(bill: FoundBill, today: string, through: string): string
 const SPLIT_PART_SHARE = 0.25;
 // The student's own money moved to savings or investments never pays a bill.
 const OWN_MONEY_OUT = new Set(["TRANSFER_OUT_SAVINGS", "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS", "TRANSFER_OUT_WITHDRAWAL"]);
-
-const daysApart = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
 
 // The rows (indices into `rows`, among `open`) that paid a bill of
 // `amountCents`: one under the bill's own category for at least 90% of it (a
@@ -424,14 +458,15 @@ function paymentFor(rows: readonly Payment[], open: readonly number[], amountCen
 // month's rent sent early is rent too), and a payment of a found bill (within
 // 10% and 5 days of its day): the pace already budgets them.
 export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAnswer[], found: readonly FoundBill[] = []): number {
-  const paid = bills.filter(pays);
+  const covered = coverFoundBills(found, bills);
+  const paid = covered.bills.filter(pays);
   const billCategories = new Set(paid.flatMap((answer) => BILL_CATEGORIES[answer.bill]));
-  const foundOpen = uncoveredFoundBills(found, bills);
+  const foundOpen = covered.open;
   const sorted = [...rows].sort((a, b) => a.postedOn.localeCompare(b.postedOn));
   const billPayments = new Set<number>();
   if (sorted.length > 0) {
     const from = addDays(sorted[0].postedOn, -BILL_MATCH_DAYS);
-    const through = addDays(sorted[sorted.length - 1].postedOn, BILL_MATCH_DAYS);
+    const through = addDays(sorted[sorted.length - 1].postedOn, RENT_EARLY_DAYS);
     const transfers = sorted.flatMap((row, i) =>
       row.inSpending && row.category === "TRANSFER_OUT" && row.amountCents > 0 && !(row.categoryDetailed !== null && billCategories.has(row.categoryDetailed)) ? [i] : [],
     );
@@ -439,7 +474,7 @@ export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAns
       const dueDay = dueDayOf(answer);
       if (dueDay === null) continue;
       for (const date of datesOnDay(dueDay, from, through)) {
-        const open = transfers.filter((i) => !billPayments.has(i) && daysApart(sorted[i].postedOn, date) <= BILL_MATCH_DAYS);
+        const open = transfers.filter((i) => !billPayments.has(i) && sorted[i].postedOn >= addDays(date, -paidEarlyDays(answer.bill)) && sorted[i].postedOn <= addDays(date, BILL_MATCH_DAYS));
         for (const i of paymentFor(sorted, open, answer.monthlyCents ?? 0, new Set()) ?? []) billPayments.add(i);
       }
     }
@@ -451,11 +486,8 @@ export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAns
     if (key === null) continue;
     if (row.categoryDetailed !== null && billCategories.has(row.categoryDetailed)) continue;
     if (row.amountCents > 0) {
-      const day = ymd(row.postedOn)[2];
-      const match = foundOpen.findIndex((bill) => {
-        const apart = Math.abs(day - ymd(bill.nextDate)[2]);
-        return Math.abs(row.amountCents - bill.amountCents) <= bill.amountCents * BILL_MATCH_SHARE && Math.min(apart, 31 - apart) <= BILL_MATCH_DAYS;
-      });
+      const match = foundOpen.findIndex((bill) =>
+        Math.abs(row.amountCents - bill.amountCents) <= bill.amountCents * BILL_MATCH_SHARE && nearDueDay(row.postedOn, ymd(bill.nextDate)[2], BILL_MATCH_DAYS));
       if (match !== -1) {
         foundOpen.splice(match, 1);
         continue;
@@ -469,11 +501,11 @@ export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAns
 }
 
 // A bill already paid is not kept back again: a payment posted on its due
-// date or in the PAID_EARLY_DAYS before it (rent sent by Zelle on the 29th
+// date or in the paidEarlyDays before it (rent sent by Zelle on the 22nd
 // for the 1st, or posted the morning it is due) is that date's payment.
-const PAID_EARLY_DAYS = 5;
 // How long an answered bill past its due date, with no payment seen, is still
-// held: within the 10 days of payments the planner reads (recentPayments).
+// held: within the 17 days of payments the planner reads (recentPayments:
+// 10 early for rent, then 7 late).
 const LATE_DAYS = 7;
 
 export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
@@ -518,11 +550,14 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const incomeMonthlyCents = streams.reduce((sum, stream) => sum + stream.monthlyCents, 0);
 
   // 2. Pace. Found bills count only once the bank was read (as income does).
-  const paid = bills.filter(pays);
+  // An answered bill that a bigger transfer near its due date shows is
+  // counted once, at the bigger amount (coverFoundBills).
+  const covered = incomeRead === "ok"
+    ? coverFoundBills((input.foundBills ?? []).filter((bill) => Number.isSafeInteger(bill.amountCents) && bill.amountCents > 0), bills)
+    : { open: [], bills };
+  const paid = covered.bills.filter(pays);
   const billsMonthlyCents = paid.reduce((sum, answer) => sum + (answer.monthlyCents ?? 0), 0);
-  const found = incomeRead === "ok"
-    ? uncoveredFoundBills((input.foundBills ?? []).filter((bill) => Number.isSafeInteger(bill.amountCents) && bill.amountCents > 0), bills)
-    : [];
+  const found = covered.open;
   const foundBillsMonthlyCents = found.reduce((sum, bill) => sum + bill.amountCents, 0);
   const leftMonthlyCents = incomeMonthlyCents - billsMonthlyCents - foundBillsMonthlyCents - savingsMonthlyCents;
   const paceExact = incomeFound ? Math.max(0, leftMonthlyCents) / DAYS_PER_MONTH : null;
@@ -550,7 +585,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const dueOn = new Map<string, Due[]>();
   let datedInWindow = 0;
   let undatedMonthly = 0;
-  // Each due date already paid (PAID_EARLY_DAYS) is skipped; one payment pays one date.
+  // Each due date already paid (paidEarlyDays) is skipped; one payment pays one date.
   const payments = (input.payments ?? []).filter((row) => Number.isFinite(row.amountCents) && row.amountCents > 0 && row.postedOn <= today);
   const usedPayments = new Set<number>();
   const alreadyPaid = (amountCents: number, categories: ReadonlySet<string>, from: string, through: string) => {
@@ -578,9 +613,9 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     // below $0 on the day the check cleared).
     // Only when the recent payments were read: with none to check, a past date is assumed paid.
     const late = input.payments === undefined ? undefined : datesOnDay(dueDay, addDays(today, -LATE_DAYS), addDays(today, -1)).at(-1);
-    if (late && !alreadyPaid(amountCents, categories, addDays(late, -PAID_EARLY_DAYS), today)) take(today, { bill: answer.bill, amountCents, dueDate: late });
+    if (late && !alreadyPaid(amountCents, categories, addDays(late, -paidEarlyDays(answer.bill)), today)) take(today, { bill: answer.bill, amountCents, dueDate: late });
     for (const date of datesOnDay(dueDay, today, windowEnd)) {
-      if (!alreadyPaid(amountCents, categories, addDays(date, -PAID_EARLY_DAYS), date)) take(date, { bill: answer.bill, amountCents });
+      if (!alreadyPaid(amountCents, categories, addDays(date, -paidEarlyDays(answer.bill)), date)) take(date, { bill: answer.bill, amountCents });
     }
   }
   for (const bill of found) {
@@ -588,7 +623,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     for (const date of foundBillDates(bill, today, windowEnd)) {
       // One already late (moved to today) may have been paid since its own date.
       const due = date === today && bill.nextDate < today ? bill.nextDate : date;
-      if (!alreadyPaid(bill.amountCents, categories, addDays(due, -PAID_EARLY_DAYS), date)) take(date, { name: bill.name, amountCents: bill.amountCents, ...(due !== date ? { dueDate: due } : {}) });
+      if (!alreadyPaid(bill.amountCents, categories, addDays(due, -paidEarlyDays(null)), date)) take(date, { name: bill.name, amountCents: bill.amountCents, ...(due !== date ? { dueDate: due } : {}) });
     }
   }
   const perDay = (undatedMonthly + savingsMonthlyCents) / DAYS_PER_MONTH;

@@ -694,9 +694,12 @@ describe("bills found in the bank", () => {
   it("is the answered bill when the student answered for it: by category, or within 10% and 5 days", () => {
     const rent = due("rent", 65_000, 1);
     expect(uncoveredFoundBills([zelleRent], [rent])).toEqual([]);
-    // $680 on the 3rd is still the $650 rent due the 1st; $800 is not.
+    // $680 on the 3rd is still the $650 rent due the 1st. $800 on the 1st is
+    // rent too, counted once at $800 (coverFoundBills, audit of Dec 6); $800
+    // on the 15th is not rent.
     expect(uncoveredFoundBills([{ ...zelleRent, amountCents: 68_000, nextDate: "2027-01-03" }], [rent])).toEqual([]);
-    expect(uncoveredFoundBills([{ ...zelleRent, amountCents: 80_000 }], [rent])).toHaveLength(1);
+    expect(uncoveredFoundBills([{ ...zelleRent, amountCents: 80_000 }], [rent])).toEqual([]);
+    expect(uncoveredFoundBills([{ ...zelleRent, amountCents: 80_000, nextDate: "2027-01-15" }], [rent])).toHaveLength(1);
     // Day 30 and day 2 are 3 days apart around the month's end.
     expect(uncoveredFoundBills([{ ...zelleRent, nextDate: "2026-12-30" }], [due("rent", 65_000, 2)])).toEqual([]);
     // The phone bill on its own category, even at another amount (the student pays $80 and is paid back half).
@@ -768,9 +771,10 @@ describe("audit of #191", () => {
     expect(maya("2026-12-29", 6_000, [zelle("2026-12-29", 50_000)]).dailyCents).toBe(435);
     // Two halves (Zelle's daily limit) are the rent too.
     expect(maya("2026-12-29", 6_000, [zelle("2026-12-28", 25_000), zelle("2026-12-29", 25_000)]).dailyCents).toBe(435);
-    // A transfer more than 10% off, or more than 5 days before the 1st, is not rent.
+    // A transfer more than 10% off, or more than 10 days before the 1st (rent's
+    // early window, audit of Dec 6), is not rent.
     expect(maya("2026-12-29", 6_000, [zelle("2026-12-29", 30_000)]).dailyCents).toBe(0);
-    expect(maya("2026-12-29", 6_000, [zelle("2026-12-26", 50_000)]).dailyCents).toBe(0);
+    expect(maya("2026-12-29", 6_000, [zelle("2026-12-21", 50_000)]).dailyCents).toBe(0);
     // $500 moved to the student's own savings is not rent.
     expect(maya("2026-12-29", 6_000, [{ ...zelle("2026-12-29", 50_000), categoryDetailed: "TRANSFER_OUT_SAVINGS" }]).dailyCents).toBe(0);
     // A $30 parking charge (the car's own category) never pays a $300 car payment.
@@ -902,5 +906,57 @@ describe("what the look-ahead shows and names", () => {
     const result = plan({ ...input, accounts: [cash(5_000_000)] });
     expect(result.limitedBy).toBe("pace");
     expect(result.lookAhead).toBeNull();
+  });
+});
+
+// Audit of Dec 6, findings 2 and 3: rent sent early by transfer, or for more
+// than the student answered, was counted twice.
+describe("rent sent early or for more than answered is counted once", () => {
+  const job: IncomeStream = { name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2026-12-11" };
+  const rentZelle = (amountCents: number, nextDate: string): FoundBill => ({ name: "Recurring payment", amountCents, nextDate, categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" });
+  const zelle = (postedOn: string, amountCents: number): Payment => ({ postedOn, amountCents, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" });
+
+  it("is measured on the real calendar: Feb 26 is 3 days before Mar 1, not 6", () => {
+    // Before, |26 − 1| = 25 and 31 − 25 = 6 days apart, over 5: counted again.
+    expect(uncoveredFoundBills([rentZelle(50_000, "2027-02-26")], [due("phone", 50_000, 1)])).toEqual([]);
+  });
+
+  it("rent sent by Zelle 8 days before the 1st is the rent; a phone bill 8 days early is not", () => {
+    // Dec 24 is 8 days before Jan 1: inside rent's 10 days, outside other bills' 5.
+    expect(uncoveredFoundBills([rentZelle(50_000, "2026-12-24")], [due("rent", 50_000, 1)])).toEqual([]);
+    expect(uncoveredFoundBills([rentZelle(50_000, "2026-12-24")], [due("phone", 50_000, 1)])).toHaveLength(1);
+    // The audit's student: $1,000 pay − $500 rent − $50 saved = $450, 1,480.2¢ a day.
+    // Before, the Zelle was a second $500 bill: −$50 a month and $0 a day.
+    const result = plan({ today: "2026-12-05", accounts: [cash(80_000)], bills: [due("rent", 50_000, 1)], savingsMonthlyCents: 5_000, income: [job], foundBills: [rentZelle(50_000, "2026-12-24")] });
+    expect(result).toMatchObject({ foundBillsMonthlyCents: 0, leftMonthlyCents: 45_000, paceDailyCents: 1_480 });
+  });
+
+  it("rent sent 7 days early is not kept back again on the 1st, nor spending this month", () => {
+    // $500 rent on the 1st sent Dec 25, $560 left, next pay Jan 8. Pace
+    // (100,000 − 50,000) ÷ 30.4 = 1,644.7¢. Dec 25 to Jan 7 (14 days):
+    // 56,000 ÷ 14 = 4,000¢, over the pace, so the pace.
+    const input = { today: "2026-12-25", accounts: [cash(56_000)], bills: [due("rent", 50_000, 1)], income: [{ ...job, nextDate: "2027-01-08" }] };
+    expect(plan({ ...input, payments: [zelle("2026-12-25", 50_000)] }).dailyCents).toBe(1_644);
+    // Without the payment it keeps rent back: (56,000 − 50,000) ÷ 14 = 428.5¢.
+    expect(plan(input).dailyCents).toBe(428);
+    const tx: MonthTransaction = { postedOn: "2026-11-23", amountCents: 50_000, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER", inSpending: true };
+    // Nov 23 is 8 days before Dec 1: December's rent, not November spending.
+    expect(spentThisMonth([tx], [due("rent", 50_000, 1)])).toBe(0);
+  });
+
+  it("rent answered as $500 with a $650 Zelle each 1st (rent and utilities) is $650 once, not $1,150", () => {
+    const bills = [due("rent", 50_000, 1)];
+    const found = [rentZelle(65_000, "2027-01-01")];
+    // $1,000 pay − $650 = $350 a month, 1,151.3¢ a day. Before: $500 answered
+    // plus a $650 found bill, −$150 a month and $0 a day.
+    const result = plan({ today: "2026-12-05", accounts: [cash(200_000)], bills, income: [job], foundBills: found });
+    expect(result).toMatchObject({ billsMonthlyCents: 65_000, foundBillsMonthlyCents: 0, foundBills: [], leftMonthlyCents: 35_000, paceDailyCents: 1_151 });
+    // The $650 payment on Jan 1 pays it: Jan 1 with $100 left and pay Jan 8 is
+    // not held for rent again. 10,000 ÷ 7 = 1,428.5¢, over the pace: the pace.
+    expect(plan({ today: "2027-01-01", accounts: [cash(10_000)], bills, income: [{ ...job, nextDate: "2027-01-08" }], foundBills: found, payments: [zelle("2027-01-01", 65_000)] }).dailyCents).toBe(1_151);
+    // Over pace this month: the $650 is the rent, not spending.
+    expect(spentThisMonth([{ postedOn: "2026-12-01", amountCents: 65_000, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER", inSpending: true }], bills, found)).toBe(0);
+    // A $300 transfer on the 1st is less than the rent: its own bill, as before.
+    expect(uncoveredFoundBills([rentZelle(30_000, "2027-01-01")], bills)).toHaveLength(1);
   });
 });
