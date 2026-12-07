@@ -61,10 +61,13 @@ describe("pay that is a little irregular is still pay", () => {
     expect(incomeFromTransactions(pays, "2026-12-08").income).toEqual([]);
   });
 
-  it("hourly pay that varies ($260 to $510 every two weeks) is a paycheck, counted at the lowest", () => {
+  it("hourly pay that varies ($260 to $510 every two weeks) is a paycheck, counted at the second lowest", () => {
     const amounts = [42_000, 26_000, 51_000, 38_000, 30_000, 45_000];
     const pays = amounts.map((amount, k) => row(addDays("2026-09-04", 14 * k), -amount));
-    expect(incomeFromTransactions(pays, "2026-11-20").income).toMatchObject([{ cadence: "biweekly", amountCents: 26_000 }]);
+    // Recent: the 62 days before Nov 13 (Sep 12 on), 5 paychecks: 260, 510,
+    // 380, 300, 450. Median $380, none under half. 5 is at least 4, so the
+    // second lowest: $300 (Ben, Dec 7; before: the lowest, $260).
+    expect(incomeFromTransactions(pays, "2026-11-20").income).toMatchObject([{ cadence: "biweekly", amountCents: 30_000 }]);
   });
 
   it("one skipped paycheck (a week off) keeps the every-two-weeks schedule; two in a row do not", () => {
@@ -115,16 +118,39 @@ describe("one unusual deposit never hides a paycheck", () => {
     const rows = pay.map(([date, cents]) => row(date, -cents, { merchant_name: "CAMPUS PAYROLL - Payroll Deposit" }));
     // Recent: the 62 days before Dec 3 (Oct 8 to Dec 3), 9 paychecks. Their
     // median is $203.30; Oct 8's $95 is under half of it (46.7%), so it is left
-    // out. The lowest of the other 8 is Dec 3's $131.10 (before: $239.40, from
-    // three paychecks only, higher than 10 of the last 14).
+    // out. The other 8, lowest first: 131.10, 180.74, 198.79, 203.30, 230.37,
+    // 239.40, 239.40, 275.50; their median is $216.84. 8 is at least 4, so the
+    // second lowest: Nov 5's $180.74 (Ben, Dec 7). Dec 3's $131.10 is 60% of
+    // the median, one short week, not a cut. Before Dec 7: the lowest, $131.10;
+    // before Dec 6: $239.40, from three paychecks only.
     expect(incomeFromTransactions(rows, "2026-12-06").income).toMatchObject([
-      { cadence: "weekly", amountCents: 13_110, nextDate: "2026-12-10" },
+      { cadence: "weekly", amountCents: 18_074, nextDate: "2026-12-10" },
     ]);
   });
 
   it("a raise for the last two paychecks keeps the stream, counted at the recent low", () => {
     // $500 × 6 then $800 × 2. Recent (Sep 19 to Nov 20): 500, 500, 500, 800, 800: lowest $500.
     expect(read(fridays.map((d, k) => row(d, k >= 6 ? -80_000 : -50_000)))).toMatchObject([{ ...job, amountCents: 50_000 }]);
+  });
+
+  // Ben, Dec 7: the second lowest of at least four recent paychecks, else the
+  // lowest, never above the median; a sharp drop at the latest still counts.
+  it("counts the second lowest of four or more recent paychecks, the lowest of fewer", () => {
+    // Four every two weeks, Oct 9 to Nov 20 (all within 62 days): 450, 520, 480, 500.
+    // Lowest first 450, 480, 500, 520: the second lowest, $480 (median $490).
+    const four = [45_000, 52_000, 48_000, 50_000].map((cents, k) => row(addDays("2026-10-09", 14 * k), -cents));
+    expect(read(four)).toMatchObject([{ cadence: "biweekly", amountCents: 48_000 }]);
+    // Monthly pay: only Oct 1, Nov 2 and Dec 1 are in the 62 days to Dec 1 (3, under 4), so the lowest, $1,150.
+    const monthly = [["2026-09-01", 125_000], ["2026-10-01", 120_000], ["2026-11-02", 115_000], ["2026-12-01", 130_000]] as const;
+    expect(incomeFromTransactions(monthly.map(([d, cents]) => row(d, -cents)), "2026-12-03").income).toMatchObject([{ cadence: "monthly", amountCents: 115_000 }]);
+  });
+
+  it("a latest paycheck under half the median is counted at once, not passed over as one odd week", () => {
+    // $500 × 7 then $200 on Nov 20. Recent (Sep 19 on): 500, 500, 500, 500, 200.
+    // Median $500; $200 is under half, a sharp drop: counted at once, $200 (the second lowest would be $500).
+    expect(read(fridays.map((d, k) => row(d, k === 7 ? -20_000 : -50_000)))).toMatchObject([{ ...job, amountCents: 20_000 }]);
+    // $260 is over half ($250): one short paycheck, so the second lowest, $500.
+    expect(read(fridays.map((d, k) => row(d, k === 7 ? -26_000 : -50_000)))).toMatchObject([{ ...job, amountCents: 50_000 }]);
   });
 
   it("a cut for the last two paychecks is counted at once, even under half the old paycheck", () => {
@@ -289,7 +315,8 @@ describe("pay named only by the bank's line", () => {
       ["2026-11-19", 23_940], ["2026-11-24", 27_550], ["2026-12-03", 13_110],
     ];
     const rows = pay.map(([date, cents]) => row(date, -cents, line(null, "Bostonuniversity - Payroll Deposit DEPOSIT")));
-    expect(incomeFromTransactions(rows, "2026-12-06").income).toMatchObject([{ cadence: "weekly", amountCents: 13_110, nextDate: "2026-12-10" }]);
+    // As above: the second lowest of the 8 regular recent paychecks, $180.74 (before Dec 7: $131.10).
+    expect(incomeFromTransactions(rows, "2026-12-06").income).toMatchObject([{ cadence: "weekly", amountCents: 18_074, nextDate: "2026-12-10" }]);
   });
 
   it("two employers named only by their lines are two streams", () => {

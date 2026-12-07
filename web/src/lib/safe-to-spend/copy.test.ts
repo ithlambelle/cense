@@ -52,7 +52,7 @@ describe("a $0 pace, an overdraft, and found bills by name", () => {
     expect(result).toMatchObject({ leftMonthlyCents: 20, paceDailyCents: 0, dailyCents: 0, limitedBy: "pace" });
     // Before: "From your pay" and "Your extra $4,999 stays as a cushion".
     expect(planHeadline(result)).toBe("Bills and savings are more than your pay");
-    expect(planNotes(result)).toEqual(["Counted at your lowest pay, so you’re never short. Extra pay is a bonus."]);
+    expect(planNotes(result)).toEqual(["Counted at a low recent paycheck, so you’re rarely short. Extra pay is a bonus."]);
   });
   it("overdrawn with bills over pay says both", () => {
     // −$200 cash; rent $3,000 against $1,000 pay. Before: only "Bills and savings are more than your pay".

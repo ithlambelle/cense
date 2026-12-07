@@ -12,12 +12,14 @@
 //    holiday-shifted, skipped or varying paycheck is still pay; family money
 //    counts, D34; interest and dividends never do), counted conservatively:
 //    the fewest paychecks any month has (weekly 4, every two weeks 2, twice a
-//    month 2, monthly 1) times the lowest recent paycheck (the detector's
-//    payAmounts: the last two months, leaving out any under half their
-//    median, never the latest) (Ben, Dec 4: "estimate the lowest, basically
-//    what a person would say is totally guaranteed"). $500 every two weeks is $1,000
-//    a month; the two extra paychecks a year and any bigger paycheck are a
-//    bonus, never budgeted.
+//    month 2, monthly 1) times a low recent paycheck (the detector's
+//    payAmounts: of the last two months, leaving out any under half their
+//    median but never the latest, the second lowest when there are at least
+//    four, else the lowest; Ben, Dec 4: "estimate the lowest, basically what a
+//    person would say is totally guaranteed", and Dec 7: the second lowest, so
+//    one odd week is not the norm). $500 every two weeks is $1,000 a month;
+//    the two extra paychecks a year and any bigger paycheck are a bonus, never
+//    budgeted.
 // 2. Pace = (income − bills the student pays − bills we found − savings goal)
 //    ÷ 30.4 days a month (DAYS_PER_MONTH), never below $0. Bills we found:
 //    monthly payments the detector sees in the bank that no answer covers
@@ -75,9 +77,10 @@ export const OVER_PACE_MIN_CENTS = 500;
 // "$X beyond your bill cushion isn't counted" shows from this much.
 export const BEYOND_CUSHION_MIN_CENTS = 100;
 
-// What a stream's paycheck is (Ben, Dec 4): the lowest of the recent
-// paychecks the detector matched (payAmounts in recurring.ts), what a student
-// would call guaranteed. "median" is the detector's typical paycheck.
+// What a stream's paycheck is (Ben, Dec 4 and Dec 7): a low recent paycheck
+// the detector matched (lowestCents, payAmounts in recurring.ts: the second
+// lowest of the last two months, or the lowest with fewer than four), what a
+// student would call guaranteed. "median" is the detector's typical paycheck.
 export const PAYCHECK_AMOUNT: "median" | "lowest" = "lowest";
 
 export type PayCadence = "weekly" | "biweekly" | "semimonthly" | "monthly";

@@ -222,7 +222,7 @@ describe("How it adds up, v2", () => {
     ]);
     // Cushion 51,407¢ → $514; over pace 30,000 − 4 × 1,348.68 = 24,605¢ → $246.
     // The lowest-pay note first (Ben, Dec 4), at most three notes.
-    expect(notes()).toEqual(["Counted at your lowest pay, so you’re never short. Extra pay is a bonus.", "Your extra $514 stays as a cushion, not spending money", "$246 over pace this month"]);
+    expect(notes()).toEqual(["Counted at a low recent paycheck, so you’re rarely short. Extra pay is a bonus.", "Your extra $514 stays as a cushion, not spending money", "$246 over pace this month"]);
   });
 
   it("Maya on Dec 31 with $560: the number keeps rent covered and says so", () => {

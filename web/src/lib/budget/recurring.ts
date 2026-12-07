@@ -28,8 +28,9 @@ export type RecurringCandidate = {
   // (payAmounts).
   amountCents: number;
   // Bills: the smallest amount matched (never under 70% of amountCents).
-  // Income: the lowest recent regular paycheck (payAmounts), what safe to
-  // spend counts.
+  // Income: what safe to spend counts, a low recent paycheck (payAmounts:
+  // the second lowest of the last two months, or the lowest with fewer than
+  // four paychecks).
   lowestCents: number;
   // Plaid's detailed category of the latest payment, when it has one: safe
   // to spend v2 leaves out a found bill the student already answered for
@@ -454,16 +455,28 @@ function estimateCandidate(
     (lenientIncome ? lenientEstimate(identity, kind, familySupport, observations, today) : undefined);
 }
 
-// What a paycheck is (income only): from the recent paychecks (the last
-// RECENT_PAY_DAYS before the latest, at least the last three), leaving out
-// any under half their median (a partial paycheck, a reimbursement), the
-// median is the typical paycheck and the lowest is what safe to spend counts.
-// Recent, so a raise or a cut moves it within two months, and the $95 weeks
-// before a job's hours went up are not what is counted in December. The
-// latest paycheck is never left out: a lower latest one may be a cut, and
-// counting it is the safe side.
+// What a paycheck is (income only), from the recent paychecks: the last
+// RECENT_PAY_DAYS before the latest, at least the last three.
+//
+// Why 62 days: about two months. Long enough to hold 4 to 5 every-two-weeks
+// or 8 to 9 weekly paychecks, so one odd week (a shift missed, a short
+// holiday week) is not the whole picture. Short enough that a raise or a cut
+// shows within two months, and old hours drop out: the $95 weeks before a
+// campus job's hours went up are not what is counted in December. Monthly pay
+// has only 2 paychecks in 62 days (3 with the at-least-three rule), too few
+// to leave one out, so it is counted at the lowest.
+//
+// Any paycheck under half the recent median is left out (a partial paycheck,
+// a reimbursement), never the latest. The median of the rest is the typical
+// paycheck (amountCents). What safe to spend counts (lowestCents, Ben, Dec 7):
+// with at least SECOND_LOWEST_MIN paychecks, the second lowest, so one odd
+// week is not budgeted as the norm; with fewer, the lowest. Never above the
+// median. A latest paycheck under half the median is a sharp drop (a cut, or
+// hours gone): it is counted at once, as before, since counting it is the
+// safe side, and waiting for a second one would budget pay that stopped.
 const RECENT_PAY_DAYS = 62;
 const LOW_PAY_SHARE = 0.5;
+const SECOND_LOWEST_MIN = 4;
 
 function payAmounts(observations: readonly Observed[]): { amountCents: number; lowestCents: number } {
   const last = observations[observations.length - 1];
@@ -471,7 +484,10 @@ function payAmounts(observations: readonly Observed[]): { amountCents: number; l
   if (recent.length < 3) recent = observations.slice(-3);
   const typical = median(recent.map(({ amount }) => amount));
   const regular = recent.filter((observation) => observation === last || observation.amount >= typical * LOW_PAY_SHARE).map(({ amount }) => amount);
-  return { amountCents: median(regular), lowestCents: Math.min(...regular) };
+  const sorted = [...regular].sort((a, b) => a - b);
+  const amountCents = median(regular);
+  const counted = last.amount < typical * LOW_PAY_SHARE ? last.amount : sorted.length >= SECOND_LOWEST_MIN ? sorted[1] : sorted[0];
+  return { amountCents, lowestCents: Math.min(counted, amountCents) };
 }
 
 // Utilities that follow use (the electric bill is $60 in May and $190 in

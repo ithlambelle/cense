@@ -118,8 +118,10 @@ export const PLAN_COPY = {
   coveringCards: "Covering your card balance",
   // Monthly payments found in the bank that no answer covers.
   foundBills: "Bills we found",
-  // Ben, Dec 4: "estimate the lowest... and then note that clearly".
-  lowestPay: "Counted at your lowest pay, so you’re never short. Extra pay is a bonus.",
+  // Ben, Dec 4: "estimate the lowest... and then note that clearly". Since
+  // Dec 7 the counted paycheck is the second lowest of the last two months
+  // (the lowest with fewer than four), so "lowest" and "never" would not be true.
+  lowPay: "Counted at a low recent paycheck, so you’re rarely short. Extra pay is a bonus.",
   // The look-ahead's rows (Ben, Dec 6: show why the number is under the pace).
   payIn: "Pay coming in",
   billsDue: "Bills due",
@@ -219,7 +221,7 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   if (overdrawn(plan) && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
   // Overdrawn with bills over pay: the headline says the first, a note the second.
   if (overdrawn(plan) && overIncome(plan)) notes.push(PLAN_COPY.overIncome);
-  if (plan.incomeFound) notes.push(PLAN_COPY.lowestPay);
+  if (plan.incomeFound) notes.push(PLAN_COPY.lowPay);
   // With a $0 pace no cash is spending money, so "extra" cash says nothing.
   if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS && !overIncome(plan)) {
     notes.push(extraCashNote(plan.beyondCushionCents));
