@@ -1,4 +1,4 @@
--- Created with Claude Code (2026-12-06). Undoes 20261206120000_income_own_bank.sql:
+-- Created with Claude Code (2026-12-06). Undoes 20261206130000_income_own_bank.sql:
 -- plaid.is_income as 20261116000000_plaid_transaction_descriptions.sql left it,
 -- then the two helpers dropped.
 

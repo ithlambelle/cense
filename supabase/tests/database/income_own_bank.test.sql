@@ -1,6 +1,6 @@
 -- Created with Claude Code (2026-12-06). Money moved in from the student's own
 -- account at a bank Cense cannot see is not income on This month
--- (20261206120000_income_own_bank.sql), the same rule safe to spend v2's
+-- (20261206130000_income_own_bank.sql), the same rule safe to spend v2's
 -- detector uses (namesInstitution, web/src/lib/budget/recurring.ts), so the two
 -- screens agree. Family money from a person stays income (D34). One
 -- transaction, rolled back at the end.

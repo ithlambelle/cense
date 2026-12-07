@@ -1,0 +1,234 @@
+// Created with Claude Code (2026-12-06). Safe to spend v2 must hold for every
+// student, not just the ones in plan.test.ts (Ben, Dec 6: "it needs to work for
+// everyone, error free, reliably"). Two kinds of checks:
+// 1. 5,000 seeded random and odd students (month ends, leap days, huge or zero
+//    amounts, negative balances, many streams, broken due days, read failures)
+//    through planSafeToSpend and every line shown with it: never a throw, NaN,
+//    a number below $0 or above the pace, a no-income number above $0, more
+//    than three notes, or "NaN", "undefined" or "-$0" in the copy; the
+//    look-ahead's rows always add up and give the number.
+// 2. Day-by-day lives on a true pay schedule written here, not the planner's:
+//    a student who spends exactly the number every day never ends a day below
+//    $0, and with no money coming in the number moves at most a cent a day.
+import { describe, expect, it } from "vitest";
+
+import { addDays } from "@/lib/reminders/schedule";
+
+import type { BillAnswer } from "./compute";
+import { planHeadline, planNotes, protectingLine } from "./copy";
+import { planSafeToSpend, type IncomeStream, type Payday, type Payment, type PlanInput } from "./plan";
+
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+type R = () => number;
+const pick = <T,>(r: R, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)];
+const int = (r: R, lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
+const chance = (r: R, p: number) => r() < p;
+
+const TODAYS = ["2026-01-31", "2026-02-28", "2028-02-29", "2026-03-31", "2026-04-30", "2026-12-31", "2026-12-06", "2027-01-01", "2026-11-01", "2026-06-15", "2026-03-08", "2026-11-01"];
+function randomToday(r: R) {
+  return chance(r, 0.5) ? pick(r, TODAYS) : addDays("2026-01-01", int(r, 0, 1000));
+}
+function amount(r: R) {
+  return pick(r, [0, 1, 99, 4_500, 9_500, 23_940, 50_000, 90_000, 150_000, 400_000, 1_000_000, 99_999_999]);
+}
+function randomStream(r: R, today: string): IncomeStream {
+  const base = { name: pick(r, ["Job", "Campus Dining", "Mom", "DoorDash"]), familySupport: chance(r, 0.3), amountCents: amount(r), nextDate: addDays(today, int(r, -6, 40)) };
+  const cadence = pick(r, ["weekly", "biweekly", "monthly", "semimonthly"] as const);
+  if (cadence === "monthly") return { ...base, cadence, ...(chance(r, 0.6) ? { paydayDay: pick(r, [1, 5, 15, 28, 29, 30, 31, "last"] as Payday[]) } : {}) };
+  if (cadence === "semimonthly") return { ...base, cadence, paydayDays: pick(r, [[1, 15], [15, "last"], [5, 20], [15, 31], [14, 28]] as [Payday, Payday][]) };
+  return { ...base, cadence };
+}
+function randomBills(r: R): BillAnswer[] {
+  return (["rent", "phone", "tuition", "groceries", "car"] as const).flatMap((bill): BillAnswer[] =>
+    chance(r, 0.6)
+      ? [{ bill, coveredBy: pick(r, ["me", "me", "family", "split", "none"] as const), monthlyCents: chance(r, 0.1) ? null : amount(r), dueDay: pick(r, [null, 1, 6, 15, 28, 29, 30, 31, 0, 32]) }]
+      : [],
+  );
+}
+function randomInput(r: R): PlanInput {
+  const today = randomToday(r);
+  const accounts = Array.from({ length: int(r, 0, 5) }, () => ({
+    kind: pick(r, ["cash", "cash", "card", "other"] as const),
+    counted: pick(r, [true, false, null]),
+    balanceCents: pick(r, [0, -50_000, 12_000, 93_000, 124_000, 1_550_000, -1, 50, 99_999_999, -31_000]),
+  }));
+  const income = Array.from({ length: pick(r, [0, 0, 1, 1, 1, 2, 3, 6]) }, () => randomStream(r, today));
+  const payments: Payment[] = Array.from({ length: int(r, 0, 4) }, () => ({
+    postedOn: addDays(today, int(r, -10, 2)),
+    amountCents: amount(r),
+    category: pick(r, ["RENT_AND_UTILITIES", "TRANSFER_OUT", "LOAN_PAYMENTS", null]),
+    categoryDetailed: pick(r, ["RENT_AND_UTILITIES_RENT", "TRANSFER_OUT_ACCOUNT_TRANSFER", "RENT_AND_UTILITIES_TELEPHONE", null]),
+  }));
+  return {
+    today,
+    accounts,
+    bills: randomBills(r),
+    savingsMonthlyCents: pick(r, [0, 0, 5_000, 16_667, 150_000, 10_000_000]),
+    income,
+    foundBills: Array.from({ length: int(r, 0, 3) }, () => ({ name: pick(r, ["Spotify", "Recurring payment", "Geico"]), amountCents: amount(r), nextDate: addDays(today, int(r, -3, 35)), categoryDetailed: pick(r, [null, "ENTERTAINMENT_MUSIC_AND_AUDIO", "RENT_AND_UTILITIES_RENT"]) })),
+    payments,
+    incomeRead: pick(r, ["ok", "ok", "ok", undefined, "failed", "too_new"] as const),
+    spentThisMonthCents: pick(r, [null, 0, 12_345, 500_000]),
+  };
+}
+
+const issues: string[] = [];
+function check(input: PlanInput, label: string) {
+  let plan;
+  try {
+    plan = planSafeToSpend(input);
+  } catch (error) {
+    issues.push(`${label}: THROW ${(error as Error).message} ${JSON.stringify(input)}`);
+    return;
+  }
+  const bad = (why: string) => issues.push(`${label}: ${why} | today ${input.today} | ${JSON.stringify({ daily: plan.dailyCents, pace: plan.paceDailyCents, safety: plan.safetyDailyCents, limitedBy: plan.limitedBy, lookAhead: plan.lookAhead, protecting: plan.protecting })} | input ${JSON.stringify(input)}`);
+  if (!Number.isSafeInteger(plan.dailyCents) || plan.dailyCents < 0) bad("daily not a non-negative integer");
+  if (plan.paceDailyCents !== null && plan.dailyCents > plan.paceDailyCents) bad("daily above pace");
+  if (plan.limitedBy === "no_income" && plan.dailyCents !== 0) bad("no income but daily > 0");
+  if (plan.limitedBy === "safety") {
+    const la = plan.lookAhead;
+    if (!la) bad("safety without lookAhead");
+    else {
+      if (plan.cashCents - plan.cardCents + la.payInCents - la.billsCents - la.setAsideCents !== la.leftCents) bad("lookAhead rows do not add up");
+      if (Math.max(0, Math.floor(la.leftCents / la.days)) !== plan.dailyCents) bad(`lookAhead floor(left/days)=${Math.floor(la.leftCents / la.days)} != daily`);
+      for (const [k, v] of Object.entries(la)) if (typeof v === "number" && !Number.isSafeInteger(v)) bad(`lookAhead.${k} not an integer`);
+      if (la.setAsideCents < 0) bad("negative set-aside row");
+    }
+  } else if (plan.lookAhead !== null) bad("lookAhead outside safety");
+  if (plan.limitedBy === "pace" && plan.protecting !== null) bad("protecting while pace");
+  const texts = [planHeadline(plan), ...planNotes(plan), protectingLine(plan) ?? ""];
+  for (const text of texts) if (/NaN|undefined|null|Infinity|−\$0\b|-\$0\b/.test(text)) bad(`bad copy: ${text}`);
+  if (planNotes(plan).length > 3) bad("more than 3 notes");
+  for (const [k, v] of Object.entries(plan)) if (typeof v === "number" && !Number.isFinite(v)) bad(`${k} not finite`);
+}
+
+it("5,000 random and odd students never break the rules", () => {
+  const r = rng(20261206);
+  for (let i = 0; i < 5_000; i += 1) check(randomInput(r), `random#${i}`);
+  expect(issues.slice(0, 5)).toEqual([]);
+});
+
+// Day-by-day lives: paychecks land on a true schedule written here (not the
+// planner's), bills leave on their due days, the set-asides leave a little
+// each day, and the student spends exactly the number. The balance must never
+// end a day below $0, and on days with no money in the number should not jump.
+type Life = { name: string; start: string; cash: number; streams: { amount: number; dates: (from: string, to: string) => string[]; cadence: IncomeStream["cadence"]; days?: [Payday, Payday]; day?: Payday }[]; bills: BillAnswer[]; savings: number; spend?: "exact" | "nothing" | "double" };
+
+const lastOfMonth = (iso: string) => { const [y, m] = iso.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
+function monthly(day: Payday) {
+  return (from: string, to: string) => {
+    const out: string[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      const dom = Number(d.slice(8));
+      const last = lastOfMonth(d);
+      const target = day === "last" ? last : Math.min(day, last);
+      if (dom === target) out.push(d);
+    }
+    return out;
+  };
+}
+function every(n: number, anchor: string) {
+  return (from: string, to: string) => {
+    const out: string[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      const diff = Math.round((Date.parse(d) - Date.parse(anchor)) / 86_400_000);
+      if (diff >= 0 && diff % n === 0) out.push(d);
+    }
+    return out;
+  };
+}
+function semi(a: Payday, b: Payday) {
+  const one = monthly(a);
+  const two = monthly(b);
+  return (from: string, to: string) => [...new Set([...one(from, to), ...two(from, to)])].sort();
+}
+
+function live(life: Life, days = 150) {
+  let balance = life.cash;
+  const out: { date: string; daily: number; balance: number; moneyIn: number; line: string }[] = [];
+  const paid: Payment[] = [];
+  const perDay =
+    (life.savings +
+      life.bills.filter((b) => b.coveredBy === "me" && (b.dueDay === null || (b.bill === "groceries" && b.dueDay === 31))).reduce((s, b) => s + (b.monthlyCents ?? 0), 0)) /
+    30.4;
+  for (let t = 0; t < days; t += 1) {
+    const today = addDays(life.start, t);
+    let moneyIn = 0;
+    for (const stream of life.streams) if (stream.dates(today, today).length) moneyIn += stream.amount;
+    balance += moneyIn;
+    for (const bill of life.bills) {
+      if (bill.coveredBy !== "me" || bill.dueDay === null || (bill.bill === "groceries" && bill.dueDay === 31)) continue;
+      if (monthly(bill.dueDay as Payday)(today, today).length) {
+        balance -= bill.monthlyCents ?? 0;
+        paid.push({ postedOn: today, amountCents: bill.monthlyCents ?? 0, category: "RENT_AND_UTILITIES", categoryDetailed: bill.bill === "rent" ? "RENT_AND_UTILITIES_RENT" : bill.bill === "phone" ? "RENT_AND_UTILITIES_TELEPHONE" : null });
+      }
+    }
+    // What the detector would hand over: each stream's next payday after today.
+    const income: IncomeStream[] = life.streams.map((stream) => {
+      const next = stream.dates(addDays(today, 1), addDays(today, 70))[0];
+      const base = { name: "Job", familySupport: false, amountCents: stream.amount, nextDate: next };
+      if (stream.cadence === "semimonthly") return { ...base, cadence: "semimonthly", paydayDays: stream.days! };
+      if (stream.cadence === "monthly") return { ...base, cadence: "monthly", ...(stream.day !== undefined ? { paydayDay: stream.day } : {}) };
+      return { ...base, cadence: stream.cadence };
+    });
+    const plan = planSafeToSpend({
+      today,
+      accounts: [{ kind: "cash", counted: true, balanceCents: Math.round(balance) }],
+      bills: life.bills,
+      savingsMonthlyCents: life.savings,
+      income,
+      payments: paid.filter((p) => p.postedOn >= addDays(today, -10)),
+      spentThisMonthCents: null,
+    });
+    const spend = life.spend === "nothing" ? 0 : life.spend === "double" ? plan.dailyCents * 2 : plan.dailyCents;
+    balance -= spend + perDay;
+    out.push({ date: today, daily: plan.dailyCents, balance, moneyIn, line: planHeadline(plan) });
+  }
+  return out;
+}
+
+const LIVES: Life[] = [
+  { name: "Maya biweekly $500, rent 1st", start: "2026-12-04", cash: 62_000, streams: [{ amount: 50_000, cadence: "biweekly", dates: every(14, "2026-12-11") }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 50_000, dueDay: 1 }, { bill: "phone", coveredBy: "me", monthlyCents: 4_000, dueDay: 15 }], savings: 5_000 },
+  { name: "semimonthly 15/last, rent 31st", start: "2026-01-20", cash: 30_000, streams: [{ amount: 70_000, cadence: "semimonthly", days: [15, "last"], dates: semi(15, "last") }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 90_000, dueDay: 31 }], savings: 0 },
+  { name: "monthly 31st pay, rent 1st, tight", start: "2026-01-02", cash: 5_000, streams: [{ amount: 120_000, cadence: "monthly", day: 31, dates: monthly(31) }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 100_000, dueDay: 1 }], savings: 2_000 },
+  { name: "weekly $95, phone 29th, groceries", start: "2027-02-01", cash: 2_000, streams: [{ amount: 9_500, cadence: "weekly", dates: every(7, "2027-02-03") }], bills: [{ bill: "phone", coveredBy: "me", monthlyCents: 3_000, dueDay: 29 }, { bill: "groceries", coveredBy: "me", monthlyCents: 12_000, dueDay: 31 }], savings: 1_000 },
+  { name: "two jobs + family monthly", start: "2026-08-28", cash: 40_000, streams: [{ amount: 30_000, cadence: "biweekly", dates: every(14, "2026-09-04") }, { amount: 20_000, cadence: "weekly", dates: every(7, "2026-08-31") }, { amount: 25_000, cadence: "monthly", day: 1, dates: monthly(1) }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 110_000, dueDay: 1 }, { bill: "car", coveredBy: "me", monthlyCents: 25_000, dueDay: 20 }, { bill: "tuition", coveredBy: "me", monthlyCents: 60_000, dueDay: null }], savings: 10_000 },
+  { name: "bills above income", start: "2026-12-01", cash: 300_000, streams: [{ amount: 40_000, cadence: "monthly", day: 15, dates: monthly(15) }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 90_000, dueDay: 3 }], savings: 0 },
+  { name: "leap year Feb 29 payday", start: "2028-02-10", cash: 10_000, streams: [{ amount: 80_000, cadence: "semimonthly", days: [14, 29], dates: semi(14, 29) }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 60_000, dueDay: 30 }], savings: 3_000 },
+  { name: "never spends", start: "2026-12-04", cash: 62_000, streams: [{ amount: 50_000, cadence: "biweekly", dates: every(14, "2026-12-11") }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 50_000, dueDay: 1 }], savings: 5_000, spend: "nothing" },
+  { name: "spends double", start: "2026-12-04", cash: 62_000, streams: [{ amount: 50_000, cadence: "biweekly", dates: every(14, "2026-12-11") }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 50_000, dueDay: 1 }], savings: 5_000, spend: "double" },
+  { name: "year boundary, payday Jan 1", start: "2026-12-20", cash: 15_000, streams: [{ amount: 100_000, cadence: "monthly", day: 1, dates: monthly(1) }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 80_000, dueDay: 1 }], savings: 0 },
+];
+
+describe("lives on a true schedule, spending exactly the number", () => {
+  for (const life of LIVES) {
+    it(life.name + (life.spend ? ` (${life.spend})` : ""), () => {
+      const days = live(life);
+      // Bills above pay: the number is $0 every day and the bills alone take the balance under.
+      if (life.name === "bills above income") {
+        expect(days.every((d) => d.daily === 0)).toBe(true);
+        return;
+      }
+      if (life.name.startsWith("two jobs")) {
+        // Rent, car, tuition and savings ($2,050) are more than the pay counted ($1,650): $0 every day.
+        expect(days.every((d) => d.daily === 0)).toBe(true);
+        return;
+      }
+      if (life.spend !== "double") expect(days.filter((d) => d.balance < -1)).toEqual([]);
+      for (let i = 1; i < days.length; i += 1) {
+        if (days[i].moneyIn > 0 || days[i - 1].moneyIn > 0 || life.spend) continue;
+        expect(Math.abs(days[i].daily - days[i - 1].daily)).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+});
+

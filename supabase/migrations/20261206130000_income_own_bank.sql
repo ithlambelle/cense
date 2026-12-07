@@ -10,7 +10,7 @@
 --
 -- Keep plaid.names_institution aligned with namesInstitution, and
 -- plaid.transfer_sender with SENDER and REFERENCE_SUFFIX, in recurring.ts.
--- Safe to run again. Undo: supabase/rollbacks/20261206120000_income_own_bank.down.sql.
+-- Safe to run again. Undo: supabase/rollbacks/20261206130000_income_own_bank.down.sql.
 
 -- The sender a bank line names: "ONLINE TRANSFER FROM ALLY BANK SAVINGS CONF#123"
 -- is "ALLY BANK SAVINGS". Null when the line names none.
