@@ -28,7 +28,7 @@ export type PolicySection = { id: string; title: string; blocks: readonly Policy
 const email: Segment = { text: PRIVACY_EMAIL, href: `mailto:${PRIVACY_EMAIL}` };
 
 export const POLICY_INTRO: Rich = [
-  "This policy says what Cense collects, why, who handles it, how long we keep it, and how to delete it. Questions: ",
+  "What Cense collects, why, who handles it, how long we keep it, and how to delete it. Questions: ",
   email,
   ".",
 ];
@@ -38,7 +38,7 @@ export const POLICY_SECTIONS: readonly PolicySection[] = [
     id: "who-we-are",
     title: "Who we are",
     blocks: [
-      { kind: "p", text: ["Cense (censefinance.com) helps college students choose and manage a first credit card and see what’s safe to spend. It is run by Benjamin Brosnahan and the Cense team (“Cense”, “we”, “us”)."] },
+      { kind: "p", text: ["Cense (censefinance.com) helps young adults and college students choose and manage a first credit card and see what’s safe to spend. It is run by Benjamin Brosnahan and the Cense team (“Cense”, “we”, “us”)."] },
     ],
   },
   {
@@ -181,7 +181,7 @@ export const POLICY_SECTIONS: readonly PolicySection[] = [
     id: "analytics",
     title: "Analytics and session replay",
     blocks: [
-      { kind: "p", text: ["We use PostHog to see where students get stuck: pages viewed, taps, and a replay of the screen. Hidden from it:"] },
+      { kind: "p", text: ["We use PostHog to see where users get stuck: pages viewed, taps, and a replay of the screen. Hidden from it:"] },
       {
         kind: "list",
         items: [
@@ -261,14 +261,14 @@ export const POLICY_SECTIONS: readonly PolicySection[] = [
           ["Notices from Plaid are checked for Plaid’s signature before we act on them."],
         ],
       },
-      { kind: "p", text: ["No system is perfect. If a breach affects your data, we will tell you as the law requires."] },
+      { kind: "p", text: ["If a breach affects your data, we will tell you as the law requires."] },
     ],
   },
   {
     id: "under-18",
-    title: "Students under 18",
+    title: "Users under 18",
     blocks: [
-      { kind: "p", text: ["Cense is for college students 18 and over. If we learn an account belongs to someone under 18, we delete it."] },
+      { kind: "p", text: ["Cense is for young adults and college students 18 and over. If we learn an account belongs to someone under 18, we delete it."] },
     ],
   },
   {
