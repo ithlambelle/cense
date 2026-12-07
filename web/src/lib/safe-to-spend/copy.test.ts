@@ -2,7 +2,7 @@
 // contradicts it (review of #191: "$0 a day" over "From your pay").
 import { describe, expect, it } from "vitest";
 
-import { foundBillsLine, PLAN_COPY, planHeadline, planNotes, rolloverLine } from "./copy";
+import { foundBillsLine, PLAN_COPY, planHeadline, planNotes, rolloverLine, spendingMoneyLine } from "./copy";
 import { planSafeToSpend, type IncomeStream, type PlanInput } from "./plan";
 
 const job = (nextDate: string): IncomeStream => ({ name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate });
@@ -91,5 +91,15 @@ describe("rolloverLine", () => {
 describe("approved wording", () => {
   it("the counted-pay note", () => {
     expect(PLAN_COPY.lowPay).toBe("Counted based on a low recent paycheck, so you’re rarely short. Extra pay is a bonus.");
+  });
+});
+
+// Dec 7 (step 8): the month's pace was set on the 1st. When today's pace has
+// moved since, the Spending money row says whose pace it is.
+describe("spendingMoneyLine", () => {
+  it("names the 1st only when the month's pace differs from today's", () => {
+    expect(spendingMoneyLine(986, 31)).toBe("$9.86 a day × 31 days");
+    expect(spendingMoneyLine(986, 31, "2026-12-01", 986)).toBe("$9.86 a day × 31 days");
+    expect(spendingMoneyLine(986, 31, "2026-12-01", 328)).toBe("$9.86 a day × 31 days, your pace on Dec 1");
   });
 });

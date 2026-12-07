@@ -80,6 +80,24 @@
 //    out from the real cash each day, so money not spent closes the gap on its
 //    own, and a cushion built is never spent by the rollover (step 6). The
 //    look-ahead still caps the number.
+// 8. This month's spending money is set on the 1st (Dec 7). The pay estimate
+//    moves when a paycheck lands (the second lowest of the last 62 days is a
+//    different paycheck after each one), and the rollover in step 6 priced the
+//    days already gone at today's pace, so one test student's number swung
+//    $11.18, $7.25, $12.62 on three days with nothing spent differently. So
+//    the month's pace is worked out from the income the detector found as of
+//    the 1st (rows posted before the 1st, monthIncome; the detector is pure
+//    over transactions, so no migration and nothing saved), with today's
+//    answers, found bills and savings goal, and that pace prices the whole
+//    month: its spending money, the money not spent, the slack and the
+//    cushion. A paycheck that lands mid-month changes nothing until the 1st.
+//    No income found as of the 1st but found now (a new job this month): today's
+//    pace. Answers the student edits mid-month apply from the moment they are
+//    saved, to the whole month: rent raised by $100 on the 15th takes about
+//    $100 off the days left, because this month's rent is the new amount (only
+//    income is set on the 1st: it is the one input that changes on its own).
+//    The look-ahead (step 3) still uses today's income and caps the number with
+//    real cash, so a job that ends mid-month never spends cash that is not there.
 //
 // Money is cents; the walk keeps fractions (a $50 goal is 164.47¢ a day) and
 // the daily numbers are rounded down to the cent at the end.
@@ -255,6 +273,10 @@ export type PlanInput = {
   // Spending since the 1st outside the bills the student pays
   // (spentThisMonth()); null when it could not be read.
   spentThisMonthCents: number | null;
+  // The streams the detector found as of the 1st of this month, from rows
+  // posted before it (monthIncomeFromTransactions, step 8): they set this
+  // month's pace. Left out or empty: today's income does.
+  monthIncome?: IncomeStream[];
 };
 
 export type PlanStream = {
@@ -305,10 +327,15 @@ export type LookAhead = {
 // leftCents, and dailyCents is leftCents ÷ daysLeft, rounded down, never
 // below 0. (keptCents and cushionCents are both cash held back for bills.)
 export type Rollover = {
+  // The month's pace a day (step 8): from the income found as of the 1st, or
+  // today's pace when none was found then. monthSpendingCents is this × daysInMonth.
+  paceDailyCents: number;
+  // The 1st, when the pace was set from the income found then; null when it is today's.
+  paceSetOn: string | null;
   daysInMonth: number;
   // Today through the month's last day, both included.
   daysLeft: number;
-  // The month's spending money: paceDailyCents × daysInMonth.
+  // The month's spending money: this month's paceDailyCents × daysInMonth.
   monthSpendingCents: number;
   // Spending since the 1st (spentThisMonthCents).
   spentCents: number;
@@ -667,6 +694,17 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const paceExact = incomeFound ? Math.max(0, leftMonthlyCents) / DAYS_PER_MONTH : null;
   const paceDailyCents = paceExact === null ? null : floorCents(paceExact);
 
+  // This month's pace (step 8): set from the income found as of the 1st, with
+  // today's answers, found bills and goal, when spending since the 1st was
+  // read (the rollover is what it prices) and income was found then.
+  // Otherwise today's pace. Null exactly when paceExact is.
+  const monthStreams = incomeRead === "ok" ? (input.monthIncome ?? []).filter((stream) => Number.isSafeInteger(stream.amountCents) && stream.amountCents > 0) : [];
+  const setOnFirst = paceExact !== null && spentThisMonthCents !== null && monthStreams.length > 0;
+  const monthIncomeCents = monthStreams.reduce((sum, stream) => sum + PAYCHECKS_PER_MONTH[stream.cadence] * stream.amountCents, 0);
+  const monthPaceExact = setOnFirst
+    ? Math.max(0, monthIncomeCents - billsMonthlyCents - foundBillsMonthlyCents - savingsMonthlyCents) / DAYS_PER_MONTH
+    : paceExact;
+
   // 3. The window: at least LOOKAHEAD_DAYS, then on to the main income's payday.
   const minEnd = addDays(today, LOOKAHEAD_DAYS - 1);
   let windowEnd = minEnd;
@@ -743,7 +781,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     net += (moneyIn.get(date) ?? 0) - (dueOn.get(date) ?? []).reduce((sum, due) => sum + due.amountCents, 0) - perDay;
     const most = (start + net) / (d + 1);
     if (most <= safest) [safest, tightest] = [most, d];
-    if (paceExact !== null) slack = Math.min(slack, start + net - (d + 1) * paceExact);
+    if (monthPaceExact !== null) slack = Math.min(slack, start + net - (d + 1) * monthPaceExact);
   }
   const safetyDailyCents = floorCents(Math.max(0, safest));
   const heldInWindowCents = datedInWindow + Math.ceil(perDay * windowDays - 1e-9);
@@ -751,9 +789,9 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   // 4. The bill cushion (step 7 above): built by the first month end that
   // keeps it at or under half the pace a day.
   let cushion: Cushion | null = null;
-  if (paceExact !== null && slack < 0) {
+  if (monthPaceExact !== null && slack < 0) {
     const neededCents = Math.ceil(-slack - 1e-6);
-    const capCents = floorCents(CUSHION_MAX_SHARE * paceExact);
+    const capCents = floorCents(CUSHION_MAX_SHARE * monthPaceExact);
     if (neededCents >= CUSHION_MIN_CENTS && capCents >= 1) {
       const minDays = Math.ceil(neededCents / capCents);
       if (minDays > CUSHION_MAX_DAYS) {
@@ -775,13 +813,16 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const daysInMonth = Number(dayInMonth(year, month, 31).slice(8));
   const daysLeft = daysInMonth - dayOfMonth + 1;
   let rollover: Rollover | null = null;
-  if (paceDailyCents !== null && spentThisMonthCents !== null) {
-    const monthSpendingCents = paceDailyCents * daysInMonth;
-    const carried = paceDailyCents * (dayOfMonth - 1) - spentThisMonthCents;
+  if (monthPaceExact !== null && spentThisMonthCents !== null) {
+    const monthPaceDailyCents = floorCents(monthPaceExact);
+    const monthSpendingCents = monthPaceDailyCents * daysInMonth;
+    const carried = monthPaceDailyCents * (dayOfMonth - 1) - spentThisMonthCents;
     const keptCents = carried > 0 ? carried - Math.min(carried, Math.max(0, floorCents(slack))) : 0;
     const cushionCents = cushionDailyCents * daysLeft;
     const leftCents = monthSpendingCents - spentThisMonthCents - keptCents - cushionCents;
     rollover = {
+      paceDailyCents: monthPaceDailyCents,
+      paceSetOn: setOnFirst ? `${today.slice(0, 7)}-01` : null,
       daysInMonth,
       daysLeft,
       monthSpendingCents,
@@ -830,7 +871,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     // each day, what is left after them would still be under the pace.
     // ... and only when the cash alone (before the bills) would reach the pace,
     // so a small bill is never blamed for cash that is simply low (audit, Dec 6).
-    const billsHoldItDown = paceExact === null || ((start + payInCents - billsCents) / days < paceExact && (start + payInCents) / days >= paceExact);
+    const billsHoldItDown = monthPaceExact === null || ((start + payInCents - billsCents) / days < monthPaceExact && (start + payInCents) / days >= monthPaceExact);
     // The biggest bill due on or before the tightest day; a tie goes to the later one.
     const biggest = [...dueOn]
       .filter(([date]) => date <= tightestDate)
@@ -840,8 +881,8 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     const payday = addDays(tightestDate, 1);
     // The tightest day's bound before the per-day goal and undated bills.
     const cashBound = safest + perDay;
-    const short = paceExact !== null && cashBound < paceExact;
-    const shortWithoutCards = short && cashBound + cardCents / (tightest + 1) < paceExact!;
+    const short = monthPaceExact !== null && cashBound < monthPaceExact;
+    const shortWithoutCards = short && cashBound + cardCents / (tightest + 1) < monthPaceExact!;
     if (cashCents < 0) {
       protecting = { kind: "overdrawn", amountCents: -cashCents };
     } else if (biggest && billsHoldItDown) {
@@ -859,9 +900,9 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       protecting = { kind: "payday", date: today };
     } else if (short && (moneyIn.get(payday) ?? 0) > 0) {
       protecting = { kind: "payday", date: payday };
-    } else if ((short || paceExact === null) && cardCents > 0) {
+    } else if ((short || monthPaceExact === null) && cardCents > 0) {
       protecting = { kind: "cards", amountCents: cardCents };
-    } else if (paceExact !== null && !short && safest >= paceExact) {
+    } else if (monthPaceExact !== null && !short && safest >= monthPaceExact) {
       // The cash covers the pace; only money rolled over from earlier this
       // month is more than the look-ahead allows each day. It lasts until the
       // next money in, never "for your savings goal".

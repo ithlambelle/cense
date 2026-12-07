@@ -21,7 +21,9 @@
 // rollover within the month): the pace × the days in this month is the
 // month's spending money; minus what was spent since the 1st (and any money
 // not spent that the bills still need) is left for the days left, and that ÷
-// the days left is the number, unless the look-ahead below it is lower.
+// the days left is the number, unless the look-ahead below it is lower. The
+// month's pace is set from the pay found as of the 1st (Dec 7), so its row
+// names that pace, and says "your pace on Dec 1" when it differs from today's.
 import ChevronDown from "@gravity-ui/icons/ChevronDown";
 import { useId, useState } from "react";
 
@@ -153,7 +155,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
       ? {
           title: monthTitle(plan.today),
           lines: [
-            { label: PLAN_COPY.spendingMoney, sub: spendingMoneyLine(plan.paceDailyCents ?? 0, month.daysInMonth), value: moneyAmount(month.monthSpendingCents) },
+            { label: PLAN_COPY.spendingMoney, sub: spendingMoneyLine(month.paceDailyCents, month.daysInMonth, month.paceSetOn, plan.paceDailyCents), value: moneyAmount(month.monthSpendingCents) },
             { label: PLAN_COPY.spentSoFar, value: minus(month.spentCents) },
             ...(month.keptCents > 0 ? [{ label: PLAN_COPY.keptForBills, value: minus(month.keptCents) }] : []),
             ...(cushion && month.cushionCents > 0 ? [{ label: PLAN_COPY.billCushion, sub: cushionDaysLine(cushion.dailyCents, month.daysLeft), value: minus(month.cushionCents) }] : []),

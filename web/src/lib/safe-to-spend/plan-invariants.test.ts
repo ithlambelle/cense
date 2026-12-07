@@ -18,6 +18,10 @@
 // 3. The same lives with spending read (Dec 7, rollover within the month):
 //    spending exactly the number never ends a day below $0; spending nothing
 //    for three days raises the days after, and spending double lowers them.
+// Changed Dec 7 (step 8, the month's pace set on the 1st): this month's rows
+// are priced at rollover.paceDailyCents, the pace from the pay found as of
+// the 1st (monthIncome, drawn here from a second seed so the 5,000 students
+// stay the same), or today's pace when none was found then.
 import { describe, expect, it } from "vitest";
 
 import { addDays } from "@/lib/reminders/schedule";
@@ -107,21 +111,25 @@ function check(input: PlanInput, label: string) {
   } else if (ro === null) bad("no rollover with income and spending read");
   if (ro) {
     // This month's rows add up and give the income side.
-    if (ro.monthSpendingCents !== plan.paceDailyCents! * ro.daysInMonth) bad("month spending is not pace × days in month");
+    if (ro.monthSpendingCents !== ro.paceDailyCents * ro.daysInMonth) bad("month spending is not the month's pace × days in month");
+    // Today's pace unless the pay found as of the 1st set it.
+    if (ro.paceSetOn === null ? ro.paceDailyCents !== plan.paceDailyCents : ro.paceSetOn !== `${input.today.slice(0, 7)}-01`) bad("month's pace not today's or set on the 1st");
+    if (!(input.monthIncome ?? []).some((stream) => Number.isSafeInteger(stream.amountCents) && stream.amountCents > 0) && ro.paceSetOn !== null) bad("pace set on the 1st with no pay found then");
     if (ro.monthSpendingCents - ro.spentCents - ro.keptCents - ro.cushionCents !== ro.leftCents) bad("month rows do not add up");
     if (ro.cushionCents !== (plan.cushion?.dailyCents ?? 0) * ro.daysLeft) bad("month cushion is not the cushion a day × days left");
     if (Math.max(0, Math.floor(ro.leftCents / ro.daysLeft)) !== ro.dailyCents) bad("month daily is not left ÷ days left");
     if (ro.keptCents < 0) bad("negative kept");
-    if (ro.rolledCents !== plan.paceDailyCents! * (ro.daysInMonth - ro.daysLeft) - ro.spentCents - ro.keptCents) bad("rolled does not match");
+    if (ro.rolledCents !== ro.paceDailyCents * (ro.daysInMonth - ro.daysLeft) - ro.spentCents - ro.keptCents) bad("rolled does not match");
     if (ro.daysLeft < 1 || ro.daysLeft > ro.daysInMonth) bad("days left out of range");
-    for (const [k, v] of Object.entries(ro)) if (!Number.isSafeInteger(v)) bad(`rollover.${k} not an integer`);
+    for (const [k, v] of Object.entries(ro)) if (k !== "paceSetOn" && !Number.isSafeInteger(v)) bad(`rollover.${k} not an integer`);
   }
   // The bill cushion (Dec 7): only with a pace, never more than half of it a
   // day, filled by its month end at its daily amount.
   const cu = plan.cushion;
   if (cu) {
     if (plan.paceDailyCents === null) bad("cushion without income");
-    else if (cu.dailyCents < 1 || cu.dailyCents > Math.floor(0.5 * (plan.paceDailyCents + 1))) bad("cushion a day out of range");
+    // Half the pace the month is priced at (step 8).
+    else if (cu.dailyCents < 1 || cu.dailyCents > Math.floor(0.5 * ((ro?.paceDailyCents ?? plan.paceDailyCents) + 1))) bad("cushion a day out of range");
     if (cu.neededCents < 100) bad("cushion under $1");
     if (cu.readyBy !== null) {
       const days = Math.round((Date.parse(cu.readyBy) - Date.parse(input.today)) / 86_400_000) + 1;
@@ -154,7 +162,15 @@ function check(input: PlanInput, label: string) {
 
 it("5,000 random and odd students never break the rules", () => {
   const r = rng(20261206);
-  for (let i = 0; i < 5_000; i += 1) check(randomInput(r), `random#${i}`);
+  // The pay found as of the 1st, from its own seed: none, the same as today's,
+  // or other streams (a paycheck since moved the estimate).
+  const month = rng(20261207);
+  for (let i = 0; i < 5_000; i += 1) {
+    const input = randomInput(r);
+    const which = int(month, 0, 2);
+    const monthIncome = which === 0 ? undefined : which === 1 ? input.income : Array.from({ length: int(month, 0, 3) }, () => randomStream(month, input.today));
+    check(monthIncome === undefined ? input : { ...input, monthIncome }, `random#${i}`);
+  }
   expect(issues.slice(0, 5)).toEqual([]);
 });
 

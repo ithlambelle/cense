@@ -8,7 +8,7 @@ import type { RecurringTransaction } from "@/lib/budget/recurring";
 import { addDays } from "@/lib/reminders/schedule";
 
 import { planSafeToSpend } from "./plan";
-import { countedAccountIds, incomeFromTransactions, MIN_HISTORY_DAYS, monthTransactions, recentPayments } from "./plan-inputs";
+import { countedAccountIds, incomeFromTransactions, MIN_HISTORY_DAYS, monthIncomeFromTransactions, monthTransactions, recentPayments } from "./plan-inputs";
 
 let id = 0;
 const row = (posted_on: string, amount_cents: number, overrides: Partial<RecurringTransaction> = {}): RecurringTransaction => ({
@@ -36,6 +36,38 @@ describe("incomeFromTransactions", () => {
     expect(incomeFromTransactions([row("2026-11-20", 2_000, { category: "FOOD_AND_DRINK" }), row("2026-10-01", -50_000, { pending: true })], "2026-12-03").incomeRead).toBe("too_new");
     // Oldest Nov 12: 21 days is enough, and no paycheck is no income.
     expect(incomeFromTransactions([row("2026-11-12", 2_000, { category: "FOOD_AND_DRINK" })], "2026-12-03")).toEqual({ income: [], foundBills: [], payments: [], incomeRead: "ok" });
+  });
+});
+
+// Ben, Dec 7 (plan.ts step 8): this month's pace comes from the pay found as
+// of the 1st, read from the same rows every day of the month.
+describe("monthIncomeFromTransactions", () => {
+  // Every two weeks from Sep 11: $400, $400, $300, $450, $420, $500, then Dec 4's $260.
+  const amounts = [40_000, 40_000, 30_000, 45_000, 42_000, 50_000, 26_000];
+  const pays = amounts.map((amount, k) => row(addDays("2026-09-11", 14 * k), -amount));
+
+  it("a low paycheck on Dec 4 moves today's estimate, never the 1st's", () => {
+    // As of Dec 1: the 62 days before Nov 20 (Sep 19 on) hold $400, $300, $450,
+    // $420 and $500; five, so the second lowest: $400.
+    expect(monthIncomeFromTransactions(pays, "2026-12-03", 124)).toMatchObject([{ cadence: "biweekly", amountCents: 40_000 }]);
+    // Dec 5, after Dec 4's $260: today's reading (Oct 3 on: $300, $450, $420,
+    // $500, $260) counts the second lowest, $300; the 1st's is still $400.
+    expect(incomeFromTransactions(pays, "2026-12-05").income).toMatchObject([{ amountCents: 30_000 }]);
+    expect(monthIncomeFromTransactions(pays, "2026-12-05", 124)).toMatchObject([{ amountCents: 40_000 }]);
+    // And on the last day of the month, the same.
+    expect(monthIncomeFromTransactions(pays, "2026-12-31", 124)).toMatchObject([{ amountCents: 40_000 }]);
+  });
+
+  it("reads only the days before the 1st: rows older than the window, pending rows and this month's are left out", () => {
+    // 124 days before Dec 1 is Jul 30: a paycheck on Jul 29 is outside.
+    const old = [row("2026-07-29", -10_000), ...pays, row("2026-11-30", -90_000, { pending: true })];
+    expect(monthIncomeFromTransactions(old, "2026-12-20", 124)).toEqual(monthIncomeFromTransactions(pays, "2026-12-20", 124));
+  });
+
+  it("no pay as of the 1st (a new job this month, or too little history then): empty", () => {
+    const newJob = ["2026-12-04", "2026-12-18"].map((date) => row(date, -50_000));
+    expect(monthIncomeFromTransactions([row("2026-10-01", 2_000, { category: "FOOD_AND_DRINK" }), ...newJob], "2026-12-20", 124)).toEqual([]);
+    expect(monthIncomeFromTransactions(newJob, "2026-12-20", 124)).toEqual([]);
   });
 });
 

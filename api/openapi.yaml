@@ -1269,6 +1269,14 @@ components:
             - object
             - "null"
           properties:
+            paceDailyCents:
+              type: integer
+              minimum: 0
+            paceSetOn:
+              type:
+                - string
+                - "null"
+              format: date
             daysInMonth:
               type: integer
             daysLeft:
@@ -1289,6 +1297,8 @@ components:
             rolledCents:
               type: integer
           required:
+            - paceDailyCents
+            - paceSetOn
             - daysInMonth
             - daysLeft
             - monthSpendingCents

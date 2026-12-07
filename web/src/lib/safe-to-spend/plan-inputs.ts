@@ -63,6 +63,21 @@ export function incomeFromTransactions(rows: readonly RecurringTransaction[], to
   return { income: withPendingPaychecks(incomeStreams(pay), pending), foundBills: foundBillsFrom(candidates), payments, incomeRead: "ok" };
 }
 
+// The income streams the detector found as of the 1st of today's month
+// (plan.ts, step 8): the same reading as incomeFromTransactions, run on the
+// rows posted before the 1st, as if it were the 1st. `days` is how far back
+// today's reading looks (V2_READ_DAYS): the rows given must reach that far
+// before the 1st, so this reading sees the same rows on every day of the
+// month and gives the same pace all month. Empty when there was too little
+// history then, or no paycheck: today's pace prices the month instead.
+export function monthIncomeFromTransactions(rows: readonly RecurringTransaction[], today: string, days: number, countedAccounts: ReadonlySet<string> | null = null): IncomeStream[] {
+  const first = `${today.slice(0, 7)}-01`;
+  const from = new Date(Date.parse(`${first}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
+  const before = rows.filter((row) => !row.pending && row.posted_on < first && row.posted_on >= from);
+  const read = incomeFromTransactions(before, first, countedAccounts);
+  return read.incomeRead === "ok" ? read.income : [];
+}
+
 // The Plaid account ids of the accounts that count toward safe to spend, or
 // null when an account's id is unknown (a row saved before account ids were
 // kept): then which account a paycheck lands in cannot be told, and all pay

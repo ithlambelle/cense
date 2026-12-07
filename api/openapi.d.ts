@@ -1315,6 +1315,9 @@ export interface components {
             beyondCushionCents: number | null;
             spentThisMonthCents: number | null;
             rollover: {
+                paceDailyCents: number;
+                /** Format: date */
+                paceSetOn: string | null;
                 daysInMonth: number;
                 daysLeft: number;
                 monthSpendingCents: number;

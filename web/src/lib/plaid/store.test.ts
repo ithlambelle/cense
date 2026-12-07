@@ -25,7 +25,7 @@ const TABLES: Record<string, unknown> = {
   bill_coverage: [{ bill: "rent", covered_by: "me", monthly_cents: 60_000, due_day: 1 }],
 };
 
-function student(rpc: (name: string) => { data: unknown; error: { message: string } | null }): Student {
+function student(rpc: (name: string, args?: Record<string, unknown>) => { data: unknown; error: { message: string } | null }): Student {
   const query = (table: string) => {
     const result = { data: TABLES[table], error: null };
     // Awaitable after .eq() too: bill_coverage is read with no .order(), and
@@ -39,7 +39,7 @@ function student(rpc: (name: string) => { data: unknown; error: { message: strin
     };
     return chain;
   };
-  return { studentId: "s1", email: null, supabase: { from: query, rpc: async (name: string) => rpc(name) } } as unknown as Student;
+  return { studentId: "s1", email: null, supabase: { from: query, rpc: async (name: string, args?: Record<string, unknown>) => rpc(name, args) } } as unknown as Student;
 }
 
 describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
@@ -58,6 +58,16 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
     vi.stubEnv("SAFE_TO_SPEND_MODEL", "");
     const v1 = await loadSafeToSpend(student(() => ({ data: [], error: null })));
     expect(v1.ok && v1.value?.dailyCents).toBe(51_000);
+  });
+
+  it("reads 124 days before the 1st too, so the pay found as of the 1st never changes in the month (Dec 7)", async () => {
+    const asked: unknown[] = [];
+    await loadSafeToSpend(student((name, args) => {
+      if (name === "my_recent_transactions") asked.push(args?.p_days);
+      return { data: [], error: null };
+    }));
+    // 124 days, plus the days since the 1st (0 on the 1st, 30 on the 31st).
+    expect(asked).toEqual([124 + Number(todayDate().slice(8)) - 1]);
   });
 
   it("an empty read right after linking is still reading, not no income", async () => {

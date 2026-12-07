@@ -272,6 +272,88 @@ describe("pay expected when it lands", () => {
   });
 });
 
+// Ben, Dec 7 (step 8): this month's spending money is set on the 1st. The pay
+// estimate moves when a paycheck lands (the second lowest of the last 62 days
+// is a different paycheck after each one), and the rollover used to price the
+// days already gone at today's pace: one test student's number swung $11.18,
+// $7.25, $12.62. That student's rows are not in the repo; Riley has the same
+// shape. Riley: paid every two weeks, rent $500 on the 1st, $2,000 in checking
+// (the look-ahead never binds). As of Dec 1 the counted paycheck was $400:
+// (800 − 500) ÷ 30.4 = 986.84¢ → $9.86 a day; December's spending money is
+// 986 × 31 = 30,566¢. Then the estimate moves: $400 on Dec 4, $300 on Dec 5
+// (a low paycheck landed), $450 on Dec 6. Riley spends exactly the number.
+describe("this month's spending money is set on the 1st", () => {
+  const job = (amountCents: number): IncomeStream => ({ name: "Campus cafe", familySupport: false, amountCents, cadence: "biweekly", nextDate: "2026-12-18" });
+  const riley = (today: string, estimate: number, spentThisMonthCents: number, monthIncome?: IncomeStream[]) =>
+    plan({ today, accounts: [cash(200_000)], bills: [due("rent", 50_000, 1)], income: [job(estimate)], spentThisMonthCents, ...(monthIncome ? { monthIncome } : {}) });
+
+  it("the swinging profile: before, $9.86 → $2.30 → $14.07; now $9.86 every day", () => {
+    // Before (today's pace priced the month):
+    // Dec 4: pace 986, spent 3 × 986 = 2,958: (30,566 − 2,958) ÷ 28 = 986.
+    // Dec 5: $300 → (600 − 500) ÷ 30.4 = 328.9 → 328; 328 × 31 = 10,168;
+    //   spent 3,944: (10,168 − 3,944) ÷ 27 = 230.5 → 230.
+    // Dec 6: $450 → (900 − 500) ÷ 30.4 = 1,315.8 → 1,315; 1,315 × 31 = 40,765;
+    //   spent 3,944 + 230 = 4,174: (40,765 − 4,174) ÷ 26 = 1,407.3 → 1,407.
+    const before = [riley("2026-12-04", 40_000, 2_958), riley("2026-12-05", 30_000, 3_944), riley("2026-12-06", 45_000, 4_174)];
+    expect(before.map((result) => result.dailyCents)).toEqual([986, 230, 1_407]);
+    // Now, with the $400 found as of Dec 1:
+    // Dec 4: (30,566 − 2,958) ÷ 28 = 986. Dec 5: (30,566 − 3,944) ÷ 27 = 986.
+    // Dec 6: (30,566 − 4,930) ÷ 26 = 986.
+    const first = [job(40_000)];
+    const now = [riley("2026-12-04", 40_000, 2_958, first), riley("2026-12-05", 30_000, 3_944, first), riley("2026-12-06", 45_000, 4_930, first)];
+    expect(now.map((result) => result.dailyCents)).toEqual([986, 986, 986]);
+    for (const result of now) expect(result.rollover).toMatchObject({ paceDailyCents: 986, paceSetOn: "2026-12-01", monthSpendingCents: 30_566, keptCents: 0 });
+    // The plan's own pace is still today's: (600 − 500) ÷ 30.4 = 328 on Dec 5.
+    expect(now[1].paceDailyCents).toBe(328);
+  });
+
+  it("an estimate change moves the number by no more than the day's own rollover", () => {
+    const first = [job(40_000)];
+    // Dec 4: 986. Riley spends $5 less than that (486¢): $5 ÷ 27 days left = 18.5¢,
+    // so Dec 5 is (30,566 − 2,958 − 486) ÷ 27 = 1,004.5 → 1,004, whatever the estimate.
+    const dec4 = riley("2026-12-04", 40_000, 2_958, first);
+    for (const estimate of [30_000, 40_000, 45_000, 60_000]) {
+      const dec5 = riley("2026-12-05", estimate, 2_958 + 486, first);
+      expect(dec5.dailyCents).toBe(1_004);
+      expect(dec5.dailyCents - dec4.dailyCents).toBeLessThanOrEqual(Math.ceil(500 / 27));
+    }
+  });
+
+  it("no pay found as of the 1st but found now (a new job): today's pace", () => {
+    // (900 − 500) ÷ 30.4 → 1,315; 1,315 × 31 = 40,765; (40,765 − 0) ÷ 27 = 1,509.8 → 1,509.
+    const result = riley("2026-12-05", 45_000, 0, []);
+    expect(result.rollover).toMatchObject({ paceDailyCents: 1_315, paceSetOn: null, monthSpendingCents: 40_765 });
+    expect(result.dailyCents).toBe(1_509);
+  });
+
+  it("spending not read: no rollover, so today's pace, as before", () => {
+    expect(plan({ today: "2026-12-05", accounts: [cash(200_000)], bills: [due("rent", 50_000, 1)], income: [job(30_000)], monthIncome: [job(40_000)], spentThisMonthCents: null })).toMatchObject({ rollover: null, dailyCents: 328 });
+  });
+
+  it("an answer edited mid-month applies from then on, to the whole month", () => {
+    // Rent raised to $550 on Dec 5: (800 − 550) ÷ 30.4 = 822.4 → 822; 822 × 31 =
+    // 25,482; spent 3,944: (25,482 − 3,944) ÷ 27 = 797.7 → 797. December's rent
+    // is $550, so the $50 more comes off the days left.
+    const result = plan({ today: "2026-12-05", accounts: [cash(200_000)], bills: [due("rent", 55_000, 1)], income: [job(30_000)], monthIncome: [job(40_000)], spentThisMonthCents: 3_944 });
+    expect(result.rollover).toMatchObject({ paceDailyCents: 822, monthSpendingCents: 25_482 });
+    expect(result.dailyCents).toBe(797);
+  });
+
+  it("a job that ends mid-month never spends cash that is not there", () => {
+    // The stream is gone from today's reading: no income, $0, cash never spread.
+    expect(plan({ today: "2026-12-20", accounts: [cash(200_000)], bills: [due("rent", 50_000, 1)], income: [], monthIncome: [job(40_000)], spentThisMonthCents: 5_000 })).toMatchObject({ limitedBy: "no_income", dailyCents: 0, rollover: null });
+    // Still on today's reading but now paid $300 (Jan 1, 15, 29), with $600:
+    // the month's side is (30,566 − 5,000) ÷ 12 days = 2,130.5 → 2,130 (all
+    // 986 × 19 − 5,000 = 13,734¢ not spent rolls over: the slack at the month's
+    // pace, lowest Jan 14 at 40,000 − 26 × 986.84 = 14,342¢, covers it). The
+    // cash: $600 + $300 − $500 rent on Jan 1 = $400 must last to Jan 14 (26
+    // days): 40,000 ÷ 26 = 1,538.5 → 1,538, lower, so it is the number.
+    const low = plan({ today: "2026-12-20", accounts: [cash(60_000)], bills: [due("rent", 50_000, 1)], income: [{ ...job(30_000), nextDate: "2027-01-01" }], monthIncome: [job(40_000)], spentThisMonthCents: 5_000 });
+    expect(low.rollover).toMatchObject({ dailyCents: 2_130, keptCents: 0, rolledCents: 13_734 });
+    expect(low).toMatchObject({ limitedBy: "safety", dailyCents: 1_538, lookAhead: { through: "2027-01-14", days: 26 } });
+  });
+});
+
 // Jordan: gig payouts at no regular interval, rent $600 on the 1st, $900 in checking.
 describe("Jordan, gig pay with no schedule", () => {
   const payouts: [string, number][] = [

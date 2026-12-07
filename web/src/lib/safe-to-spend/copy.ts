@@ -177,9 +177,13 @@ export function monthTitle(today: string): string {
   return `Your ${MONTHS[Number(today.slice(5, 7)) - 1]}`;
 }
 
-// "$13.48 a day × 31 days": how the month's spending money is made.
-export function spendingMoneyLine(dailyCents: number, days: number): string {
-  return cushionDaysLine(dailyCents, days);
+// "$13.48 a day × 31 days": how the month's spending money is made. When the
+// month's pace was set on the 1st and today's pace is different (a paycheck
+// since then moved the estimate), it says so, so the two rows never look like
+// they disagree: "$13.48 a day × 31 days, your pace on Dec 1".
+export function spendingMoneyLine(dailyCents: number, days: number, setOn: string | null = null, todayPaceCents: number | null = null): string {
+  const line = cushionDaysLine(dailyCents, days);
+  return setOn !== null && todayPaceCents !== dailyCents ? `${line}, your pace on ${shortDate(setOn)}` : line;
 }
 
 // "Left for 25 days".
