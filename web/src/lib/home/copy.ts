@@ -50,6 +50,9 @@ export const NEXT_STEP_COPY = {
     title: "Find a card that fits",
     // N1's words (821:8609) without "first".
     why: "We didn’t see a credit card at your bank. A card used lightly and paid in full builds your credit history.",
+    // No bank linked, because none can be linked yet (Ben, Dec 4): the same
+    // words without the bank.
+    whyNoBank: "A card used lightly and paid in full builds your credit history.",
     // N1's button before the quiz; after it, its matches, or why none fits yet.
     takeQuiz: "Take the card quiz",
     seeMatches: "See your matches",

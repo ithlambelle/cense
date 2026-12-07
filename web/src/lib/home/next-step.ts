@@ -52,6 +52,10 @@ export type NextStepInputs = {
     // The bank shows a credit card.
     hasCardAccount: boolean;
   } | null;
+  // The student may link a bank now. False in production for a student
+  // outside the bank pilot or with no room left (lib/plaid/pilot.ts): with no
+  // bank, the rules skip every step that needs one (Ben, Dec 4).
+  canLink: boolean;
   // The student's approved tracked cards, most recently changed first, except
   // the one Home leads with (its own star already asks for autopay). autopay
   // "unknown": the student has not said (a card added by hand starts so).
@@ -78,8 +82,8 @@ const step = (id: NextStepId, title: string, why: string, label: string, href: s
 
 // In order. The first that answers is Home's next step.
 const RULES: readonly Rule[] = [
-  // 1. No bank linked.
-  ({ bank }) => (bank ? null : step("link_bank", NEXT_STEP_COPY.linkBank.title, NEXT_STEP_COPY.linkBank.why, NEXT_STEP_COPY.linkBank.action, ROUTES.safeToSpendConnect)),
+  // 1. No bank linked, and the student may link one.
+  ({ bank, canLink }) => (bank || !canLink ? null : step("link_bank", NEXT_STEP_COPY.linkBank.title, NEXT_STEP_COPY.linkBank.why, NEXT_STEP_COPY.linkBank.action, ROUTES.safeToSpendConnect)),
   // 2. The bank is not read yet, or what Penny found is not confirmed. The
   // reading screen reads it and ends on Looks right (with last month only
   // when the bank's history covers it, so the words never promise it).
@@ -120,12 +124,16 @@ const RULES: readonly Rule[] = [
   },
   // 6. Pay down your card: cut for the demo.
   // 7. No credit card: none at the bank, none tracked. The button follows
-  // the quiz: take it, see its matches, or see why none fits yet.
+  // the quiz: take it, see its matches, or see why none fits yet. With no
+  // bank (reached only when none can be linked: rule 1 answers otherwise)
+  // there is no bank to look at, so only tracked cards count and the why
+  // line says nothing about a bank.
   ({ bank, cardTracked, quiz }) => {
-    if (!bank || bank.hasCardAccount || cardTracked) return null;
+    if (bank?.hasCardAccount || cardTracked) return null;
     const copy = NEXT_STEP_COPY.findCard;
-    if (quiz === "unfinished") return step("find_a_card", copy.title, copy.why, copy.takeQuiz, quizPath());
-    return step("find_a_card", copy.title, copy.why, quiz === "match" ? copy.seeMatches : copy.seeWhy, ROUTES.results);
+    const why = bank ? copy.why : copy.whyNoBank;
+    if (quiz === "unfinished") return step("find_a_card", copy.title, why, copy.takeQuiz, quizPath());
+    return step("find_a_card", copy.title, why, quiz === "match" ? copy.seeMatches : copy.seeWhy, ROUTES.results);
   },
   // 8. Grow your emergency fund: cut for the demo.
 ];
@@ -137,22 +145,28 @@ function goalsStep({ goal }: NextStepInputs): NextStep {
   return step("your_goals", copy.title, goal.accepted ? copy.planSet(goal.name) : copy.planReady(goal.name), copy.seePlan, ROUTES.startPlan);
 }
 
-// Always exactly one step.
-export function nextStep(inputs: NextStepInputs): NextStep {
+// Always exactly one step for a student who may link a bank. One who cannot
+// yet, with no bank, can have none: Pick a goal and Your plan both start from
+// the bank, so rule 9 needs one too, and Home then leaves the card out.
+export function nextStep(inputs: NextStepInputs & { canLink: true }): NextStep;
+export function nextStep(inputs: NextStepInputs): NextStep | null;
+export function nextStep(inputs: NextStepInputs): NextStep | null {
   for (const rule of RULES) {
     const found = rule(inputs);
     if (found) return found;
   }
-  return goalsStep(inputs);
+  return inputs.bank ? goalsStep(inputs) : null;
 }
 
 // The rules' inputs from what Home reads: the bank link (null: none), whether
-// last month was confirmed, last month's budget only when the bank's history
-// covers it whole (null otherwise), every tracked card (most recently changed
-// first), the approved cards' names and autopay as Coming up reads them, the
-// card Home leads with, where the quiz stands, and the goal.
+// the student may link one, whether last month was confirmed, last month's
+// budget only when the bank's history covers it whole (null otherwise), every
+// tracked card (most recently changed first), the approved cards' names and
+// autopay as Coming up reads them, the card Home leads with, where the quiz
+// stands, and the goal.
 export function nextStepInputs({
   safeToSpend,
+  canLink,
   budgetChecked,
   lastMonth,
   applications,
@@ -162,6 +176,7 @@ export function nextStepInputs({
   goal,
 }: {
   safeToSpend: SafeToSpend | null;
+  canLink: boolean;
   budgetChecked: boolean;
   lastMonth: Budget | null;
   applications: Application[];
@@ -188,6 +203,7 @@ export function nextStepInputs({
       savingsCents: savings.length > 0 ? savings.reduce((sum, account) => sum + account.balanceCents, 0) : null,
       hasCardAccount: safeToSpend.accounts.some((account) => account.kind === "card"),
     },
+    canLink,
     approvedCards: applications.flatMap((application) => {
       if (application.status !== "approved" || application.id === leadingCardId) return [];
       const card = approvedCards.find((entry) => entry.applicationId === application.id);
