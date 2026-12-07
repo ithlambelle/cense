@@ -69,14 +69,14 @@ export function AnsweredPaychecks({ paychecks, undo = deletePaycheckAnswer }: Pr
                 return (
                   <li key={payer.key} className={index > 0 ? "flex items-center justify-between gap-3 border-t-[1.5px] border-off-white py-3" : "flex items-center justify-between gap-3 py-3"}>
                     {/* The payer is from the bank: masked in session replay. */}
-                    <span className="flex min-w-0 flex-col">
+                    <span className="flex min-w-0 flex-1 flex-col">
                       <span className={`${SENSITIVE} text-body-m font-semibold text-navy`}>{name}</span>
                       <span className="text-body-s text-indigo-black/75">{answeredLine(payer.answer)}</span>
                     </span>
                     <Button
                       type="button"
                       variant="secondary"
-                      className="px-3"
+                      className="w-auto shrink-0 px-3"
                       aria-label={`${ANSWERED_COPY.undo}: ${name}, ${answeredLine(payer.answer)}`}
                       pending={pending === payer.key}
                       onClick={() => remove(payer.key)}

@@ -136,7 +136,7 @@ function setAsideLine(plan: SafeToSpendPlan, bills: BillAnswer[]): string | null
 
 // The v2 plan's working: every amount is one of its fields. With no paycheck
 // found, pay is $0 and the number is $0 (Ben, Dec 4): cash is never spread.
-function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: number): Working {
+function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: number, asking: boolean): Working {
   const left = plan.leftMonthlyCents;
   const lookAhead = plan.limitedBy === "safety" ? plan.lookAhead : null;
   const month = plan.rollover;
@@ -146,7 +146,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
     ? plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) }))
     : plan.leastMonthlyCents !== null
       ? [{ label: PLAN_COPY.pay, sub: PLAN_COPY.leastPay, value: moneyAmount(plan.leastMonthlyCents) }]
-      : [{ label: PLAN_COPY.pay, sub: incomeLine(plan), value: moneyAmount(0) }];
+      : [{ label: PLAN_COPY.pay, sub: incomeLine(plan, asking), value: moneyAmount(0) }];
   const found: Line[] = plan.foundBills.length > 0 ? [{ label: PLAN_COPY.foundBills, sub: foundBillsLine(plan), value: minus(plan.foundBillsMonthlyCents) }] : [];
   // Bills every 3, 6 or 12 months, by name, at their share of a month (Dec 7).
   const long: Line[] = plan.longBills.length > 0 ? [{ label: PLAN_COPY.longBills, sub: longBillsLine(plan), value: minus(plan.longBillsMonthlyCents) }] : [];
@@ -190,7 +190,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
       cents: plan.dailyCents,
       sub:
         plan.limitedBy === "no_income"
-          ? incomeLine(plan)
+          ? incomeLine(plan, asking)
           : lookAhead
             ? lookAhead.leftCents < 0
               ? YOUR_MONEY_COPY.neverBelowZero
@@ -207,7 +207,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
                   ? YOUR_MONEY_COPY.neverBelowZero
                   : perDayLine(plan.daysPerMonth),
     },
-    notes: planNotes(plan),
+    notes: planNotes(plan, asking),
   };
 }
 
@@ -247,6 +247,7 @@ export function HowItAddsUp({
   today,
   openAtZero = true,
   plan,
+  asking = false,
 }: {
   sum: SafeToSpendSum;
   cardCount: number;
@@ -254,9 +255,11 @@ export function HowItAddsUp({
   today: string;
   openAtZero?: boolean;
   plan?: SafeToSpendPlan;
+  // A paycheck question is on the same screen (design review, Dec 8).
+  asking?: boolean;
 }) {
   const id = useId();
-  const working = plan ? planWorking(plan, bills, cardCount) : sumWorking(sum, cardCount, bills, today);
+  const working = plan ? planWorking(plan, bills, cardCount, asking) : sumWorking(sum, cardCount, bills, today);
   // Open on arrival when the number is $0; the student can still close it.
   const [open, setOpen] = useState(openAtZero && working.daily.cents === 0);
   const lines = working.lines;

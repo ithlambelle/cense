@@ -92,7 +92,7 @@ describe("LeastIncomeForm", () => {
   it("from Budget answers: starts at the saved answer, and returns to Profile", async () => {
     dana({ from: "account", savedCents: 75_000 });
     expect(field().value).toBe("750");
-    expect(screen.getByRole("link", { name: /Back to Profile/ }).getAttribute("href")).toBe("/settings");
+    expect(screen.getByRole("link", { name: /Back to Your account/ }).getAttribute("href")).toBe("/settings");
     await act(async () => fireEvent.click(save()));
     expect(track).toHaveBeenCalledWith("least_income_saved", { source: "budget_answers", amount: "below_lowest" });
     expect(replace).toHaveBeenCalledWith("/settings");
@@ -107,5 +107,15 @@ describe("LeastIncomeForm", () => {
     fireEvent.change(field(), { target: { value: "900" } });
     await act(async () => fireEvent.click(save()));
     expect(screen.getByText("That’s more than your average. Enter $1,210 or less.")).toBeTruthy();
+  });
+});
+
+describe("a suggestion with cents", () => {
+  it("starts in whole dollars, rounded down; a saved answer is shown as saved", () => {
+    dana({ lowestCents: 49_272, suggestedCents: 49_272 });
+    expect(field().value).toBe("492");
+    cleanup();
+    dana({ savedCents: 49_272 });
+    expect(field().value).toBe("492.72");
   });
 });

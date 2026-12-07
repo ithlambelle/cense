@@ -99,11 +99,22 @@ export function shortDate(date: string): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+// The cushion's ready day: "Jan 16", or "Dec 3, 2027" when it is most of a
+// year away, so it never reads as a day that has passed (design review, Dec 8).
+export function readyDate(date: string, today: string): string {
+  const days = (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000;
+  if (days < 300) return shortDate(date);
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
 // Whole dollars, rounded down: a note is never more generous than the math.
 const dollarsDown = (cents: number) => moneyAmount(Math.floor(cents / 100) * 100);
 
 export const PLAN_COPY = {
   noPaycheck: "We couldn’t find your paycheck",
+  // While "Is this your paycheck?" or "New job?" is on screen, "couldn't
+  // find" would contradict the card under it (design review, Dec 8).
+  answerBelow: "Answer below to count your pay",
   // Income unknown: the read failed, or the bank has not sent enough yet.
   payUnread: "We couldn’t read your latest pay",
   payReading: "Still reading your pay",
@@ -159,7 +170,7 @@ export function cushionLine(plan: SafeToSpendPlan): string | null {
   const cushion = plan.cushion;
   if (cushion === null) return null;
   const line = `Building a ${dollarsDown(cushion.neededCents)} bill cushion`;
-  return `${cushion.readyBy === null ? line : `${line} by ${shortDate(cushion.readyBy)}`}, ${noPayday(plan) ? PLAN_COPY.cushionWhyNoPayday : PLAN_COPY.cushionWhy}`;
+  return `${cushion.readyBy === null ? line : `${line} by ${readyDate(cushion.readyBy, plan.today)}`}, ${noPayday(plan) ? PLAN_COPY.cushionWhyNoPayday : PLAN_COPY.cushionWhy}`;
 }
 
 // With no paycheck on a schedule (the least the student is sure of is the
@@ -176,11 +187,11 @@ export const CUSHION_INFO_TITLE = "What’s a bill cushion?";
 export function cushionExplainer(plan: SafeToSpendPlan): string[] | null {
   const cushion = plan.cushion;
   if (cushion === null) return null;
-  const until = cushion.readyBy === null ? "until it’s built" : `until ${shortDate(cushion.readyBy)}`;
+  const until = cushion.readyBy === null ? "until it’s built" : `until ${readyDate(cushion.readyBy, plan.today)}`;
   return [
     noPayday(plan)
-      ? `A ${dollarsDown(cushion.neededCents)} cushion is a little extra kept in your account, so bills are paid on time.`
-      : `A ${dollarsDown(cushion.neededCents)} cushion is a little extra kept in your account, so bills due before payday are paid on time.`,
+      ? `A ${dollarsDown(cushion.neededCents)} cushion is money kept in your account, so bills are paid on time.`
+      : `A ${dollarsDown(cushion.neededCents)} cushion is money kept in your account, so bills due before payday are paid on time.`,
     `We set aside ${moneyAmount(cushion.dailyCents)} a day ${until}. Then your full pace comes back.`,
     noPayday(plan) ? "So you’re never waiting on money to come in to pay your bills." : "So you’re never waiting on a paycheck to pay your bills.",
   ];
@@ -334,8 +345,11 @@ export function protectingLine(plan: SafeToSpendPlan): string | null {
 }
 
 // What the screen says about income when none is used: not found, or unknown.
-export function incomeLine(plan: SafeToSpendPlan): string {
-  return plan.incomeStatus === "read_failed" ? PLAN_COPY.payUnread : plan.incomeStatus === "reading" ? PLAN_COPY.payReading : PLAN_COPY.noPaycheck;
+// `asking`: a paycheck question is on the same screen.
+export function incomeLine(plan: SafeToSpendPlan, asking = false): string {
+  if (plan.incomeStatus === "read_failed") return PLAN_COPY.payUnread;
+  if (plan.incomeStatus === "reading") return PLAN_COPY.payReading;
+  return asking ? PLAN_COPY.answerBelow : PLAN_COPY.noPaycheck;
 }
 
 // A balance below $0, whatever limits the number: with bills over pay the
@@ -350,9 +364,9 @@ const leastZero = (plan: SafeToSpendPlan) =>
   plan.leastMonthlyCents === 0 && plan.billsMonthlyCents + plan.foundBillsMonthlyCents + plan.longBillsMonthlyCents + plan.savingsMonthlyCents === 0;
 
 // Under the number on Home and Your money: why it is what it is, in one line.
-export function planHeadline(plan: SafeToSpendPlan): string {
+export function planHeadline(plan: SafeToSpendPlan, asking = false): string {
   if (overdrawn(plan)) return PLAN_COPY.overdrawn;
-  if (plan.limitedBy === "no_income") return incomeLine(plan);
+  if (plan.limitedBy === "no_income") return incomeLine(plan, asking);
   if (plan.limitedBy === "safety") return protectingLine(plan) ?? PLAN_COPY.fromPay;
   if (leastZero(plan)) return PLAN_COPY.leastZero;
   if (overIncome(plan) || plan.leftMonthlyCents <= 0) return PLAN_COPY.overIncome;
@@ -366,11 +380,11 @@ export function planHeadline(plan: SafeToSpendPlan): string {
 }
 
 // At most three short notes under How it adds up (ruthless brevity).
-export function planNotes(plan: SafeToSpendPlan): string[] {
+export function planNotes(plan: SafeToSpendPlan, asking = false): string[] {
   const notes: string[] = [];
   // With no income used, the number is $0 and the headline says why; an
   // overdrawn balance takes the headline, so the income line is a note.
-  if (overdrawn(plan) && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
+  if (overdrawn(plan) && plan.limitedBy === "no_income") notes.push(incomeLine(plan, asking));
   // Overdrawn with bills over pay: the headline says the first, a note the second.
   if (overdrawn(plan) && overIncome(plan)) notes.push(leastZero(plan) ? PLAN_COPY.leastZero : PLAN_COPY.overIncome);
   // A paycheck on a schedule is counted low; the least the student is sure
@@ -379,7 +393,7 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   else if (plan.leastMonthlyCents !== null) notes.push(PLAN_COPY.leastNote);
   // The cushion line, unless the headline already says it.
   const cushion = cushionLine(plan);
-  if (cushion !== null && planHeadline(plan) !== cushion) notes.push(cushion);
+  if (cushion !== null && planHeadline(plan, asking) !== cushion) notes.push(cushion);
   // With a $0 pace no cash is spending money, so "extra" cash says nothing.
   if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS && !overIncome(plan)) {
     notes.push(extraCashNote(plan.beyondCushionCents));
@@ -387,7 +401,7 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   // Replaces "$X over pace this month" (Ben, Dec 7): the rollover already
   // takes overspending off the days left, so the line says what it did.
   const rolled = overIncome(plan) ? null : rolloverLine(plan);
-  if (rolled && rolled !== planHeadline(plan)) notes.push(rolled);
+  if (rolled && rolled !== planHeadline(plan, asking)) notes.push(rolled);
   return notes.slice(0, 3);
 }
 

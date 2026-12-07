@@ -2,7 +2,7 @@
 // contradicts it (review of #191: "$0 a day" over "From your pay").
 import { describe, expect, it } from "vitest";
 
-import { cushionExplainer, cushionLine, foundBillsLine, monthSpendingLine, PLAN_COPY, planHeadline, planNotes, rolloverLine, spendingMoneyLine } from "./copy";
+import { cushionExplainer, cushionLine, foundBillsLine, monthSpendingLine, PLAN_COPY, planHeadline, planNotes, readyDate, rolloverLine, spendingMoneyLine } from "./copy";
 import { planSafeToSpend, type IncomeStream, type PlanInput } from "./plan";
 
 const job = (nextDate: string): IncomeStream => ({ name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate });
@@ -166,5 +166,22 @@ describe("spendingMoneyLine", () => {
     // $9.86 a day on Dec 1 to 17: 17 × 986 = 16,762 → $167 (rounded down, as every rollover line).
     expect(monthSpendingLine({ ...month, monthSpendingCents: 43_750 + 16_762 }, 3_125)).toBe("$31.25 a day × 14 days from Dec 18, $167 before");
     expect(monthSpendingLine({ ...month, paceFrom: null, monthSpendingCents: 96_875 }, 3_125)).toBe("$31.25 a day × 31 days");
+  });
+});
+
+describe("readyDate", () => {
+  it("names the year only when the day is most of a year away, so it never reads as past", () => {
+    expect(readyDate("2027-01-16", "2026-12-07")).toBe("Jan 16");
+    expect(readyDate("2027-10-01", "2026-12-07")).toBe("Oct 1");
+    expect(readyDate("2027-12-03", "2026-12-07")).toBe("Dec 3, 2027");
+  });
+});
+
+describe("a paycheck question on the same screen", () => {
+  it("says to answer below instead of \"couldn't find\", which would contradict the card", () => {
+    const p = plan({ accounts: [cash(90_000)] });
+    expect(planHeadline(p, true)).toBe("Answer below to count your pay");
+    expect(planHeadline(p)).toBe("We couldn’t find your paycheck");
+    expect(planNotes(plan({ accounts: [cash(-2_000)] }), true)).toEqual(["Answer below to count your pay"]);
   });
 });

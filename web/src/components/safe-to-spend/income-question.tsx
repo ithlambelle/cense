@@ -18,7 +18,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { QuietCard } from "@/components/safe-to-spend/parts";
-import { Button } from "@/components/ui/button";
+import { AnswerPair } from "@/components/ui/answer-pair";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { SENSITIVE, track } from "@/lib/analytics";
@@ -133,14 +133,13 @@ function PaycheckQuestion({ question, place, onSaved }: { question: Question; pl
     // busy, never disabled; a second tap while one saves does nothing.
     <QuietCard title={title} titleId={titleId} body={<span id={lineId} className={SENSITIVE}>{paycheckLine(question)}</span>}>
       {question.kind === "confirm" ? (
-        <div role="group" aria-labelledby={titleId} aria-describedby={lineId} className="grid grid-cols-2 gap-3">
-          <Button type="button" chevron={false} pending={pending === "yes"} onClick={() => answer("yes")}>
-            {INCOME_COPY.yes}
-          </Button>
-          <Button type="button" variant="outline" pending={pending === "no"} onClick={() => answer("no")}>
-            {INCOME_COPY.no}
-          </Button>
-        </div>
+        // The designers' Answer pair (270:2131): No left, Yes right (design review, Dec 8).
+        <AnswerPair
+          aria-labelledby={titleId}
+          aria-describedby={lineId}
+          secondary={{ label: INCOME_COPY.no, pending: pending === "no", onClick: () => answer("no") }}
+          primary={{ label: INCOME_COPY.yes, pending: pending === "yes", onClick: () => answer("yes") }}
+        />
       ) : (
         // Plain buttons: each answers at once, so none is a toggle (Dec 8).
         <div role="group" aria-labelledby={titleId} aria-describedby={lineId} className={cn("flex flex-col gap-3")}>

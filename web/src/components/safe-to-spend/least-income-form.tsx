@@ -27,10 +27,12 @@ import { useIsMounted } from "@/lib/use-is-mounted";
 
 const AMOUNT_ERROR = "Enter an amount, like 650.";
 
+const wholeDollars = (cents: number) => Math.floor(cents / 100) * 100;
+
 // Where Back goes, and where Save goes, by where the question opened.
 const BACK: Record<IncomeFrom, { href: string; label: string }> = {
   reading: { href: ROUTES.home, label: "Home" },
-  account: { href: ROUTES.settings, label: "Profile" },
+  account: { href: ROUTES.settings, label: "Your account" },
   home: { href: ROUTES.home, label: "Home" },
 };
 const AFTER: Record<IncomeFrom, string> = { reading: ROUTES.startGoal, account: ROUTES.settings, home: ROUTES.home };
@@ -55,7 +57,9 @@ export function LeastIncomeForm({
 }) {
   const router = useRouter();
   const isMounted = useIsMounted();
-  const start = savedCents ?? suggestedCents;
+  // A suggestion starts in whole dollars, rounded down: cents would claim a
+  // precision "the least you're sure of" does not have (design review, Dec 8).
+  const start = savedCents ?? (suggestedCents === null ? null : wholeDollars(suggestedCents));
   const [value, setValue] = useState(start === null ? "" : centsToInput(start));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -77,7 +81,7 @@ export function LeastIncomeForm({
     const outcome = await saveLeastIncome(typed);
     if (!isMounted()) return;
     if (outcome.kind === "ok") {
-      track("least_income_saved", { source: SOURCE[from], amount: typed === lowestCents ? "lowest_month" : typed < lowestCents ? "below_lowest" : "above_lowest" });
+      track("least_income_saved", { source: SOURCE[from], amount: typed === lowestCents || typed === wholeDollars(lowestCents) ? "lowest_month" : typed < lowestCents ? "below_lowest" : "above_lowest" });
       // Replace, so Back does not reopen the question.
       router.replace(AFTER[from]);
       router.refresh();

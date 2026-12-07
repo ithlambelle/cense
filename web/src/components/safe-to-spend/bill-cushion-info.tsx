@@ -10,9 +10,10 @@
 // The explainer is the app's bottom sheet (components/ui/sheet.tsx, as This
 // month's line transactions and the hand-off sheets use it), not a new
 // tooltip: Base UI's Dialog traps focus, closes on Escape, a tap outside or
-// its Close button, and gives focus back to the "i" that opened it.
+// its Close button, and gives focus back to the "i" that opened it, by tap
+// too (finalFocus: iOS Safari does not focus a tapped button).
 import CircleInfo from "@gravity-ui/icons/CircleInfo";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { Sheet } from "@/components/ui/sheet";
 import { SENSITIVE } from "@/lib/analytics";
@@ -26,11 +27,13 @@ import { cn } from "@/lib/utils";
 // tap opens the explainer, not Your money.
 export function BillCushionInfo({ plan }: { plan: SafeToSpendPlan }) {
   const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   const lines = cushionExplainer(plan);
   if (lines === null) return null;
   return (
     <>
       <button
+        ref={button}
         type="button"
         aria-label={CUSHION_INFO_TITLE}
         aria-haspopup="dialog"
@@ -39,7 +42,7 @@ export function BillCushionInfo({ plan }: { plan: SafeToSpendPlan }) {
       >
         <CircleInfo aria-hidden="true" width={16} height={16} />
       </button>
-      <Sheet open={open} onOpenChange={setOpen} title={CUSHION_INFO_TITLE} titleClassName="text-h4 font-semibold">
+      <Sheet open={open} onOpenChange={setOpen} finalFocus={button} title={CUSHION_INFO_TITLE} titleClassName="text-h4 font-semibold">
         {/* The student's own amounts: masked in session replay. */}
         <ul className={cn(SENSITIVE, "flex list-disc flex-col gap-2 pl-5 text-body-m text-indigo-black")}>
           {lines.map((line) => (
@@ -64,6 +67,6 @@ export function WithCushionInfo({ plan, text }: { plan: SafeToSpendPlan; text: s
 
 // Under the number on Home and Your money, Today: planHeadline, with the "i"
 // when the cushion is what it says.
-export function PlanHeadline({ plan }: { plan: SafeToSpendPlan }) {
-  return <WithCushionInfo plan={plan} text={planHeadline(plan)} />;
+export function PlanHeadline({ plan, asking = false }: { plan: SafeToSpendPlan; asking?: boolean }) {
+  return <WithCushionInfo plan={plan} text={planHeadline(plan, asking)} />;
 }

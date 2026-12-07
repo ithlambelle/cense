@@ -73,7 +73,7 @@ describe("the bill cushion line and its explainer", () => {
     expect(cushionLine(plan)).toBe("Building a $6 bill cushion by Dec 31, so bills never wait on payday");
     // $6.05 shown as $6 (never more generous than the math); $0.12 a day; Dec 31.
     expect(cushionExplainer(plan)).toEqual([
-      "A $6 cushion is a little extra kept in your account, so bills due before payday are paid on time.",
+      "A $6 cushion is money kept in your account, so bills due before payday are paid on time.",
       "We set aside $0.12 a day until Dec 31. Then your full pace comes back.",
       // True for a student with no rent too (review of phase 2, Dec 7).
       "So you’re never waiting on a paycheck to pay your bills.",
@@ -132,6 +132,17 @@ describe("the bill cushion line and its explainer", () => {
     // Focus moves into the sheet while it is open.
     await vi.waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     await act(async () => fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
+  it("opened by a tap that never focused it (iOS Safari), Close still gives focus back to the button", async () => {
+    render(<SafeToSpendHome safeToSpend={home()} />);
+    const button = screen.getByRole("button", { name: NAME });
+    // No button.focus(): Safari on iPhone does not focus a tapped button.
+    await act(async () => fireEvent.click(button));
+    const dialog = await screen.findByRole("dialog", { name: NAME });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Close" })));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await vi.waitFor(() => expect(document.activeElement).toBe(button));
   });

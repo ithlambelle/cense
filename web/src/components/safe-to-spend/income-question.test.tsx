@@ -36,7 +36,7 @@ describe("Is this your paycheck?", () => {
     const line = within(card).getByText("Campus Cafe, $480 every two weeks");
     expect(line.className).toContain("ph-sensitive");
     const group = within(card).getByRole("group", { name: "Is this your paycheck?" });
-    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual(["Yes", "No"]);
+    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual(["No", "Yes"]);
     expect(track).toHaveBeenCalledWith("paycheck_question_viewed", { question: "confirm", place: "home", cue: "bank_line" });
   });
 
