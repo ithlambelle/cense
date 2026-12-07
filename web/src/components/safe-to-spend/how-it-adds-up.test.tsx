@@ -247,21 +247,48 @@ describe("How it adds up, v2", () => {
     // This month's side first: Dec 1 to 30 had 30 × $13.48 = $404.40 of pace
     // and $300 was spent, so $104.40 went unspent, but rent on Jan 1 needs it
     // (the cash is short of the pace through Jan 7), so it is kept for bills,
-    // not rolled over: $417.88 − $300 − $104.40 = $13.48 for Dec 31. The
-    // look-ahead under it is lower, so it is the number.
-    expect(amounts().slice(-12)).toEqual([
+    // not rolled over. The cash at the pace is lowest Jan 7 at −$61.05
+    // (56,000 − 50,000 − 8 × (1,348.68 + 164.47)), a $61.06 bill cushion; by
+    // Jan 31 (32 days), 6,106 ÷ 32 = 190.8 → $1.91 a day, $1.91 for Dec 31:
+    // $417.88 − $300 − $104.40 − $1.91 = $11.57. The look-ahead under it is
+    // lower, so it is the number.
+    expect(amounts().slice(-13)).toEqual([
       { label: "Your paceLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
       { label: "Your December", value: "Your December" },
       { label: "Spending money$13.48 a day × 31 days", value: "$417.88" },
       { label: "Spent so far", value: "−$300" },
       { label: "Kept for bills", value: "−$104.40" },
-      { label: "Left for 1 day", value: "$13.48" },
+      { label: "Bill cushion$1.91 a day × 1 day", value: "−$1.91" },
+      { label: "Left for 1 day", value: "$11.57" },
       { label: "Your cash through Jan 7", value: "Your cash through Jan 7" },
       { label: "Everyday cash", value: "$560" },
       { label: "Bills due", value: "−$500" },
       { label: "Set aside day by daySavings goal", value: "−$13.16" },
       { label: "Left through Jan 7", value: "$46.84" },
       { label: "Safe to spendLeft ÷ 8 days", value: "$5.85\u00a0a\u00a0day" },
+    ]);
+  });
+
+  it("a bill cushion: the pace, less the cushion a day, is the number (spending not read)", () => {
+    // Casey (plan.test.ts): $1,000 on the 1st, rent $700 on the 1st, phone $40
+    // on the 10th, $900 on Oct 31: pace $8.55, cushion $110.27 by Nov 30 at
+    // $3.56 a day, so $8.55 − $3.56 = $4.99.
+    const bills: BillAnswer[] = [{ bill: "rent", coveredBy: "me", monthlyCents: 70000, dueDay: 1 }, { bill: "phone", coveredBy: "me", monthlyCents: 4000, dueDay: 10 }, ...NO_BILLS.slice(1)];
+    const plan = planSafeToSpend({
+      today: "2026-10-31",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 90000 }],
+      bills,
+      savingsMonthlyCents: 0,
+      income: [{ name: "Job", familySupport: false, amountCents: 100000, cadence: "monthly", paydayDay: 1, nextDate: "2026-12-01" }],
+      payments: [],
+      spentThisMonthCents: null,
+    });
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={bills} today="2026-10-31" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    expect(amounts().slice(-3)).toEqual([
+      { label: "Your paceLeft ÷ 30.4 days", value: "$8.55\u00a0a\u00a0day" },
+      { label: "Bill cushionBuilding a $110 bill cushion by Nov 30", value: "−$3.56\u00a0a\u00a0day" },
+      { label: "Safe to spendYour pace − bill cushion", value: "$4.99\u00a0a\u00a0day" },
     ]);
   });
 

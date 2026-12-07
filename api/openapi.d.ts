@@ -1320,9 +1320,16 @@ export interface components {
                 monthSpendingCents: number;
                 spentCents: number;
                 keptCents: number;
+                cushionCents: number;
                 leftCents: number;
                 dailyCents: number;
                 rolledCents: number;
+            } | null;
+            cushion: {
+                neededCents: number;
+                dailyCents: number;
+                /** Format: date */
+                readyBy: string | null;
             } | null;
         };
         LinkToken: {

@@ -104,14 +104,29 @@ function check(input: PlanInput, label: string) {
   if (ro) {
     // This month's rows add up and give the income side.
     if (ro.monthSpendingCents !== plan.paceDailyCents! * ro.daysInMonth) bad("month spending is not pace × days in month");
-    if (ro.monthSpendingCents - ro.spentCents - ro.keptCents !== ro.leftCents) bad("month rows do not add up");
+    if (ro.monthSpendingCents - ro.spentCents - ro.keptCents - ro.cushionCents !== ro.leftCents) bad("month rows do not add up");
+    if (ro.cushionCents !== (plan.cushion?.dailyCents ?? 0) * ro.daysLeft) bad("month cushion is not the cushion a day × days left");
     if (Math.max(0, Math.floor(ro.leftCents / ro.daysLeft)) !== ro.dailyCents) bad("month daily is not left ÷ days left");
     if (ro.keptCents < 0) bad("negative kept");
     if (ro.rolledCents !== plan.paceDailyCents! * (ro.daysInMonth - ro.daysLeft) - ro.spentCents - ro.keptCents) bad("rolled does not match");
     if (ro.daysLeft < 1 || ro.daysLeft > ro.daysInMonth) bad("days left out of range");
     for (const [k, v] of Object.entries(ro)) if (!Number.isSafeInteger(v)) bad(`rollover.${k} not an integer`);
   }
-  const incomeSide = plan.paceDailyCents === null ? null : (ro?.dailyCents ?? plan.paceDailyCents);
+  // The bill cushion (Dec 7): only with a pace, never more than half of it a
+  // day, filled by its month end at its daily amount.
+  const cu = plan.cushion;
+  if (cu) {
+    if (plan.paceDailyCents === null) bad("cushion without income");
+    else if (cu.dailyCents < 1 || cu.dailyCents > Math.floor(0.5 * (plan.paceDailyCents + 1))) bad("cushion a day out of range");
+    if (cu.neededCents < 100) bad("cushion under $1");
+    if (cu.readyBy !== null) {
+      const days = Math.round((Date.parse(cu.readyBy) - Date.parse(input.today)) / 86_400_000) + 1;
+      if (days < 1 || addDays(cu.readyBy, 1).slice(8) !== "01") bad("cushion date not a month end on or after today");
+      if (cu.dailyCents * days < cu.neededCents) bad("cushion not filled by its date");
+    }
+    for (const v of [cu.neededCents, cu.dailyCents]) if (!Number.isSafeInteger(v)) bad("cushion not integer");
+  }
+  const incomeSide = plan.paceDailyCents === null ? null : (ro?.dailyCents ?? Math.max(0, plan.paceDailyCents - (cu?.dailyCents ?? 0)));
   if (incomeSide !== null && plan.dailyCents > incomeSide) bad("daily above the income side");
   if (incomeSide !== null && plan.dailyCents > plan.safetyDailyCents) bad("daily above the look-ahead");
   if (plan.limitedBy === "pace" && plan.dailyCents !== incomeSide) bad("pace-limited daily is not the income side");

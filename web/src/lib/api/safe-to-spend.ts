@@ -213,7 +213,7 @@ export const safeToSpendPlanSchema = z
     spentThisMonthCents: z.int().nullable(),
     // This month's side of the number (Ben, Dec 7: money not spent rolls over
     // to the days left in the month): monthSpendingCents − spentCents −
-    // keptCents = leftCents; dailyCents is leftCents ÷ daysLeft, rounded down,
+    // keptCents − cushionCents = leftCents; dailyCents is leftCents ÷ daysLeft, rounded down,
     // never below 0. rolledCents is what the days before today add (money not
     // spent) or take (spent over the pace). Null with no income or no spending read.
     rollover: z
@@ -223,9 +223,20 @@ export const safeToSpendPlanSchema = z
         monthSpendingCents: z.int(),
         spentCents: z.int(),
         keptCents: z.int(),
+        cushionCents: z.int(),
         leftCents: z.int(),
         dailyCents: z.int().min(0),
         rolledCents: z.int(),
+      })
+      .nullable(),
+    // The bill cushion being built (Ben, Dec 7): the cash short of carrying
+    // the student through the look-ahead at the pace, set aside dailyCents a
+    // day until readyBy, a month end (null past a year). Null when none is needed.
+    cushion: z
+      .strictObject({
+        neededCents: z.int(),
+        dailyCents: z.int(),
+        readyBy: isoDate.nullable(),
       })
       .nullable(),
   })

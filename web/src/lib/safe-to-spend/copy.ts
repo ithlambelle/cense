@@ -131,7 +131,23 @@ export const PLAN_COPY = {
   spentSoFar: "Spent so far",
   // Money not spent earlier this month that the bills still need.
   keptForBills: "Kept for bills",
+  // Ben, Dec 7: the first tier of an emergency fund, so bills never wait on payday.
+  billCushion: "Bill cushion",
+  paceLessCushion: "Your pace − bill cushion",
 } as const;
+
+// "Building a $180 bill cushion by Dec 31", or null when none is needed.
+export function cushionLine(plan: SafeToSpendPlan): string | null {
+  const cushion = plan.cushion;
+  if (cushion === null) return null;
+  const line = `Building a ${dollarsDown(cushion.neededCents)} bill cushion`;
+  return cushion.readyBy === null ? line : `${line} by ${shortDate(cushion.readyBy)}`;
+}
+
+// "$7.20 a day × 25 days": the cushion's part of this month.
+export function cushionDaysLine(dailyCents: number, days: number): string {
+  return `${moneyAmount(dailyCents)} a day × ${days} ${days === 1 ? "day" : "days"}`;
+}
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -142,7 +158,7 @@ export function monthTitle(today: string): string {
 
 // "$13.48 a day × 31 days": how the month's spending money is made.
 export function spendingMoneyLine(dailyCents: number, days: number): string {
-  return `${moneyAmount(dailyCents)} a day × ${days} days`;
+  return cushionDaysLine(dailyCents, days);
 }
 
 // "Left for 25 days".
@@ -242,7 +258,9 @@ export function planHeadline(plan: SafeToSpendPlan): string {
   if (overdrawn(plan)) return PLAN_COPY.overdrawn;
   if (plan.limitedBy === "no_income") return incomeLine(plan);
   if (plan.limitedBy === "safety") return protectingLine(plan) ?? PLAN_COPY.fromPay;
-  return overIncome(plan) || plan.leftMonthlyCents <= 0 ? PLAN_COPY.overIncome : PLAN_COPY.fromPay;
+  if (overIncome(plan) || plan.leftMonthlyCents <= 0) return PLAN_COPY.overIncome;
+  // The cushion is what holds the number under the pace: say so, not "From your pay".
+  return cushionLine(plan) ?? PLAN_COPY.fromPay;
 }
 
 // At most three short notes under How it adds up (ruthless brevity).
@@ -254,6 +272,9 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   // Overdrawn with bills over pay: the headline says the first, a note the second.
   if (overdrawn(plan) && overIncome(plan)) notes.push(PLAN_COPY.overIncome);
   if (plan.incomeFound) notes.push(PLAN_COPY.lowPay);
+  // The cushion line, unless the headline already says it.
+  const cushion = cushionLine(plan);
+  if (cushion !== null && planHeadline(plan) !== cushion) notes.push(cushion);
   // With a $0 pace no cash is spending money, so "extra" cash says nothing.
   if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS && !overIncome(plan)) {
     notes.push(extraCashNote(plan.beyondCushionCents));

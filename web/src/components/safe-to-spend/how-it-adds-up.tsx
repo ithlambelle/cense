@@ -31,7 +31,9 @@ import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
 import {
   BILL_COPY,
+  cushionDaysLine,
   foundBillsLine,
+  cushionLine,
   incomeLine,
   leftForDays,
   lookAheadLeft,
@@ -88,6 +90,9 @@ type Working = {
   lines: Line[];
   total: { label: string; value: string };
   pace?: { cents: number; sub: string };
+  // The bill cushion a day, when this month's rows are not shown (spending
+  // was not read): the pace less it is the number's income side.
+  cushion?: { cents: number; sub: string | null };
   month?: Section;
   lookAhead?: Section;
   daily: { cents: number; sub: string };
@@ -128,6 +133,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
   const left = plan.leftMonthlyCents;
   const lookAhead = plan.limitedBy === "safety" ? plan.lookAhead : null;
   const month = plan.rollover;
+  const cushion = plan.cushion;
   const pay: Line[] = plan.incomeFound
     ? plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) }))
     : [{ label: PLAN_COPY.pay, sub: incomeLine(plan), value: moneyAmount(0) }];
@@ -140,7 +146,8 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
       { label: YOUR_MONEY_COPY.setAside, value: minus(plan.savingsMonthlyCents) },
     ],
     total: { label: PLAN_COPY.leftEachMonth, value: signedMoney(left) },
-    pace: (plan.limitedBy === "safety" || month) && plan.paceDailyCents !== null ? { cents: plan.paceDailyCents, sub: perDayLine(plan.daysPerMonth) } : undefined,
+    pace: (plan.limitedBy === "safety" || month || cushion) && plan.paceDailyCents !== null ? { cents: plan.paceDailyCents, sub: perDayLine(plan.daysPerMonth) } : undefined,
+    cushion: cushion && !month ? { cents: cushion.dailyCents, sub: cushionLine(plan) } : undefined,
     month: month
       ? {
           title: monthTitle(plan.today),
@@ -148,6 +155,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
             { label: PLAN_COPY.spendingMoney, sub: spendingMoneyLine(plan.paceDailyCents ?? 0, month.daysInMonth), value: moneyAmount(month.monthSpendingCents) },
             { label: PLAN_COPY.spentSoFar, value: minus(month.spentCents) },
             ...(month.keptCents > 0 ? [{ label: PLAN_COPY.keptForBills, value: minus(month.keptCents) }] : []),
+            ...(cushion && month.cushionCents > 0 ? [{ label: PLAN_COPY.billCushion, sub: cushionDaysLine(cushion.dailyCents, month.daysLeft), value: minus(month.cushionCents) }] : []),
           ],
           total: { label: leftForDays(month.daysLeft), value: signedMoney(month.leftCents) },
         }
@@ -180,9 +188,11 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
               ? month.leftCents < 0
                 ? YOUR_MONEY_COPY.neverBelowZero
                 : perDayLine(month.daysLeft)
-              : left < 0
-                ? YOUR_MONEY_COPY.neverBelowZero
-                : perDayLine(plan.daysPerMonth),
+              : cushion
+                ? PLAN_COPY.paceLessCushion
+                : left < 0
+                  ? YOUR_MONEY_COPY.neverBelowZero
+                  : perDayLine(plan.daysPerMonth),
     },
     notes: planNotes(plan),
   };
@@ -276,6 +286,18 @@ export function HowItAddsUp({
               </span>
               <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>
                 {moneyAmount(working.pace.cents)}
+                {" a day"}
+              </span>
+            </li>
+          ) : null}
+          {working.cushion ? (
+            <li className="flex items-baseline justify-between gap-3 py-1">
+              <span className="flex min-w-0 flex-col">
+                <span>{PLAN_COPY.billCushion}</span>
+                {working.cushion.sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>{working.cushion.sub}</span> : null}
+              </span>
+              <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>
+                {minusMoney(working.cushion.cents)}
                 {" a day"}
               </span>
             </li>

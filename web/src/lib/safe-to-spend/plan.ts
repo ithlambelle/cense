@@ -61,6 +61,20 @@
 //    rest is kept for bills, so the rollover never spends the money that
 //    keeps rent paid. Spending that could not be read: the pace, as before.
 //    The number is the smaller of this and the look-ahead.
+// 7. A bill cushion, the first tier of an emergency fund (Ben, Dec 7: enough
+//    cash that bills never wait on a paycheck). When cash alone will not
+//    carry the student through the look-ahead at the pace (the walk's slack
+//    is below $0), the shortfall is the cushion to build. It is set aside a
+//    little each day, like the savings goal, from the month's spending money:
+//    aggressively, by the end of this month, but never more than half the
+//    pace a day (CUSHION_MAX_SHARE), so the number never collapses; when this
+//    month is too short for that, by the first month end that keeps it under
+//    half. A fixed date, not "the shortfall ÷ 30.4" each day: that would set
+//    aside 1/30.4 of what is left every day, so the cushion would never be
+//    done and its date would move a day later every day. The slack is worked
+//    out from the real cash each day, so money not spent closes the gap on its
+//    own, and a cushion built is never spent by the rollover (step 6). The
+//    look-ahead still caps the number.
 //
 // Money is cents; the walk keeps fractions (a $50 goal is 164.47¢ a day) and
 // the daily numbers are rounded down to the cent at the end.
@@ -84,6 +98,14 @@ export const LOOKAHEAD_DAYS = 35;
 export const ROLLOVER_NOTE_MIN_CENTS = 500;
 // "$X beyond your bill cushion isn't counted" shows from this much.
 export const BEYOND_CUSHION_MIN_CENTS = 100;
+// Ben's rule for the bill cushion (Dec 7): build it aggressively, within
+// about a month, "but never so fast that the number collapses": at most this
+// share of the pace a day goes to it. Open to tuning.
+export const CUSHION_MAX_SHARE = 0.5;
+// A shortfall under this is rounding, not a cushion to build.
+export const CUSHION_MIN_CENTS = 100;
+// Past a year at half the pace, the cushion is built at that rate with no date.
+const CUSHION_MAX_DAYS = 366;
 
 // What a stream's paycheck is (Ben, Dec 4 and Dec 7): a low recent paycheck
 // the detector matched (lowestCents, payAmounts in recurring.ts: the second
@@ -263,7 +285,7 @@ export type LookAhead = {
 // the 1st was read, so How it adds up shows it without working it out again.
 // The rows add up exactly: monthSpendingCents − spentCents − keptCents =
 // leftCents, and dailyCents is leftCents ÷ daysLeft, rounded down, never
-// below 0.
+// below 0. (keptCents and cushionCents are both cash held back for bills.)
 export type Rollover = {
   daysInMonth: number;
   // Today through the month's last day, both included.
@@ -275,12 +297,19 @@ export type Rollover = {
   // Money the days before today left unspent that the bills still need
   // (beyond the walk's slack), kept for them rather than rolled over.
   keptCents: number;
+  // The bill cushion over the days left: cushion.dailyCents × daysLeft; 0 with none.
+  cushionCents: number;
   leftCents: number;
   dailyCents: number;
   // What the days before today add to the days left (above 0: money not
   // spent) or take from them (below 0: spent over the pace), after keptCents.
   rolledCents: number;
 };
+
+// The bill cushion being built: the cash short of carrying the student
+// through the look-ahead at the pace, set aside dailyCents a day until
+// readyBy (a month end; null past a year at half the pace).
+export type Cushion = { neededCents: number; dailyCents: number; readyBy: string | null };
 
 export type SafeToSpendPlan = {
   model: "v2";
@@ -332,6 +361,8 @@ export type SafeToSpendPlan = {
   spentThisMonthCents: number | null;
   // This month's spending money, spent and left; null with no income or no spending read.
   rollover: Rollover | null;
+  // The bill cushion being built; null when cash already carries the pace.
+  cushion: Cushion | null;
 };
 
 const isDueDay = (day: number | null): day is number => day !== null && Number.isInteger(day) && day >= 1 && day <= 31;
@@ -679,7 +710,27 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const safetyDailyCents = floorCents(Math.max(0, safest));
   const heldInWindowCents = datedInWindow + Math.ceil(perDay * windowDays - 1e-9);
 
-  // 4. This month's side (rollover, step 6 above). Unspent money rolls over
+  // 4. The bill cushion (step 7 above): built by the first month end that
+  // keeps it at or under half the pace a day.
+  let cushion: Cushion | null = null;
+  if (paceExact !== null && slack < 0) {
+    const neededCents = Math.ceil(-slack - 1e-6);
+    const capCents = floorCents(CUSHION_MAX_SHARE * paceExact);
+    if (neededCents >= CUSHION_MIN_CENTS && capCents >= 1) {
+      const minDays = Math.ceil(neededCents / capCents);
+      if (minDays > CUSHION_MAX_DAYS) {
+        cushion = { neededCents, dailyCents: capCents, readyBy: null };
+      } else {
+        const [readyYear, readyMonth] = ymd(addDays(today, minDays - 1));
+        const readyBy = dayInMonth(readyYear, readyMonth, 31);
+        const days = Math.round((Date.parse(`${readyBy}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) + 1;
+        cushion = { neededCents, dailyCents: Math.ceil(neededCents / days), readyBy };
+      }
+    }
+  }
+  const cushionDailyCents = cushion?.dailyCents ?? 0;
+
+  // 5. This month's side (rollover, step 6 above). Unspent money rolls over
   // only up to the slack, so spending it by the month's end still leaves the
   // walk at the pace at or above $0 after; overspending always counts.
   const [year, month, dayOfMonth] = ymd(today);
@@ -690,21 +741,23 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     const monthSpendingCents = paceDailyCents * daysInMonth;
     const carried = paceDailyCents * (dayOfMonth - 1) - spentThisMonthCents;
     const keptCents = carried > 0 ? carried - Math.min(carried, Math.max(0, floorCents(slack))) : 0;
-    const leftCents = monthSpendingCents - spentThisMonthCents - keptCents;
+    const cushionCents = cushionDailyCents * daysLeft;
+    const leftCents = monthSpendingCents - spentThisMonthCents - keptCents - cushionCents;
     rollover = {
       daysInMonth,
       daysLeft,
       monthSpendingCents,
       spentCents: spentThisMonthCents,
       keptCents,
+      cushionCents,
       leftCents,
       dailyCents: Math.max(0, Math.floor(leftCents / daysLeft)),
       rolledCents: carried - keptCents,
     };
   }
 
-  // 5. The number: the income side, never above the look-ahead.
-  const incomeDailyCents = paceDailyCents === null ? null : rollover ? rollover.dailyCents : paceDailyCents;
+  // 6. The number: the income side (less the cushion), never above the look-ahead.
+  const incomeDailyCents = paceDailyCents === null ? null : rollover ? rollover.dailyCents : Math.max(0, paceDailyCents - cushionDailyCents);
   const limitedBy = incomeDailyCents === null ? "no_income" : safetyDailyCents < incomeDailyCents ? "safety" : "pace";
   // No income found (or not read yet): $0. Cash is never spread as a budget.
   const dailyCents = incomeDailyCents === null ? 0 : Math.min(incomeDailyCents, safetyDailyCents);
@@ -817,5 +870,6 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     beyondCushionCents: limitedBy === "pace" ? Math.max(0, floorCents(slack - Math.max(0, rollover?.rolledCents ?? 0))) : null,
     spentThisMonthCents,
     rollover,
+    cushion,
   };
 }

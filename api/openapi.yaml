@@ -1279,6 +1279,8 @@ components:
               type: integer
             keptCents:
               type: integer
+            cushionCents:
+              type: integer
             leftCents:
               type: integer
             dailyCents:
@@ -1292,9 +1294,29 @@ components:
             - monthSpendingCents
             - spentCents
             - keptCents
+            - cushionCents
             - leftCents
             - dailyCents
             - rolledCents
+          additionalProperties: false
+        cushion:
+          type:
+            - object
+            - "null"
+          properties:
+            neededCents:
+              type: integer
+            dailyCents:
+              type: integer
+            readyBy:
+              type:
+                - string
+                - "null"
+              format: date
+          required:
+            - neededCents
+            - dailyCents
+            - readyBy
           additionalProperties: false
       required:
         - model
@@ -1324,6 +1346,7 @@ components:
         - beyondCushionCents
         - spentThisMonthCents
         - rollover
+        - cushion
       additionalProperties: false
     LinkToken:
       type: object

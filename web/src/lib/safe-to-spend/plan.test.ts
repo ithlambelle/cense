@@ -12,8 +12,9 @@ import { detectRecurringTransactions, type RecurringTransaction } from "@/lib/bu
 import { addDays, datesOnDay } from "@/lib/reminders/schedule";
 
 import type { BillAnswer } from "./compute";
-import { planHeadline } from "./copy";
+import { planHeadline, planNotes } from "./copy";
 import {
+  CUSHION_MAX_SHARE,
   DAYS_PER_MONTH,
   incomeStreams,
   LOOKAHEAD_DAYS,
@@ -153,6 +154,84 @@ describe("Maya's money rolls over within the month", () => {
     const jan9 = plan({ today: "2027-01-09", accounts: [cash(56_000 - 164)], bills: [due("rent", 50_000, 1), due("phone", 4_000, 15)], savingsMonthlyCents: 5_000, income: [job("2027-01-22")], spentThisMonthCents: 1_000 });
     expect(jan8.rollover?.dailyCents).toBe(1_699);
     expect(jan9.rollover?.dailyCents).toBe(1_773);
+  });
+});
+
+// Ben, Dec 7: when cash alone will not carry the student through the
+// look-ahead at the pace, build a bill cushion, by the end of this month or
+// the first month end that keeps it at or under half the pace a day.
+// Casey: $1,000 on the 1st (next Dec 1), rent $700 on the 1st (Nov 1's paid),
+// phone $40 on the 10th. Pace (1,000 − 740) ÷ 30.4 = 855.26¢ → 855¢; half is 427¢.
+describe("a bill cushion for a student short of cash", () => {
+  const rentPaid = { postedOn: "2026-11-01", amountCents: 70_000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_RENT" };
+  const casey = (today: string, checking: number, input: Partial<PlanInput> = {}) =>
+    plan({
+      today,
+      accounts: [cash(checking)],
+      bills: [due("rent", 70_000, 1), due("phone", 4_000, 10)],
+      income: [{ name: "Job", familySupport: false, amountCents: 100_000, cadence: "monthly", paydayDay: 1, nextDate: "2026-12-01" }],
+      payments: [rentPaid],
+      ...input,
+    });
+
+  it("keeps Ben's rule where it can be tuned", () => {
+    expect(CUSHION_MAX_SHARE).toBe(0.5);
+  });
+
+  it("Oct 31, $900 before rent: the cushion holds the number, by Nov 30", () => {
+    // Before rent is paid (payments: none yet). At the pace the cash is lowest
+    // Dec 31 (day 62): 90,000 − 70,000 − 4,000 + 100,000 − 70,000 − 4,000 −
+    // 62 × 855.26 = −11,026.3¢: an $110.27 cushion. By Nov 30 (31 days):
+    // 11,027 ÷ 31 = 355.7 → 356¢ a day, under half the pace. 855 − 356 = 499¢.
+    const result = casey("2026-10-31", 90_000, { payments: [] });
+    expect(result).toMatchObject({ dailyCents: 499, limitedBy: "pace", cushion: { neededCents: 11_027, dailyCents: 356, readyBy: "2026-11-30" } });
+    expect(planHeadline(result)).toBe("Building a $110 bill cushion by Nov 30");
+  });
+
+  it("following the plan keeps the same amount and date; not spending closes the gap on its own", () => {
+    // Nov 1, $499 spent on Oct 31 and rent paid: 90,000 − 499 − 70,000. The
+    // slack is worked out again from the cash: 855.26 − 499 = 356.26¢ better,
+    // so 11,027 − 356.26 → 10,671¢, and 10,671 ÷ 30 days = 355.7 → 356¢ a day,
+    // by Nov 30: the same number and date, never one that moves every day.
+    const followed = casey("2026-11-01", 19_501);
+    expect(followed).toMatchObject({ dailyCents: 499, cushion: { neededCents: 10_671, dailyCents: 356, readyBy: "2026-11-30" } });
+    // Nothing spent on Oct 31: 855.26¢ better, 11,027 − 855.26 → 10,172¢,
+    // 10,172 ÷ 30 = 339.1 → 340¢ a day: the number rises to 855 − 340 = 515¢.
+    const saved = casey("2026-11-01", 20_000);
+    expect(saved).toMatchObject({ dailyCents: 515, cushion: { neededCents: 10_172, dailyCents: 340, readyBy: "2026-11-30" } });
+  });
+
+  it("with spending read, the cushion is a row of this month: $3.56 × 30 days", () => {
+    // November: 855 × 30 = 25,650¢; cushion 356 × 30 = 10,680¢; left 14,970 ÷ 30 = 499¢.
+    expect(casey("2026-11-01", 19_501, { spentThisMonthCents: 0 }).rollover).toMatchObject({
+      monthSpendingCents: 25_650, spentCents: 0, keptCents: 0, cushionCents: 10_680, leftCents: 14_970, dailyCents: 499,
+    });
+  });
+
+  it("Nov 2, $160 after rent: too much for November at half the pace, so by Dec 31; the look-ahead is lower", () => {
+    // Lowest at the pace Dec 31 (day 60): 16,000 − 4,000 + 100,000 − 70,000 −
+    // 4,000 − 60 × 855.26 = −13,315.8¢. 13,316 ÷ 427 = 31.2, so 32 days at most:
+    // past Nov 30, so Dec 31 (60 days): 13,316 ÷ 60 = 221.9 → 222¢ a day.
+    // The look-ahead, Nov 30 (day 29): (16,000 − 4,000) ÷ 29 = 413.8¢, is lower.
+    const result = casey("2026-11-02", 16_000);
+    expect(result).toMatchObject({ dailyCents: 413, limitedBy: "safety", cushion: { neededCents: 13_316, dailyCents: 222, readyBy: "2026-12-31" } });
+    expect(planNotes(result)).toContain("Building a $133 bill cushion by Dec 31");
+    // Nov 3 after spending nothing: 13,316 − 855.26 → 12,461¢ (12,874¢ after spending the $4.13).
+    expect(casey("2026-11-03", 16_000).cushion?.neededCents).toBe(12_461);
+    expect(casey("2026-11-03", 16_000 - 413).cushion?.neededCents).toBe(12_874);
+  });
+
+  it("past a year at half the pace: built at half the pace, with no date", () => {
+    // $1,000 on the 28th, rent $990 on the 8th, $0: pace 1,000 ÷ 30.4 = 32.89¢,
+    // half is 16¢. Lowest at the pace Jan 27 (day 52): 0 − 99,000 + 100,000 −
+    // 99,000 − 52 × 32.89 = −99,710.5¢, so $997.11, which would take 6,232 days.
+    const result = plan({ today: "2026-12-07", accounts: [cash(0)], bills: [due("rent", 99_000, 8)], income: [{ name: "Job", familySupport: false, amountCents: 100_000, cadence: "monthly", paydayDay: 28, nextDate: "2026-12-28" }] });
+    expect(result.cushion).toEqual({ neededCents: 99_711, dailyCents: 16, readyBy: null });
+    expect(planNotes(result)).toContain("Building a $997 bill cushion");
+  });
+
+  it("no cushion when cash already carries the pace (Maya, Dec 4)", () => {
+    expect(plan({ today: "2026-12-04", accounts: [cash(62_000)], bills: [due("rent", 50_000, 1), due("phone", 4_000, 15)], savingsMonthlyCents: 5_000, income: [{ name: "Campus cafe", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2026-12-11" }] }).cushion).toBeNull();
   });
 });
 
@@ -391,9 +470,17 @@ describe("a paycheck that posted early is counted once", () => {
     expect(income[0].nextDate).toBe("2026-12-01");
     const result = plan({ today: "2026-10-31", accounts: [cash(90_000)], bills: [due("rent", 70_000, 1), due("phone", 4_000, 10)], income });
     // $900, rent $700 Nov 1, phone $40 Nov 10, next pay Dec 1. Tightest Nov 30
-    // (day 31): (90,000 − 70,000 − 4,000) ÷ 31 = 516.1¢. It showed $8.55 (the pace,
-    // (1,000 − 740) ÷ 30.4). The biggest bill before that day is named.
-    expect(result).toMatchObject({ paceDailyCents: 855, dailyCents: 516, protecting: { kind: "bill", bill: "rent", date: "2026-11-01" } });
+    // (day 31): (90,000 − 70,000 − 4,000) ÷ 31 = 516.1¢, the look-ahead. It
+    // showed $8.55 (the pace, (1,000 − 740) ÷ 30.4) before the pay was read.
+    expect(result).toMatchObject({ paceDailyCents: 855, safetyDailyCents: 516 });
+    // Since Dec 7, the bill cushion: at the pace (855.26¢) the cash is lowest
+    // Dec 31 (day 62): 90,000 − 70,000 − 4,000 + 100,000 − 70,000 − 4,000 −
+    // 62 × 855.26 = −11,026.3¢, so $110.27 is the cushion. Half the pace is
+    // 427¢ a day, so it takes 26 days at most: by Nov 30 (31 days), 11,027 ÷
+    // 31 = 355.7 → 356¢ a day. 855 − 356 = 499¢, under the look-ahead, so the
+    // cushion is what holds the number, and the line says so.
+    expect(result).toMatchObject({ dailyCents: 499, limitedBy: "pace", protecting: null, cushion: { neededCents: 11_027, dailyCents: 356, readyBy: "2026-11-30" } });
+    expect(planHeadline(result)).toBe("Building a $110 bill cushion by Nov 30");
   });
 });
 
