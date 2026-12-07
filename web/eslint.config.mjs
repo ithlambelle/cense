@@ -10,7 +10,7 @@ const eslintConfig = defineConfig([
   // errors go through reportServerError() in src/lib/server-errors.ts.
   {
     files: ["**/*.{ts,tsx}"],
-    ignores: ["src/lib/analytics.ts", "src/lib/analytics-config.ts", "src/lib/analytics.test.ts", "src/instrumentation-client.ts", "src/lib/server-errors.ts"],
+    ignores: ["src/lib/analytics.ts", "src/lib/analytics-config.ts", "src/lib/analytics.test.ts", "src/lib/analytics-storage.test.ts", "src/lib/server-errors.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
