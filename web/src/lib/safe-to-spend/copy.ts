@@ -1,7 +1,7 @@
 import { moneyAmount } from "@/lib/money";
 
 import type { Bill, CoveredBy } from "./compute";
-import { BEYOND_CUSHION_MIN_CENTS, ROLLOVER_NOTE_MIN_CENTS, type LongCadence, type PayCadence, type PlanStream, type SafeToSpendPlan } from "./plan";
+import { BEYOND_CUSHION_MIN_CENTS, ROLLOVER_NOTE_MIN_CENTS, type LongCadence, type PayCadence, type PlanStream, type Rollover, type SafeToSpendPlan } from "./plan";
 
 // The words of the safe-to-spend screens, from Flow C (Figma 222:2041,
 // 222:2090, 222:2133). Kept short: in-app copy is read on a phone.
@@ -193,6 +193,18 @@ export function monthTitle(today: string): string {
 export function spendingMoneyLine(dailyCents: number, days: number, setOn: string | null = null, todayPaceCents: number | null = null): string {
   const line = cushionDaysLine(dailyCents, days);
   return setOn !== null && todayPaceCents !== dailyCents ? `${line}, your pace on ${shortDate(setOn)}` : line;
+}
+
+// This month's spending money, when pay counted since the 1st raised the
+// pace from `paceFrom` (Dec 8): "$31.25 a day × 14 days from Dec 18", and
+// what the days before had, when anything: ", $68 before". Otherwise
+// spendingMoneyLine.
+export function monthSpendingLine(month: Pick<Rollover, "paceDailyCents" | "paceSetOn" | "paceFrom" | "daysInMonth" | "monthSpendingCents">, todayPaceCents: number | null): string {
+  if (month.paceFrom === null) return spendingMoneyLine(month.paceDailyCents, month.daysInMonth, month.paceSetOn, todayPaceCents);
+  const days = month.daysInMonth - Number(month.paceFrom.slice(8)) + 1;
+  const before = month.monthSpendingCents - month.paceDailyCents * days;
+  const line = `${cushionDaysLine(month.paceDailyCents, days)} from ${shortDate(month.paceFrom)}`;
+  return before > 0 ? `${line}, ${dollarsDown(before)} before` : line;
 }
 
 // "Left for 25 days".

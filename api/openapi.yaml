@@ -1325,6 +1325,11 @@ components:
                 - string
                 - "null"
               format: date
+            paceFrom:
+              type:
+                - string
+                - "null"
+              format: date
             daysInMonth:
               type: integer
             daysLeft:
@@ -1347,6 +1352,7 @@ components:
           required:
             - paceDailyCents
             - paceSetOn
+            - paceFrom
             - daysInMonth
             - daysLeft
             - monthSpendingCents

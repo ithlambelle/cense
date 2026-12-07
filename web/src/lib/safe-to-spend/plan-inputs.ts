@@ -7,7 +7,7 @@ import { detectRecurringTransactions, incomeGroups, type RecurringTransaction } 
 
 import { isCounted, type BalanceRow } from "./compute";
 import { irregularIncome, paycheckQuestion, probableStreams, type IncomeAnswers, type IrregularIncome, type PaycheckQuestion } from "./income-questions";
-import { foundBillsFrom, incomeStreams, withPendingPaychecks, type FoundBill, type IncomeStream, type MonthTransaction, type Payment } from "./plan";
+import { foundBillsFrom, incomeStreams, isSameStream, withPendingPaychecks, type FoundBill, type IncomeStream, type MonthTransaction, type Payment } from "./plan";
 
 // Less history than this (right after linking, before Plaid's first full
 // sync) is too little to say there is no paycheck: income is unknown, not
@@ -126,6 +126,36 @@ export function monthIncomeFromTransactions(rows: readonly RecurringTransaction[
   const before = rows.filter((row) => !row.pending && row.posted_on < first && row.posted_on >= from);
   const read = incomeFromTransactions(before, first, countedAccounts);
   return read.incomeRead === "ok" ? read.income : [];
+}
+
+// The day each stream counted today began to be counted, when it is not in
+// the pay found as of the 1st (plan.ts, step 8, countedFrom; audit, Dec 8):
+// the day the student answered about the payer, else the first of the
+// payer's deposits this month with which the detector finds it, read again
+// as of that day (a new job's third paycheck). Unknown: today, so the days
+// already gone are never priced at pay that had not been counted. Streams
+// found as of the 1st are left as they are. `rows`: the rows today's reading
+// used.
+export function withCountedFrom(
+  income: readonly IncomeStream[],
+  monthIncome: readonly IncomeStream[],
+  rows: readonly RecurringTransaction[],
+  today: string,
+  answeredOn: ReadonlyMap<string, string> = new Map(),
+  countedAccounts: ReadonlySet<string> | null = null,
+): IncomeStream[] {
+  const first = `${today.slice(0, 7)}-01`;
+  let groups: ReturnType<typeof incomeGroups> | null = null;
+  return income.map((stream) => {
+    if (monthIncome.some((then) => isSameStream(then, stream))) return stream;
+    const answered = stream.key === undefined ? undefined : answeredOn.get(stream.key);
+    if (answered !== undefined) return { ...stream, countedFrom: answered };
+    groups ??= incomeGroups(rows.filter((row) => !(row.amount_cents < 0 && NOT_PAY.has(row.category_detailed ?? ""))), today);
+    const deposits = groups.find((group) => group.key !== null && group.key === stream.key)?.deposits ?? [];
+    const days = [...new Set(deposits.map((deposit) => deposit.date).filter((date) => date >= first && date <= today))].sort();
+    const found = days.find((day) => incomeFromTransactions(rows.filter((row) => !row.pending && row.posted_on <= day), day, countedAccounts).income.some((then) => isSameStream(then, stream)));
+    return { ...stream, countedFrom: found ?? today };
+  });
 }
 
 // The Plaid account ids of the accounts that count toward safe to spend, or

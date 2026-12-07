@@ -20,7 +20,7 @@ import { addDays } from "@/lib/reminders/schedule";
 import type { BillAnswer } from "./compute";
 import { paycheckQuestion, type IncomeAnswers, type PaycheckAnswer } from "./income-questions";
 import { planSafeToSpend, type SafeToSpendPlan } from "./plan";
-import { answeredIncome, incomeFromTransactions, monthIncomeFromTransactions } from "./plan-inputs";
+import { answeredIncome, incomeFromTransactions, monthIncomeFromTransactions, withCountedFrom } from "./plan-inputs";
 
 const READ_DAYS = 124;
 let n = 0;
@@ -47,7 +47,8 @@ function live(life: Life, days = 60) {
   const rows = [...life.history];
   let balance = life.cash;
   let lowest = Infinity;
-  const answers: IncomeAnswers = { leastMonthlyCents: life.least, paychecks: new Map() };
+  const answeredOn = new Map<string, string>();
+  const answers: IncomeAnswers = { leastMonthlyCents: life.least, paychecks: new Map(), answeredOn };
   const spentByMonth = new Map<string, number>();
   const numbers: number[] = [];
   const plans: SafeToSpendPlan[] = [];
@@ -69,21 +70,24 @@ function live(life: Life, days = 60) {
       if (!asked.some((ask) => ask.endsWith(`${question.kind} ${said ?? "unanswered"}`))) asked.push(`${date} ${question.kind} ${said ?? "unanswered"}`);
       if (said) {
         (answers.paychecks as Map<string, PaycheckAnswer>).set(question.key, said);
+        answeredOn.set(question.key, date);
         answered = answeredIncome(recent, date, read, answers);
       }
     }
     const month = date.slice(0, 7);
+    const monthIncome = monthIncomeFromTransactions(rows.filter((row) => row.posted_on <= date), date, READ_DAYS).filter((stream) => !(stream.key && answered.rejected.has(stream.key)));
     const plan = planSafeToSpend({
       today: date,
       accounts: [{ kind: "cash", counted: true, balanceCents: balance }],
       bills: life.bills,
       savingsMonthlyCents: 0,
-      income: answered.income,
+      // As the server reads it (store.ts): pay not found on the 1st counts from the day it was (Dec 8).
+      income: withCountedFrom(answered.income, monthIncome, recent, date, answeredOn),
       foundBills: read.foundBills,
       payments: read.payments,
       incomeRead: read.incomeRead,
       spentThisMonthCents: spentByMonth.get(month) ?? 0,
-      monthIncome: monthIncomeFromTransactions(rows.filter((row) => row.posted_on <= date), date, READ_DAYS).filter((stream) => !(stream.key && answered.rejected.has(stream.key))),
+      monthIncome,
       leastMonthlyCents: answered.questions?.leastMonthlyCents ?? null,
     });
     // Spends exactly the number.

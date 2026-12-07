@@ -238,11 +238,14 @@ export const safeToSpendPlanSchema = z
     // spent) or take (spent over the pace). Null with no income or no spending read.
     // paceDailyCents is this month's pace, set from the income found as of
     // the 1st (paceSetOn, Dec 7), or today's pace when none was found then
-    // (paceSetOn null): monthSpendingCents is it × daysInMonth.
+    // (paceSetOn null): monthSpendingCents is it × daysInMonth. Pay counted
+    // since the 1st raises it from the day it was counted (paceFrom, Dec 8):
+    // monthSpendingCents is then each day's pace added up.
     rollover: z
       .strictObject({
         paceDailyCents: z.int().min(0),
         paceSetOn: isoDate.nullable(),
+        paceFrom: isoDate.nullable(),
         daysInMonth: z.int(),
         daysLeft: z.int(),
         monthSpendingCents: z.int(),

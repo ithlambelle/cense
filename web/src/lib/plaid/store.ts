@@ -18,7 +18,7 @@ import { addDays } from "@/lib/reminders/schedule";
 import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
 import { safeToSpendModel } from "@/lib/safe-to-spend/model";
 import { spentThisMonth, type FoundBill, type IncomeStream, type LongBill, type Payment } from "@/lib/safe-to-spend/plan";
-import { answeredIncome, countedAccountIds, incomeFromTransactions, monthIncomeFromTransactions, monthTransactions, type IncomeQuestions } from "@/lib/safe-to-spend/plan-inputs";
+import { answeredIncome, countedAccountIds, incomeFromTransactions, monthIncomeFromTransactions, monthTransactions, withCountedFrom, type IncomeQuestions } from "@/lib/safe-to-spend/plan-inputs";
 import { createServiceClient } from "@/lib/supabase/service";
 
 import type { PlaidConfig } from "./config";
@@ -116,12 +116,15 @@ async function planInputs(
   const recent = rows.ok ? rows.value.filter((row) => row.posted_on >= addDays(today, -V2_READ_DAYS)) : [];
   const read = rows.ok ? incomeFromTransactions(recent, today, countedAccounts) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
   const answered = answeredIncome(recent, today, read, answers.ok ? answers.value : null, countedAccounts);
+  // A payer the student said No to never sets this month's pace either.
+  const monthIncome = rows.ok ? monthIncomeFromTransactions(rows.value, today, V2_READ_DAYS, countedAccounts).filter((stream) => !(stream.key && answered.rejected.has(stream.key))) : [];
   return {
     ...read,
-    income: answered.income,
+    // Pay not found as of the 1st counts in this month's pace from the day it
+    // was counted (Dec 8: a Yes, or the detector finding a new job).
+    income: withCountedFrom(answered.income, monthIncome, recent, today, answers.ok ? answers.value.answeredOn : undefined, countedAccounts),
     spentThisMonthCents: month.ok ? spentThisMonth(monthTransactions(month.value), bills, read.foundBills, longBills) : null,
-    // A payer the student said No to never sets this month's pace either.
-    monthIncome: rows.ok ? monthIncomeFromTransactions(rows.value, today, V2_READ_DAYS, countedAccounts).filter((stream) => !(stream.key && answered.rejected.has(stream.key))) : [],
+    monthIncome,
     longBills,
     leastMonthlyCents: answered.questions?.leastMonthlyCents ?? null,
     questions: answered.questions,

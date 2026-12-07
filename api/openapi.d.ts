@@ -1374,6 +1374,8 @@ export interface components {
                 paceDailyCents: number;
                 /** Format: date */
                 paceSetOn: string | null;
+                /** Format: date */
+                paceFrom: string | null;
                 daysInMonth: number;
                 daysLeft: number;
                 monthSpendingCents: number;

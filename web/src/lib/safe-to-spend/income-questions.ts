@@ -40,6 +40,10 @@ export type IncomeAnswers = {
   leastMonthlyCents: number | null;
   // Each payer asked about, by the detector's key.
   paychecks: ReadonlyMap<string, PaycheckAnswer>;
+  // The day (the student's calendar) each payer was last answered about, by
+  // key: a Yes counts the payer in this month's pace from then (plan.ts, step
+  // 8, countedFrom). Left out: unknown.
+  answeredOn?: ReadonlyMap<string, string>;
 };
 
 // Irregular income: the last full months' money in, each month added up.

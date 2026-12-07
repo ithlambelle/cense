@@ -8,7 +8,7 @@ import type { RecurringTransaction } from "@/lib/budget/recurring";
 import { addDays } from "@/lib/reminders/schedule";
 
 import { planSafeToSpend } from "./plan";
-import { countedAccountIds, incomeFromTransactions, MIN_HISTORY_DAYS, monthIncomeFromTransactions, monthTransactions, recentPayments } from "./plan-inputs";
+import { countedAccountIds, incomeFromTransactions, MIN_HISTORY_DAYS, monthIncomeFromTransactions, monthTransactions, recentPayments, withCountedFrom } from "./plan-inputs";
 
 let id = 0;
 const row = (posted_on: string, amount_cents: number, overrides: Partial<RecurringTransaction> = {}): RecurringTransaction => ({
@@ -302,6 +302,40 @@ describe("loans and utilities that vary are found bills", () => {
     expect(run([{ bill: "car", coveredBy: "me", monthlyCents: 42_000, dueDay: 12 }])).toMatchObject({
       billsMonthlyCents: 42_000, foundBillsMonthlyCents: 200_579, leftMonthlyCents: 177_421, paceDailyCents: 5_836,
     });
+  });
+});
+
+// Audit, Dec 8: pay not found as of the 1st counts in this month's pace from
+// the day it was counted (plan.ts, step 8), never before.
+describe("withCountedFrom", () => {
+  // A campus job every two weeks from Nov 20: the detector finds it with its
+  // third paycheck, Dec 18. As of Dec 1 it had seen one.
+  const cafe = ["2026-11-20", "2026-12-04", "2026-12-18"].map((date) => row(date, -50_000));
+  const rent = ["2026-09-02", "2026-10-02", "2026-11-02", "2026-12-02"].map((date) => row(date, 30_000, { category: "RENT_AND_UTILITIES", category_detailed: "RENT_AND_UTILITIES_RENT", merchant_name: "Brighton Ave" }));
+  const rows = [...cafe, ...rent];
+
+  it("a payer the detector first found mid-month: from the paycheck that made it a schedule", () => {
+    const today = "2026-12-20";
+    const read = incomeFromTransactions(rows, today);
+    const month = monthIncomeFromTransactions(rows, today, 124);
+    expect(month).toEqual([]);
+    expect(withCountedFrom(read.income, month, rows, today)).toMatchObject([{ name: "Campus Cafe", countedFrom: "2026-12-18" }]);
+  });
+
+  it("a payer the student answered about: from the day they answered", () => {
+    const today = "2026-12-20";
+    const read = incomeFromTransactions(rows, today);
+    const key = read.income[0].key!;
+    expect(withCountedFrom(read.income, [], rows, today, new Map([[key, "2026-12-10"]]))[0].countedFrom).toBe("2026-12-10");
+  });
+
+  it("pay found as of the 1st is left as it is", () => {
+    const today = "2027-01-05";
+    const later = [...rows, row("2027-01-01", -50_000)];
+    const read = incomeFromTransactions(later, today);
+    const month = monthIncomeFromTransactions(later, today, 124);
+    expect(month).toHaveLength(1);
+    expect(withCountedFrom(read.income, month, later, today)[0].countedFrom).toBeUndefined();
   });
 });
 

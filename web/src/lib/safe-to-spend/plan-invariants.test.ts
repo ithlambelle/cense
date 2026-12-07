@@ -128,7 +128,10 @@ function check(input: PlanInput, label: string) {
   } else if (ro === null) bad("no rollover with income and spending read");
   if (ro) {
     // This month's rows add up and give the income side.
-    if (ro.monthSpendingCents !== ro.paceDailyCents * ro.daysInMonth) bad("month spending is not the month's pace × days in month");
+    // One pace all month, or (Dec 8) a higher one from paceFrom, when pay
+    // counted since the 1st raised it: never after today, and the days before
+    // priced lower.
+    if (ro.paceFrom === null ? ro.monthSpendingCents !== ro.paceDailyCents * ro.daysInMonth : !(ro.paceFrom > `${input.today.slice(0, 7)}-01` && ro.paceFrom <= input.today && ro.monthSpendingCents < ro.paceDailyCents * ro.daysInMonth)) bad("month spending is not each day's pace added up");
     // Today's pace unless the pay found as of the 1st set it.
     if (ro.paceSetOn === null ? ro.paceDailyCents !== plan.paceDailyCents : ro.paceSetOn !== `${input.today.slice(0, 7)}-01`) bad("month's pace not today's or set on the 1st");
     if (!(input.monthIncome ?? []).some((stream) => Number.isSafeInteger(stream.amountCents) && stream.amountCents > 0) && ro.paceSetOn !== null) bad("pace set on the 1st with no pay found then");
@@ -136,9 +139,10 @@ function check(input: PlanInput, label: string) {
     if (ro.cushionCents !== (plan.cushion?.dailyCents ?? 0) * ro.daysLeft) bad("month cushion is not the cushion a day × days left");
     if (Math.max(0, Math.floor(ro.leftCents / ro.daysLeft)) !== ro.dailyCents) bad("month daily is not left ÷ days left");
     if (ro.keptCents < 0) bad("negative kept");
-    if (ro.rolledCents !== ro.paceDailyCents * (ro.daysInMonth - ro.daysLeft) - ro.spentCents - ro.keptCents) bad("rolled does not match");
+    // The days before today are what the month's spending money has beyond today's pace × the days left.
+    if (ro.rolledCents !== ro.monthSpendingCents - ro.paceDailyCents * ro.daysLeft - ro.spentCents - ro.keptCents) bad("rolled does not match");
     if (ro.daysLeft < 1 || ro.daysLeft > ro.daysInMonth) bad("days left out of range");
-    for (const [k, v] of Object.entries(ro)) if (k !== "paceSetOn" && !Number.isSafeInteger(v)) bad(`rollover.${k} not an integer`);
+    for (const [k, v] of Object.entries(ro)) if (k !== "paceSetOn" && k !== "paceFrom" && !Number.isSafeInteger(v)) bad(`rollover.${k} not an integer`);
   }
   // The bill cushion (Dec 7): only with a pace, never more than half of it a
   // day, never more than the shortfall ÷ the days left in this month, and

@@ -11,6 +11,7 @@
 import "server-only";
 
 import type { Student } from "@/lib/api/auth";
+import { todayDate } from "@/lib/api/safe-to-spend";
 import { PAYCHECK_ANSWERS, type IncomeAnswers, type PaycheckAnswer } from "@/lib/safe-to-spend/income-questions";
 
 // A table or function the Data API does not know (not applied yet):
@@ -26,16 +27,22 @@ const isAnswer = (value: unknown): value is PaycheckAnswer => typeof value === "
 export async function readIncomeAnswers(student: Student): Promise<AnswersRead> {
   const [least, paychecks] = await Promise.all([
     student.supabase.from("income_answers").select("least_monthly_cents").eq("student_id", student.studentId).maybeSingle(),
-    student.supabase.from("paycheck_answers").select("payer_key, answer").eq("student_id", student.studentId),
+    student.supabase.from("paycheck_answers").select("payer_key, answer, answered_at").eq("student_id", student.studentId),
   ]);
   const error = least.error ?? paychecks.error;
   if (error) return { ok: false, missing: MISSING.has(error.code ?? ""), error };
   const cents = Number((least.data as { least_monthly_cents: number | string } | null)?.least_monthly_cents ?? NaN);
   const answers = new Map<string, PaycheckAnswer>();
-  for (const row of (paychecks.data ?? []) as { payer_key: unknown; answer: unknown }[]) {
-    if (typeof row.payer_key === "string" && isAnswer(row.answer)) answers.set(row.payer_key, row.answer);
+  // The day each was answered, on the student's calendar (todayDate): a Yes
+  // counts from then in this month's pace (Dec 8).
+  const answeredOn = new Map<string, string>();
+  for (const row of (paychecks.data ?? []) as { payer_key: unknown; answer: unknown; answered_at?: unknown }[]) {
+    if (typeof row.payer_key !== "string" || !isAnswer(row.answer)) continue;
+    answers.set(row.payer_key, row.answer);
+    const at = typeof row.answered_at === "string" ? new Date(row.answered_at) : null;
+    if (at && Number.isFinite(at.getTime())) answeredOn.set(row.payer_key, todayDate(at));
   }
-  return { ok: true, value: { leastMonthlyCents: Number.isSafeInteger(cents) && cents >= 0 ? cents : null, paychecks: answers } };
+  return { ok: true, value: { leastMonthlyCents: Number.isSafeInteger(cents) && cents >= 0 ? cents : null, paychecks: answers, answeredOn } };
 }
 
 // saved; not_linked (no bank, nothing saved); missing (not applied yet).

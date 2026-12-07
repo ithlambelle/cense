@@ -42,12 +42,12 @@ import {
   longBillsLine,
   lookAheadLeft,
   lookAheadTitle,
+  monthSpendingLine,
   monthTitle,
   PLAN_COPY,
   perDayLine,
   planNotes,
   protectingLine,
-  spendingMoneyLine,
   streamLine,
 } from "@/lib/safe-to-spend/copy";
 import { billCents, billTimesDue, type BillAnswer, type SafeToSpendSum } from "@/lib/safe-to-spend/compute";
@@ -165,7 +165,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
       ? {
           title: monthTitle(plan.today),
           lines: [
-            { label: PLAN_COPY.spendingMoney, sub: spendingMoneyLine(month.paceDailyCents, month.daysInMonth, month.paceSetOn, plan.paceDailyCents), value: moneyAmount(month.monthSpendingCents) },
+            { label: PLAN_COPY.spendingMoney, sub: monthSpendingLine(month, plan.paceDailyCents), value: moneyAmount(month.monthSpendingCents) },
             { label: PLAN_COPY.spentSoFar, value: minus(month.spentCents) },
             ...(month.keptCents > 0 ? [{ label: PLAN_COPY.keptForBills, value: minus(month.keptCents) }] : []),
             ...(cushion && month.cushionCents > 0 ? [{ label: PLAN_COPY.billCushion, sub: cushionDaysLine(cushion.dailyCents, month.daysLeft), value: minus(month.cushionCents) }] : []),

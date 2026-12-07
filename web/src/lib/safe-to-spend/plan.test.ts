@@ -336,11 +336,50 @@ describe("this month's spending money is set on the 1st", () => {
     }
   });
 
-  it("no pay found as of the 1st but found now (a new job): today's pace", () => {
-    // (900 − 500) ÷ 30.4 → 1,315; 1,315 × 31 = 40,765; (40,765 − 0) ÷ 27 = 1,509.8 → 1,509.
+  it("no pay found as of the 1st but found now (a new job): its pace from the day it is counted, $0 before (audit, Dec 8)", () => {
+    // (900 − 500) ÷ 30.4 → 1,315 from Dec 5: 1,315 × 27 = 35,505; Dec 1 to 4
+    // had no pay, so $0. (35,505 − 0) ÷ 27 = 1,315. Before, the whole month
+    // was priced at 1,315 and Dec 1 to 4 rolled over as money not spent:
+    // (40,765 − 0) ÷ 27 = 1,509.8 → 1,509, $194.80 of pay that never came.
     const result = riley("2026-12-05", 45_000, 0, []);
-    expect(result.rollover).toMatchObject({ paceDailyCents: 1_315, paceSetOn: null, monthSpendingCents: 40_765 });
-    expect(result.dailyCents).toBe(1_509);
+    expect(result.rollover).toMatchObject({ paceDailyCents: 1_315, paceSetOn: null, paceFrom: "2026-12-05", monthSpendingCents: 35_505, rolledCents: 0 });
+    expect(result.dailyCents).toBe(1_315);
+  });
+
+  // The audit's student (probe5, Dec 8): Mom's $250 on the 1st was found as
+  // of Dec 1, rent $300 on the 2nd, so December's pace was (250 − 300) → $0.
+  // A campus job pays $500 every two weeks from Dec 4; the student says Yes
+  // on Dec 18. Before, the month's pace stayed the pay found on the 1st, so
+  // the number was $0 until February.
+  describe("pay counted since the 1st (audit, Dec 8)", () => {
+    const mom: IncomeStream = { key: "mom", name: "Family support", familySupport: true, amountCents: 25_000, cadence: "monthly", nextDate: "2027-01-01" };
+    const cafe = (countedFrom?: string): IncomeStream => ({ key: "cafe", name: "Campus Cafe", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2027-01-01", ...(countedFrom ? { countedFrom } : {}) });
+    const student = (today: string, spentThisMonthCents: number, countedFrom?: string) =>
+      plan({ today, accounts: [cash(60_000)], bills: [due("rent", 30_000, 2)], income: [mom, cafe(countedFrom)], monthIncome: [mom], spentThisMonthCents });
+
+    it("a Yes on Dec 18 adds the job to this month's pace from Dec 18", () => {
+      // (250 + 2 × 500 − 300) ÷ 30.4 = 95,000 ÷ 30.4 = 3,125¢ from Dec 18, $0
+      // before: 3,125 × 14 = 43,750; (43,750 − 0) ÷ 14 = 3,125.
+      const result = student("2026-12-18", 0, "2026-12-18");
+      expect(result.rollover).toMatchObject({ paceDailyCents: 3_125, paceFrom: "2026-12-18", monthSpendingCents: 43_750, rolledCents: 0 });
+      expect(result.dailyCents).toBe(3_125);
+    });
+
+    it("a week later, what was spent at that pace is not spending over it", () => {
+      // Dec 25, $218.75 spent since Dec 18 (7 × 3,125): 3,125 × 14 = 43,750;
+      // rolled 7 × 3,125 − 21,875 = 0; (43,750 − 21,875) ÷ 7 = 3,125. Counted
+      // from today instead, those 7 days would be priced at $0, and the
+      // $218.75 would lower the days left: (21,875 − 21,875) ÷ 7 = $0.
+      expect(student("2026-12-25", 21_875, "2026-12-18")).toMatchObject({ dailyCents: 3_125, rollover: { rolledCents: 0 } });
+      expect(student("2026-12-25", 21_875).dailyCents).toBe(0);
+    });
+
+    it("said Yes last month: counted from the 1st", () => {
+      // January, the job still not found by the detector (two paychecks before
+      // the 1st): the whole month at 3,125, 3,125 × 31 = 96,875.
+      const result = student("2027-01-05", 4 * 3_125, "2026-12-18");
+      expect(result.rollover).toMatchObject({ paceDailyCents: 3_125, paceFrom: null, monthSpendingCents: 96_875, rolledCents: 0 });
+    });
   });
 
   it("spending not read: no rollover, so today's pace, as before", () => {

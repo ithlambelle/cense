@@ -202,6 +202,25 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
       expect(loaded.ok && loaded.value?.dailyCents).toBe(0);
     });
 
+    // Audit, Dec 8: a Yes counts the job in this month's pace from the day
+    // it was said (answered_at, on the student's calendar), not from the 1st
+    // and not only from next month.
+    it("a Yes saved today counts the job in this month's pace from today", async () => {
+      const job = [-14, 0].map((offset, index) => ({
+        transaction_id: `j${index}`, account_id: "chk", posted_on: addDays(today, offset), amount_cents: -50_000, pending: false,
+        category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: null, description: "CAMPUS CAFE PAYROLL",
+      }));
+      const history = { transaction_id: "old", account_id: "chk", posted_on: addDays(today, -60), amount_cents: 500, pending: false, category: "FOOD_AND_DRINK", category_detailed: null, merchant_name: "Cafe", description: null };
+      const rows = (name: string) => (name === "my_recent_transactions" ? { data: [...job, history], error: null } : { data: [], error: null });
+      const asked = await loadSafeToSpend(student(rows));
+      const key = asked.ok ? asked.value?.income?.paycheckQuestion?.key : undefined;
+      expect(key).toMatch(/^[0-9a-f]{64}$/);
+      paycheckAnswers = { data: [{ payer_key: key, answer: "yes", answered_at: new Date().toISOString() }], error: null };
+      const loaded = await loadSafeToSpend(student(rows));
+      expect(loaded.ok && loaded.value?.plan?.streams).toHaveLength(1);
+      expect(loaded.ok && loaded.value?.plan?.rollover?.paceFrom).toBe(today.endsWith("-01") ? null : today);
+    });
+
     it("answered: the planner counts it as the month's income", async () => {
       incomeAnswers = { data: { least_monthly_cents: "60800" }, error: null };
       const loaded = await loadSafeToSpend(student(rpc));

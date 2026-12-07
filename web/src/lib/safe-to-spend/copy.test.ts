@@ -2,7 +2,7 @@
 // contradicts it (review of #191: "$0 a day" over "From your pay").
 import { describe, expect, it } from "vitest";
 
-import { foundBillsLine, PLAN_COPY, planHeadline, planNotes, rolloverLine, spendingMoneyLine } from "./copy";
+import { foundBillsLine, monthSpendingLine, PLAN_COPY, planHeadline, planNotes, rolloverLine, spendingMoneyLine } from "./copy";
 import { planSafeToSpend, type IncomeStream, type PlanInput } from "./plan";
 
 const job = (nextDate: string): IncomeStream => ({ name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate });
@@ -101,5 +101,14 @@ describe("spendingMoneyLine", () => {
     expect(spendingMoneyLine(986, 31)).toBe("$9.86 a day × 31 days");
     expect(spendingMoneyLine(986, 31, "2026-12-01", 986)).toBe("$9.86 a day × 31 days");
     expect(spendingMoneyLine(986, 31, "2026-12-01", 328)).toBe("$9.86 a day × 31 days, your pace on Dec 1");
+  });
+
+  it("names the day new pay raised the pace, and what the days before had (Dec 8)", () => {
+    const month = { paceDailyCents: 3_125, paceSetOn: "2026-12-01", daysInMonth: 31, paceFrom: "2026-12-18" };
+    // 3,125 × 14 = 43,750 from Dec 18; nothing before.
+    expect(monthSpendingLine({ ...month, monthSpendingCents: 43_750 }, 3_125)).toBe("$31.25 a day × 14 days from Dec 18");
+    // $9.86 a day on Dec 1 to 17: 17 × 986 = 16,762 → $167 (rounded down, as every rollover line).
+    expect(monthSpendingLine({ ...month, monthSpendingCents: 43_750 + 16_762 }, 3_125)).toBe("$31.25 a day × 14 days from Dec 18, $167 before");
+    expect(monthSpendingLine({ ...month, paceFrom: null, monthSpendingCents: 96_875 }, 3_125)).toBe("$31.25 a day × 31 days");
   });
 });

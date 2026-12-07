@@ -198,6 +198,11 @@ export type IncomeStream = {
   // How many days from its scheduled payday this student's pay has been
   // landing (the detector's landsDays): −2 is two days early. Left out: 0.
   landsDays?: number;
+  // The day this stream began to be counted, when it was not in the pay
+  // found as of the 1st (step 8): the day the student said Yes or how often
+  // they are paid, or the day the detector first found it. This month's pace
+  // adds it from then, never before. Left out: today.
+  countedFrom?: string;
 } & (
   | { cadence: "weekly" | "biweekly" }
   // paydayDay: the detector's day of the month, or "last" (every paycheck
@@ -412,6 +417,10 @@ export type Rollover = {
   paceDailyCents: number;
   // The 1st, when the pace was set from the income found then; null when it is today's.
   paceSetOn: string | null;
+  // The day today's pace began, when pay counted since the 1st raised it
+  // (step 8: the days before are priced at the pace then); null when the
+  // month has one pace. monthSpendingCents is then the sum of each day's pace.
+  paceFrom: string | null;
   daysInMonth: number;
   // Today through the month's last day, both included.
   daysLeft: number;
@@ -538,6 +547,11 @@ export function paydaysBetween(stream: IncomeStream, after: string, through: str
   // Two payday days on one date (15 and 15, or 30 and "last" in February) are one paycheck.
   return [...new Set(dates)].sort();
 }
+
+// Whether two readings are the same stream: the detector's key, or the same
+// name (a payer whose key moved, so pay is never counted twice).
+export const isSameStream = (a: Pick<IncomeStream, "key" | "name">, b: Pick<IncomeStream, "key" | "name">) =>
+  (a.key !== undefined && a.key === b.key) || a.name === b.name;
 
 // The days a stream's pay is expected after `after` and on or before
 // `through`: each scheduled payday (paydaysBetween) moved by landsDays, the
@@ -816,14 +830,37 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
 
   // This month's pace (step 8): set from the income found as of the 1st, with
   // today's answers, found bills and goal, when spending since the 1st was
-  // read (the rollover is what it prices) and income was found then.
-  // Otherwise today's pace. Null exactly when paceExact is.
+  // read (the rollover is what it prices). Pay counted since the 1st that was
+  // not found then (a new job the student said Yes to, a payer the detector
+  // found mid-month) adds its monthly amount from the day it was counted
+  // (countedFrom), never to the days before (audit, Dec 8: a Yes on Dec 18
+  // while family money was found on the 1st left the number at $0 until
+  // February; counting it from the 1st would roll 17 days of pay that never
+  // came over as money not spent). With no income found then, the days
+  // before are priced at $0, or at the least the student is sure of. With
+  // monthIncome left out: today's pace, all month. Null exactly when
+  // paceExact is.
   const monthStreams = incomeRead === "ok" ? (input.monthIncome ?? []).filter((stream) => Number.isSafeInteger(stream.amountCents) && stream.amountCents > 0) : [];
-  const setOnFirst = paceExact !== null && spentThisMonthCents !== null && monthStreams.length > 0;
+  const priced = paceExact !== null && spentThisMonthCents !== null && incomeRead === "ok" && input.monthIncome !== undefined;
+  const setOnFirst = priced && monthStreams.length > 0;
   const monthIncomeCents = monthStreams.reduce((sum, stream) => sum + PAYCHECKS_PER_MONTH[stream.cadence] * stream.amountCents, 0);
-  const monthPaceExact = setOnFirst
-    ? Math.max(0, monthIncomeCents - billsMonthlyCents - foundBillsMonthlyCents - longBillsMonthlyCents - savingsMonthlyCents) / DAYS_PER_MONTH
-    : paceExact;
+  const firstOfMonth = `${today.slice(0, 7)}-01`;
+  const addedStreams = priced
+    ? scheduled
+        .filter((stream) => !monthStreams.some((then) => isSameStream(then, stream)))
+        .map((stream) => {
+          const from = stream.countedFrom !== undefined && isDate(stream.countedFrom) ? stream.countedFrom : today;
+          return { from: from < firstOfMonth ? firstOfMonth : from > today ? today : from, monthlyCents: PAYCHECKS_PER_MONTH[stream.cadence] * stream.amountCents };
+        })
+    : [];
+  const outgoingMonthlyCents = billsMonthlyCents + foundBillsMonthlyCents + longBillsMonthlyCents + savingsMonthlyCents;
+  const monthBaseCents = monthStreams.length > 0 ? monthIncomeCents : (leastMonthlyCents ?? 0);
+  // This month's pace on `date`, a day.
+  const monthPaceOn = (date: string): number | null =>
+    priced
+      ? Math.max(0, monthBaseCents + addedStreams.reduce((sum, stream) => sum + (stream.from <= date ? stream.monthlyCents : 0), 0) - outgoingMonthlyCents) / DAYS_PER_MONTH
+      : paceExact;
+  const monthPaceExact = monthPaceOn(today);
 
   // 3. The window: at least LOOKAHEAD_DAYS, then on to the main income's payday.
   const minEnd = addDays(today, LOOKAHEAD_DAYS - 1);
@@ -974,15 +1011,21 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const daysLeft = daysInMonth - dayOfMonth + 1;
   let rollover: Rollover | null = null;
   if (monthPaceExact !== null && spentThisMonthCents !== null) {
-    const monthPaceDailyCents = floorCents(monthPaceExact);
-    const monthSpendingCents = monthPaceDailyCents * daysInMonth;
-    const carried = monthPaceDailyCents * (dayOfMonth - 1) - spentThisMonthCents;
+    // Each day's pace this month: one pace, or a higher one from the day new pay was counted.
+    const paceByDay = Array.from({ length: daysInMonth }, (_, index) => floorCents(monthPaceOn(`${today.slice(0, 8)}${String(index + 1).padStart(2, "0")}`) ?? 0));
+    const monthPaceDailyCents = paceByDay[dayOfMonth - 1];
+    const monthSpendingCents = paceByDay.reduce((sum, cents) => sum + cents, 0);
+    const carried = paceByDay.slice(0, dayOfMonth - 1).reduce((sum, cents) => sum + cents, 0) - spentThisMonthCents;
+    // The first day of today's pace, when it began after the 1st.
+    let paceFromDay = dayOfMonth;
+    while (paceFromDay > 1 && paceByDay[paceFromDay - 2] === monthPaceDailyCents) paceFromDay -= 1;
     const keptCents = carried > 0 ? carried - Math.min(carried, Math.max(0, floorCents(slack))) : 0;
     const cushionCents = cushionDailyCents * daysLeft;
     const leftCents = monthSpendingCents - spentThisMonthCents - keptCents - cushionCents;
     rollover = {
       paceDailyCents: monthPaceDailyCents,
-      paceSetOn: setOnFirst ? `${today.slice(0, 7)}-01` : null,
+      paceSetOn: setOnFirst ? firstOfMonth : null,
+      paceFrom: paceFromDay > 1 ? `${today.slice(0, 8)}${String(paceFromDay).padStart(2, "0")}` : null,
       daysInMonth,
       daysLeft,
       monthSpendingCents,
