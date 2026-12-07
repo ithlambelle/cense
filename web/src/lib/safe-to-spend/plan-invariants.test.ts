@@ -15,6 +15,9 @@
 // 2. Day-by-day lives on a true pay schedule written here, not the planner's:
 //    a student who spends exactly the number every day never ends a day below
 //    $0, and with no money coming in the number moves at most a cent a day.
+// 3. The same lives with spending read (Dec 7, rollover within the month):
+//    spending exactly the number never ends a day below $0; spending nothing
+//    for three days raises the days after, and spending double lowers them.
 import { describe, expect, it } from "vitest";
 
 import { addDays } from "@/lib/reminders/schedule";
@@ -190,7 +193,11 @@ function semi(a: Payday, b: Payday) {
   return (from: string, to: string) => [...new Set([...one(from, to), ...two(from, to)])].sort();
 }
 
-function live(life: Life, days = 150) {
+// pattern (rollover lives): "exact" spends the number every day; "nothing3"
+// spends nothing the first three days, then the number; "double3" spends
+// double the number the first three days, then the number.
+function live(life: Life, days = 150, readSpending = false, pattern: "exact" | "nothing3" | "double3" = "exact") {
+  let spentMonth = 0;
   let balance = life.cash;
   const out: { date: string; daily: number; balance: number; moneyIn: number; line: string }[] = [];
   // Bills due in the 10 days before the start were paid on their days (the
@@ -231,10 +238,16 @@ function live(life: Life, days = 150) {
       savingsMonthlyCents: life.savings,
       income,
       payments: paid.filter((p) => p.postedOn >= addDays(today, -10)),
-      spentThisMonthCents: null,
+      spentThisMonthCents: readSpending ? spentMonth : null,
     });
-    const spend = life.spend === "nothing" ? 0 : life.spend === "double" ? plan.dailyCents * 2 : plan.dailyCents;
+    const first3 = t < 3;
+    const spend =
+      pattern === "nothing3" ? (first3 ? 0 : plan.dailyCents)
+      : pattern === "double3" ? (first3 ? plan.dailyCents * 2 : plan.dailyCents)
+      : life.spend === "nothing" ? 0 : life.spend === "double" ? plan.dailyCents * 2 : plan.dailyCents;
     balance -= spend + perDay;
+    // Spending since the 1st, as This month reads it; a new month starts at $0.
+    spentMonth = addDays(today, 1).endsWith("-01") ? 0 : spentMonth + spend;
     out.push({ date: today, daily: plan.dailyCents, balance, moneyIn, line: planHeadline(plan) });
   }
   return out;
@@ -276,3 +289,22 @@ describe("lives on a true schedule, spending exactly the number", () => {
   }
 });
 
+
+describe("lives with spending read: money not spent rolls over within the month", () => {
+  for (const life of LIVES.filter((l) => !l.spend && !["bills above income", "two jobs + family monthly"].includes(l.name))) {
+    it(life.name, () => {
+      const exact = live(life, 60, true, "exact");
+      const nothing = live(life, 60, true, "nothing3");
+      const double = live(life, 60, true, "double3");
+      expect(exact.filter((d) => d.balance < -1)).toEqual([]);
+      const later = (days: typeof exact) => days.slice(3).map((d) => d.daily);
+      const [e, n, d] = [later(exact), later(nothing), later(double)];
+      // Not spending for three days never lowers a later day, and raises some.
+      expect(n.every((cents, i) => cents >= e[i] - 1)).toBe(true);
+      expect(n.some((cents, i) => cents > e[i])).toBe(true);
+      // Spending double never raises a later day, and lowers some.
+      expect(d.every((cents, i) => cents <= e[i] + 1)).toBe(true);
+      expect(d.some((cents, i) => cents < e[i])).toBe(true);
+    });
+  }
+});
