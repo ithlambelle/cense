@@ -1,7 +1,7 @@
 import { moneyAmount } from "@/lib/money";
 
 import type { Bill, CoveredBy } from "./compute";
-import { BEYOND_CUSHION_MIN_CENTS, ROLLOVER_NOTE_MIN_CENTS, type PayCadence, type PlanStream, type SafeToSpendPlan } from "./plan";
+import { BEYOND_CUSHION_MIN_CENTS, ROLLOVER_NOTE_MIN_CENTS, type LongCadence, type PayCadence, type PlanStream, type SafeToSpendPlan } from "./plan";
 
 // The words of the safe-to-spend screens, from Flow C (Figma 222:2041,
 // 222:2090, 222:2133). Kept short: in-app copy is read on a phone.
@@ -118,6 +118,8 @@ export const PLAN_COPY = {
   coveringCards: "Covering your card balance",
   // Monthly payments found in the bank that no answer covers.
   foundBills: "Bills we found",
+  // Bills every 3, 6 or 12 months found in 2 years of history (Dec 7).
+  longBills: "Bills every few months",
   // Ben, Dec 4: "estimate the lowest... and then note that clearly". Since
   // Dec 7 the counted paycheck is the second lowest of the last two months
   // (the lowest with fewer than four), so "lowest" and "never" would not be
@@ -225,6 +227,20 @@ const GENERIC_FOUND = "Recurring payment";
 // Recurring payment").
 export function foundBillsLine(plan: SafeToSpendPlan): string | null {
   const names = [...new Set(plan.foundBills.map((bill) => bill.name))];
+  if (names.length === 0) return null;
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+const LONG_CADENCE_WORDS: Record<LongCadence, string> = {
+  quarterly: "every 3 months",
+  semiannual: "every 6 months",
+  annual: "a year",
+};
+
+// The bills every few months by name, with what each is and how often:
+// "Geico $600 a year and Spotify $36 every 6 months". Null when none.
+export function longBillsLine(plan: SafeToSpendPlan): string | null {
+  const names = plan.longBills.map((bill) => `${bill.name} ${moneyAmount(bill.amountCents)} ${LONG_CADENCE_WORDS[bill.cadence]}`);
   if (names.length === 0) return null;
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }

@@ -25,9 +25,12 @@ const TABLES: Record<string, unknown> = {
   bill_coverage: [{ bill: "rent", covered_by: "me", monthly_cents: 60_000, due_day: 1 }],
 };
 
+// long_cycle_bills (Dec 7): what the table read answers, when a test sets it.
+// Left unset: no row.
+let longBills: { data: unknown; error: { code: string; message: string } | null } = { data: null, error: null };
 function student(rpc: (name: string, args?: Record<string, unknown>) => { data: unknown; error: { message: string } | null }): Student {
   const query = (table: string) => {
-    const result = { data: TABLES[table], error: null };
+    const result = table === "long_cycle_bills" ? longBills : { data: TABLES[table], error: null };
     // Awaitable after .eq() too: bill_coverage is read with no .order(), and
     // without this rent never reached the planner (audit of #191).
     const chain: Record<string, unknown> = {
@@ -44,7 +47,10 @@ function student(rpc: (name: string, args?: Record<string, unknown>) => { data: 
 
 describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
   beforeEach(() => vi.stubEnv("SAFE_TO_SPEND_MODEL", "v2"));
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    longBills = { data: null, error: null };
+  });
 
   it("a failed transactions read is income unknown with $0, not today's model", async () => {
     const loaded = await loadSafeToSpend(student((name) => (name === "my_recent_transactions" ? { data: null, error: { message: "timeout" } } : { data: [], error: null })));
@@ -83,6 +89,34 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
     }));
     const loaded = await loadSafeToSpend(student((name) => (name === "my_transactions" ? { data: null, error: { message: "missing" } } : { data: pay, error: null })));
     expect(loaded.ok && loaded.value?.plan).toMatchObject({ incomeStatus: "found", spentThisMonthCents: null, rollover: null });
+  });
+
+  // Dec 7: bills every 3, 6 or 12 months come from one saved row, never 2 years.
+  describe("bills every few months", () => {
+    const today = todayDate();
+    const pay = [-14, -28, -42].map((offset, index) => ({
+      transaction_id: `p${index}`, account_id: "chk", posted_on: addDays(today, offset), amount_cents: -50_000, pending: false,
+      category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: "Campus Cafe", description: null,
+    }));
+    const rpc = (name: string) => (name === "my_recent_transactions" ? { data: pay, error: null } : { data: [], error: null });
+
+    it("the table not applied yet: the number as before, with no bills every few months, and no warning", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const before = await loadSafeToSpend(student(rpc));
+      longBills = { data: null, error: { code: "PGRST205", message: "Could not find the table 'public.long_cycle_bills' in the schema cache" } };
+      const missing = await loadSafeToSpend(student(rpc));
+      expect(missing.ok && missing.value?.plan).toMatchObject({ incomeStatus: "found", longBills: [], longBillsMonthlyCents: 0 });
+      expect(missing.ok && missing.value?.dailyCents).toBe(before.ok && before.value?.dailyCents);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("a saved yearly bill reaches the planner: $600 a year is $50 a month", async () => {
+      const next = addDays(today, 30);
+      longBills = { data: { bills: [{ key: "annual:geico", name: "Geico", amountCents: 60_000, cadence: "annual", nextDue: next, lastSeen: addDays(next, -365), since: addDays(next, -364), categoryDetailed: "GENERAL_SERVICES_INSURANCE" }], checked_at: new Date().toISOString() }, error: null };
+      const loaded = await loadSafeToSpend(student(rpc));
+      expect(loaded.ok && loaded.value?.plan).toMatchObject({ longBillsMonthlyCents: 5_000, longBills: [{ name: "Geico", monthlyCents: 5_000 }] });
+    });
   });
 
   it("is today's model with the switch off", async () => {

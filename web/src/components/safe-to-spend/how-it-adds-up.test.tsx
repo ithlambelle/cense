@@ -307,6 +307,28 @@ describe("How it adds up, v2", () => {
     expect(screen.queryByRole("list", { name: "About this number" })).toBeNull();
   });
 
+  it("bills every few months are their own line, by name, at their share of a month (Dec 7)", () => {
+    // $600 a year is $50 a month: $1,000 − $50 = $950 left; $950 ÷ 30.4 = $31.25.
+    const plan = planSafeToSpend({
+      today: "2026-12-07",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 300000 }],
+      bills: NO_BILLS,
+      savingsMonthlyCents: 0,
+      income: [{ name: "Job", familySupport: false, amountCents: 50000, cadence: "biweekly", nextDate: "2026-12-11" }],
+      longBills: [{ key: "annual:geico", name: "Geico", amountCents: 60000, cadence: "annual", nextDue: "2027-01-13", lastSeen: "2026-01-14", since: "2026-01-15", categoryDetailed: "GENERAL_SERVICES_INSURANCE" }],
+      spentThisMonthCents: null,
+    });
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={NO_BILLS} today="2026-12-07" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    expect(amounts().slice(0, 5)).toEqual([
+      { label: "Pay$500 every two weeks, counted 2 a month", value: "$1,000" },
+      { label: "Bills each month", value: "$0" },
+      { label: "Bills every few monthsGeico $600 a year", value: "−$50" },
+      { label: "Savings goal", value: "$0" },
+      { label: "Left each month", value: "$950" },
+    ]);
+  });
+
   it("bills found in the bank are their own line, by name", () => {
     const plan = planSafeToSpend({
       today: "2026-12-04",

@@ -1252,6 +1252,17 @@ export interface components {
                 nextDate: string;
             }[];
             foundBillsMonthlyCents: number;
+            longBills: {
+                name: string;
+                /** @enum {string} */
+                cadence: "quarterly" | "semiannual" | "annual";
+                amountCents: number;
+                /** Format: date */
+                nextDue: string;
+                monthlyCents: number;
+                dailyCents: number;
+            }[];
+            longBillsMonthlyCents: number;
             savingsMonthlyCents: number;
             leftMonthlyCents: number;
             daysPerMonth: number;

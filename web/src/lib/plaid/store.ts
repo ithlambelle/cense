@@ -18,11 +18,12 @@ import type { RecurringTransaction } from "@/lib/budget/recurring";
 import { addDays } from "@/lib/reminders/schedule";
 import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
 import { safeToSpendModel } from "@/lib/safe-to-spend/model";
-import { spentThisMonth, type FoundBill, type IncomeStream, type Payment } from "@/lib/safe-to-spend/plan";
+import { spentThisMonth, type FoundBill, type IncomeStream, type LongBill, type Payment } from "@/lib/safe-to-spend/plan";
 import { countedAccountIds, incomeFromTransactions, monthIncomeFromTransactions, monthTransactions, type MyTransactionRow } from "@/lib/safe-to-spend/plan-inputs";
 import { createServiceClient } from "@/lib/supabase/service";
 
 import type { PlaidConfig } from "./config";
+import { readLongBills } from "./long-bills";
 import { openToken, sealToken } from "./token-box";
 
 // Every read and write of a student's bank link, with their own session
@@ -70,7 +71,9 @@ const V2_READ_DAYS = 124;
 // What safe to spend v2 needs beyond the stored balances and answers: the
 // income streams and monthly bills the detector finds in the student's own
 // transactions, their payments from the last few days (a bill already paid),
-// and spending since the 1st by This month's rule (my_transactions()). A failed
+// spending since the 1st by This month's rule (my_transactions()), and the
+// bills every few months saved after the last sync (one small row,
+// long_cycle_bills; Dec 7: 2 years are never read here). A failed
 // transactions read is income unknown ("We couldn't read your latest pay"),
 // never a fall back to today's model, which counts savings. A failed
 // spending read only leaves out the rollover: the number is the pace.
@@ -80,11 +83,15 @@ async function planInputs(
   bills: BillAnswer[],
   // Only pay into these accounts counts (countedAccountIds); null: all pay.
   countedAccounts: ReadonlySet<string> | null,
-): Promise<{ income: IncomeStream[]; foundBills: FoundBill[]; payments: Payment[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null; monthIncome: IncomeStream[] }> {
-  const [rows, month] = await Promise.all([
+): Promise<{ income: IncomeStream[]; foundBills: FoundBill[]; payments: Payment[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null; monthIncome: IncomeStream[]; longBills: LongBill[] }> {
+  const [rows, month, long] = await Promise.all([
     recentTransactions(student, V2_READ_DAYS + Number(today.slice(8)) - 1),
     student.supabase.rpc("my_transactions", { p_month: `${today.slice(0, 7)}-01` }),
+    readLongBills(student),
   ]);
+  // Not applied yet (missing) or not read: no bills every few months, as before.
+  if (!long.ok && !long.missing) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "long_bills" }));
+  const longBills = long.ok ? long.value.bills : [];
   if (!rows.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "transactions" }));
   if (month.error) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "month" }));
   // Today's reading sees the last V2_READ_DAYS only, as before.
@@ -92,8 +99,9 @@ async function planInputs(
   const income = rows.ok ? incomeFromTransactions(recent, today, countedAccounts) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
   return {
     ...income,
-    spentThisMonthCents: month.error ? null : spentThisMonth(monthTransactions((month.data ?? []) as MyTransactionRow[]), bills, income.foundBills),
+    spentThisMonthCents: month.error ? null : spentThisMonth(monthTransactions((month.data ?? []) as MyTransactionRow[]), bills, income.foundBills, longBills),
     monthIncome: rows.ok ? monthIncomeFromTransactions(rows.value, today, V2_READ_DAYS, countedAccounts) : [],
+    longBills,
   };
 }
 

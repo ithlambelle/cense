@@ -1088,6 +1088,38 @@ components:
             additionalProperties: false
         foundBillsMonthlyCents:
           type: integer
+        longBills:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              cadence:
+                type: string
+                enum:
+                  - quarterly
+                  - semiannual
+                  - annual
+              amountCents:
+                type: integer
+              nextDue:
+                type: string
+                format: date
+              monthlyCents:
+                type: integer
+              dailyCents:
+                type: integer
+            required:
+              - name
+              - cadence
+              - amountCents
+              - nextDue
+              - monthlyCents
+              - dailyCents
+            additionalProperties: false
+        longBillsMonthlyCents:
+          type: integer
         savingsMonthlyCents:
           type: integer
         leftMonthlyCents:
@@ -1340,6 +1372,8 @@ components:
         - billsMonthlyCents
         - foundBills
         - foundBillsMonthlyCents
+        - longBills
+        - longBillsMonthlyCents
         - savingsMonthlyCents
         - leftMonthlyCents
         - daysPerMonth

@@ -98,6 +98,22 @@
 //    income is set on the 1st: it is the one input that changes on its own).
 //    The look-ahead (step 3) still uses today's income and caps the number with
 //    real cash, so a job that ends mid-month never spends cash that is not there.
+// 9. Bills every 3, 6 or 12 months (Ben, Dec 7: car insurance, a yearly
+//    subscription, registration). Found in 2 years of transactions on the
+//    server after a bank sync, at most once a day, and saved
+//    (lib/safe-to-spend/long-bills.ts, table long_cycle_bills), so Home never
+//    reads 2 years (Ben: "the site is too slow already"); the planner gets the
+//    handful saved (longBills). Each is set aside a little every day until it
+//    is due, through the same path as a bill with no date: in the pace at its
+//    share of a month ($600 a year is $50 a month, "Bills every few months"),
+//    and in the look-ahead at its amount ÷ the days from when we started
+//    setting it aside (`since`: the day after it was last paid, or the day it
+//    was first found) to its due date. That rate is fixed for the cycle: worked
+//    out again each day from today it would rise every day as the date nears
+//    (the money set aside so far is already in the cash). Past its due date
+//    it is no longer set aside; it stays in the pace up to LONG_LATE_DAYS
+//    while the payment posts and the next sync finds the next one. A bill the
+//    student answered for (tuition every semester) is never counted twice.
 //
 // Money is cents; the walk keeps fractions (a $50 goal is 164.47¢ a day) and
 // the daily numbers are rounded down to the cent at the end.
@@ -163,6 +179,35 @@ export type IncomeStream = {
   | { cadence: "monthly"; paydayDay?: Payday }
   | { cadence: "semimonthly"; paydayDays: readonly [Payday, Payday] }
 );
+
+// A bill every 3, 6 or 12 months, as the server found and saved it
+// (long-bills.ts, step 9). since: the first day it is set aside for this
+// cycle; nextDue: when it is next due; lastSeen: its last payment.
+export type LongCadence = "quarterly" | "semiannual" | "annual";
+export const LONG_CADENCE_MONTHS: Record<LongCadence, number> = { quarterly: 3, semiannual: 6, annual: 12 };
+export type LongBill = {
+  key: string;
+  name: string;
+  amountCents: number;
+  cadence: LongCadence;
+  nextDue: string;
+  lastSeen: string;
+  since: string;
+  categoryDetailed: string | null;
+};
+// How long past its due date a long bill stays in the pace with no payment
+// seen: the payment posting and the next daily reading finding it.
+export const LONG_LATE_DAYS = 30;
+// How far a long bill's amount may move between payments and still be the
+// same bill (Ben, Dec 7): 15%, or 35% for insurance and utilities, whose
+// premiums and seasons move more. Shared by the server's reading and by
+// spentThisMonth, which leaves the payment itself out of spending.
+export const LONG_AMOUNT_SHARE = 0.15;
+export const LONG_LOOSE_AMOUNT_SHARE = 0.35;
+export function longAmountShare(category: string | null, categoryDetailed: string | null): number {
+  const loose = categoryDetailed === "GENERAL_SERVICES_INSURANCE" || (category === "RENT_AND_UTILITIES" && categoryDetailed !== "RENT_AND_UTILITIES_RENT");
+  return loose ? LONG_LOOSE_AMOUNT_SHARE : LONG_AMOUNT_SHARE;
+}
 
 // A monthly payment the detector found in the bank (kind "bill"): rent sent
 // by Zelle, a subscription, a loan. Weekly and every-two-weeks "bills" are
@@ -277,6 +322,9 @@ export type PlanInput = {
   // posted before it (monthIncomeFromTransactions, step 8): they set this
   // month's pace. Left out or empty: today's income does.
   monthIncome?: IncomeStream[];
+  // Bills every 3, 6 or 12 months, as saved after the last sync (step 9).
+  // Left out: none (the table is not there yet, or none were found).
+  longBills?: LongBill[];
 };
 
 export type PlanStream = {
@@ -374,9 +422,14 @@ export type SafeToSpendPlan = {
   // next date, and their total a month.
   foundBills: { name: string; amountCents: number; nextDate: string }[];
   foundBillsMonthlyCents: number;
+  // Bills every 3, 6 or 12 months (step 9), each with its share of a month
+  // (rounded up) and what the look-ahead sets aside for it today (rounded
+  // up; 0 once past its due date), and their total a month.
+  longBills: { name: string; cadence: LongCadence; amountCents: number; nextDue: string; monthlyCents: number; dailyCents: number }[];
+  longBillsMonthlyCents: number;
   savingsMonthlyCents: number;
-  // Income − bills − found bills − savings, a month; below 0 when they are
-  // more than income. With no income found, income is $0.
+  // Income − bills − found bills − bills every few months − savings, a month;
+  // below 0 when they are more than income. With no income found, income is $0.
   leftMonthlyCents: number;
   daysPerMonth: number;
   // leftMonthlyCents ÷ daysPerMonth, rounded down, never below 0. Null with no income.
@@ -417,6 +470,8 @@ const dueDayOf = (answer: BillAnswer): number | null =>
   isDueDay(answer.dueDay) && !(answer.bill === "groceries" && answer.dueDay === 31) ? answer.dueDay : null;
 const pays = (answer: BillAnswer) => (answer.coveredBy === "me" || answer.coveredBy === "split") && (answer.monthlyCents ?? 0) > 0;
 const ymd = (date: string) => date.split("-").map(Number) as [number, number, number];
+const isDate = (date: unknown): date is string => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) && new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date;
+const daysFrom = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const floorCents = (cents: number) => Math.floor(cents + 1e-9);
 
 // Every payday of a stream after `after` and on or before `through`, oldest
@@ -587,12 +642,15 @@ function paymentFor(rows: readonly Payment[], open: readonly number[], amountCen
 // so are the transfers out that paid a dated bill (each due date takes one
 // within 10% of the bill, or two halves, sent within 5 days of it, so next
 // month's rent sent early is rent too), and a payment of a found bill (within
-// 10% and 5 days of its day): the pace already budgets them.
-export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAnswer[], found: readonly FoundBill[] = []): number {
+// 10% and 5 days of its day), or of a bill every few months (within its
+// share, from 10 days before its due date or last payment to 5 after): the
+// pace already budgets them.
+export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAnswer[], found: readonly FoundBill[] = [], long: readonly LongBill[] = []): number {
   const covered = coverFoundBills(found, bills);
   const paid = covered.bills.filter(pays);
   const billCategories = new Set(paid.flatMap((answer) => BILL_CATEGORIES[answer.bill]));
   const foundOpen = covered.open;
+  const longOpen = long.filter((bill) => Number.isSafeInteger(bill.amountCents) && bill.amountCents > 0);
   const sorted = [...rows].sort((a, b) => a.postedOn.localeCompare(b.postedOn));
   const billPayments = new Set<number>();
   if (sorted.length > 0) {
@@ -621,6 +679,13 @@ export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAns
         Math.abs(row.amountCents - bill.amountCents) <= bill.amountCents * BILL_MATCH_SHARE && nearDueDay(row.postedOn, ymd(bill.nextDate)[2], BILL_MATCH_DAYS));
       if (match !== -1) {
         foundOpen.splice(match, 1);
+        continue;
+      }
+      const longMatch = longOpen.findIndex((bill) =>
+        Math.abs(row.amountCents - bill.amountCents) <= bill.amountCents * longAmountShare(row.category, bill.categoryDetailed ?? row.categoryDetailed) &&
+        [bill.nextDue, bill.lastSeen].some((date) => row.postedOn >= addDays(date, -RENT_EARLY_DAYS) && row.postedOn <= addDays(date, BILL_MATCH_DAYS)));
+      if (longMatch !== -1) {
+        longOpen.splice(longMatch, 1);
         continue;
       }
     }
@@ -690,7 +755,26 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const billsMonthlyCents = paid.reduce((sum, answer) => sum + (answer.monthlyCents ?? 0), 0);
   const found = covered.open;
   const foundBillsMonthlyCents = found.reduce((sum, bill) => sum + bill.amountCents, 0);
-  const leftMonthlyCents = incomeMonthlyCents - billsMonthlyCents - foundBillsMonthlyCents - savingsMonthlyCents;
+  // Bills every few months (step 9), once the bank was read, as found bills.
+  // One whose category the student answered for (tuition each semester) is
+  // that answer, never counted twice.
+  const answeredCategories = new Set(bills.flatMap((answer) => BILL_CATEGORIES[answer.bill]));
+  const longBills = (incomeRead === "ok" ? (input.longBills ?? []) : [])
+    .filter((bill) => Number.isSafeInteger(bill.amountCents) && bill.amountCents > 0 && Object.hasOwn(LONG_CADENCE_MONTHS, bill.cadence))
+    .filter((bill) => isDate(bill.nextDue) && isDate(bill.since) && today <= addDays(bill.nextDue, LONG_LATE_DAYS))
+    .filter((bill) => !(bill.categoryDetailed !== null && answeredCategories.has(bill.categoryDetailed)))
+    .map((bill) => {
+      // Set aside from `since` (never after today) through its due date, both included.
+      const from = bill.since < today ? bill.since : today;
+      const days = daysFrom(from, bill.nextDue) + 1;
+      const monthlyCents = Math.ceil(bill.amountCents / LONG_CADENCE_MONTHS[bill.cadence]);
+      return { ...bill, monthlyCents, cycleDaily: days >= 1 ? bill.amountCents / days : 0, nextDaily: monthlyCents / DAYS_PER_MONTH };
+    });
+  const longBillsMonthlyCents = longBills.reduce((sum, bill) => sum + bill.monthlyCents, 0);
+  // What the look-ahead sets aside for them on `date`: until the due date, the
+  // cycle's rate; after it, the next cycle's, a share of a month a day.
+  const longOn = (date: string) => longBills.reduce((sum, bill) => sum + (today > bill.nextDue ? 0 : date <= bill.nextDue ? bill.cycleDaily : bill.nextDaily), 0);
+  const leftMonthlyCents = incomeMonthlyCents - billsMonthlyCents - foundBillsMonthlyCents - longBillsMonthlyCents - savingsMonthlyCents;
   const paceExact = incomeFound ? Math.max(0, leftMonthlyCents) / DAYS_PER_MONTH : null;
   const paceDailyCents = paceExact === null ? null : floorCents(paceExact);
 
@@ -702,7 +786,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const setOnFirst = paceExact !== null && spentThisMonthCents !== null && monthStreams.length > 0;
   const monthIncomeCents = monthStreams.reduce((sum, stream) => sum + PAYCHECKS_PER_MONTH[stream.cadence] * stream.amountCents, 0);
   const monthPaceExact = setOnFirst
-    ? Math.max(0, monthIncomeCents - billsMonthlyCents - foundBillsMonthlyCents - savingsMonthlyCents) / DAYS_PER_MONTH
+    ? Math.max(0, monthIncomeCents - billsMonthlyCents - foundBillsMonthlyCents - longBillsMonthlyCents - savingsMonthlyCents) / DAYS_PER_MONTH
     : paceExact;
 
   // 3. The window: at least LOOKAHEAD_DAYS, then on to the main income's payday.
@@ -772,19 +856,25 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const start = cashCents - cardCents;
 
   // The walk: after day d (0 is today), the balance is start + net(d) − (d + 1) × daily.
+  // setAside: everything taken a little each day so far, bills every few months included.
   let net = 0;
+  let setAside = 0;
+  const setAsideTo: number[] = [];
   let safest = Infinity;
   let tightest = 0;
   let slack = Infinity;
   for (let d = 0; d < windowDays; d += 1) {
     const date = addDays(today, d);
-    net += (moneyIn.get(date) ?? 0) - (dueOn.get(date) ?? []).reduce((sum, due) => sum + due.amountCents, 0) - perDay;
+    const aside = perDay + longOn(date);
+    setAside += aside;
+    setAsideTo.push(setAside);
+    net += (moneyIn.get(date) ?? 0) - (dueOn.get(date) ?? []).reduce((sum, due) => sum + due.amountCents, 0) - aside;
     const most = (start + net) / (d + 1);
     if (most <= safest) [safest, tightest] = [most, d];
     if (monthPaceExact !== null) slack = Math.min(slack, start + net - (d + 1) * monthPaceExact);
   }
   const safetyDailyCents = floorCents(Math.max(0, safest));
-  const heldInWindowCents = datedInWindow + Math.ceil(perDay * windowDays - 1e-9);
+  const heldInWindowCents = datedInWindow + Math.ceil(setAside - 1e-9);
 
   // 4. The bill cushion (step 7 above): built by the first month end that
   // keeps it at or under half the pace a day.
@@ -879,8 +969,9 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       .sort((a, b) => b.amountCents - a.amountCents || b.date.localeCompare(a.date))[0];
     const undated = paid.filter((answer) => dueDayOf(answer) === null).sort((a, b) => (b.monthlyCents ?? 0) - (a.monthlyCents ?? 0))[0];
     const payday = addDays(tightestDate, 1);
-    // The tightest day's bound before the per-day goal and undated bills.
-    const cashBound = safest + perDay;
+    // The tightest day's bound before the per-day goal, undated bills and
+    // bills every few months.
+    const cashBound = safest + setAsideTo[tightest] / days;
     const short = monthPaceExact !== null && cashBound < monthPaceExact;
     const shortWithoutCards = short && cashBound + cardCents / (tightest + 1) < monthPaceExact!;
     if (cashCents < 0) {
@@ -908,6 +999,11 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       // next money in, never "for your savings goal".
       const nextIn = [...moneyIn.keys()].filter((date) => date > tightestDate).sort()[0];
       if (nextIn) protecting = { kind: "payday", date: nextIn };
+    } else if (longOn(today) > 0 && longOn(today) >= perDay) {
+      // Bills every few months take more each day than the goal and bills with
+      // no date: name the one taking the most, "Keeping $600 for Geico on Jan 13".
+      const biggest = [...longBills].filter((bill) => today <= bill.nextDue).sort((a, b) => b.cycleDaily - a.cycleDaily || a.nextDue.localeCompare(b.nextDue))[0];
+      protecting = { kind: "found", name: biggest.name, amountCents: biggest.amountCents, date: biggest.nextDue };
     } else if (savingsMonthlyCents > 0) {
       protecting = { kind: "savings", amountCents: savingsMonthlyCents };
     } else if (undated) {
@@ -932,6 +1028,15 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     billsMonthlyCents,
     foundBills: found.map(({ name, amountCents, nextDate }) => ({ name, amountCents, nextDate })),
     foundBillsMonthlyCents,
+    longBills: longBills.map(({ name, cadence, amountCents, nextDue, monthlyCents, cycleDaily }) => ({
+      name,
+      cadence,
+      amountCents,
+      nextDue,
+      monthlyCents,
+      dailyCents: today > nextDue ? 0 : Math.ceil(cycleDaily - 1e-9),
+    })),
+    longBillsMonthlyCents,
     savingsMonthlyCents,
     leftMonthlyCents,
     daysPerMonth: DAYS_PER_MONTH,

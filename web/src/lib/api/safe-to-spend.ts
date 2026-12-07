@@ -14,7 +14,7 @@ import {
   type Bill,
   type CoveredBy,
 } from "@/lib/safe-to-spend/compute";
-import { planSafeToSpend, type FoundBill, type IncomeStream, type Payment, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
+import { planSafeToSpend, type FoundBill, type IncomeStream, type LongBill, type Payment, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 
 extendZodWithOpenApi(z);
 
@@ -170,9 +170,23 @@ export const safeToSpendPlanSchema = z
     // Zelle, a subscription, a loan), each with its next date.
     foundBills: z.array(z.strictObject({ name: z.string(), amountCents: z.int(), nextDate: isoDate })),
     foundBillsMonthlyCents: z.int(),
+    // Bills every 3, 6 or 12 months found in 2 years of transactions (Dec 7):
+    // each with its share of a month (in the pace) and what the look-ahead
+    // sets aside for it today, and their total a month.
+    longBills: z.array(
+      z.strictObject({
+        name: z.string(),
+        cadence: z.enum(["quarterly", "semiannual", "annual"]),
+        amountCents: z.int(),
+        nextDue: isoDate,
+        monthlyCents: z.int(),
+        dailyCents: z.int(),
+      }),
+    ),
+    longBillsMonthlyCents: z.int(),
     savingsMonthlyCents: z.int(),
-    // Income − bills − found bills − savings a month; below 0 is short. With
-    // no income found, income is $0.
+    // Income − bills − found bills − bills every few months − savings a
+    // month; below 0 is short. With no income found, income is $0.
     leftMonthlyCents: z.int(),
     daysPerMonth: z.number(),
     paceDailyCents: z.int().nullable(),
@@ -383,6 +397,7 @@ export function safeToSpendFromRows(
     incomeRead: "ok" | "failed" | "too_new";
     spentThisMonthCents: number | null;
     monthIncome?: IncomeStream[];
+    longBills?: LongBill[];
   },
 ): SafeToSpend {
   const banks = [...bankRows]

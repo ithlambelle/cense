@@ -39,6 +39,7 @@ import {
   cushionLine,
   incomeLine,
   leftForDays,
+  longBillsLine,
   lookAheadLeft,
   lookAheadTitle,
   monthTitle,
@@ -117,13 +118,16 @@ function sumWorking(sum: SafeToSpendSum, cardCount: number, bills: BillAnswer[],
   };
 }
 
-// Bills with no date (tuition, groceries through the month) and the savings
-// goal, by name: "Groceries and savings goal". Null when none.
+// Bills with no date (tuition, groceries through the month), bills every few
+// months and the savings goal, by name: "Groceries, Geico and savings goal".
+// Null when none.
 function setAsideLine(plan: SafeToSpendPlan, bills: BillAnswer[]): string | null {
   const names = bills
     .filter((answer) => (answer.coveredBy === "me" || answer.coveredBy === "split") && (answer.monthlyCents ?? 0) > 0)
     .filter((answer) => answer.dueDay === null || !(answer.dueDay >= 1 && answer.dueDay <= 31) || (answer.bill === "groceries" && answer.dueDay === 31))
     .map((answer) => BILL_COPY[answer.bill].label.toLowerCase());
+  // Bills every few months still being set aside, by name (Dec 7).
+  for (const bill of plan.longBills) if (bill.dailyCents > 0) names.push(bill.name);
   if (plan.savingsMonthlyCents > 0) names.push("savings goal");
   if (names.length === 0) return null;
   const line = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -141,11 +145,14 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
     ? plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) }))
     : [{ label: PLAN_COPY.pay, sub: incomeLine(plan), value: moneyAmount(0) }];
   const found: Line[] = plan.foundBills.length > 0 ? [{ label: PLAN_COPY.foundBills, sub: foundBillsLine(plan), value: minus(plan.foundBillsMonthlyCents) }] : [];
+  // Bills every 3, 6 or 12 months, by name, at their share of a month (Dec 7).
+  const long: Line[] = plan.longBills.length > 0 ? [{ label: PLAN_COPY.longBills, sub: longBillsLine(plan), value: minus(plan.longBillsMonthlyCents) }] : [];
   return {
     lines: [
       ...pay,
       { label: PLAN_COPY.billsEachMonth, sub: paidBillsLine(bills), value: minus(plan.billsMonthlyCents) },
       ...found,
+      ...long,
       { label: YOUR_MONEY_COPY.setAside, value: minus(plan.savingsMonthlyCents) },
     ],
     total: { label: PLAN_COPY.leftEachMonth, value: signedMoney(left) },

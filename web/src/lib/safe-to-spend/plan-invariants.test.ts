@@ -21,14 +21,16 @@
 // Changed Dec 7 (step 8, the month's pace set on the 1st): this month's rows
 // are priced at rollover.paceDailyCents, the pace from the pay found as of
 // the 1st (monthIncome, drawn here from a second seed so the 5,000 students
-// stay the same), or today's pace when none was found then.
+// stay the same), or today's pace when none was found then. Bills every 3, 6
+// or 12 months (step 9) come from a third seed: the month rows still add up,
+// and left each month takes each at its share of a month.
 import { describe, expect, it } from "vitest";
 
 import { addDays } from "@/lib/reminders/schedule";
 
 import type { BillAnswer } from "./compute";
 import { planHeadline, planNotes, protectingLine } from "./copy";
-import { planSafeToSpend, type IncomeStream, type Payday, type Payment, type PlanInput } from "./plan";
+import { planSafeToSpend, type IncomeStream, type LongBill, type Payday, type Payment, type PlanInput } from "./plan";
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -60,6 +62,21 @@ function randomStream(r: R, today: string): IncomeStream {
   if (cadence === "semimonthly") return { ...base, cadence, paydayDays: pick(r, [[1, 15], [15, "last"], [5, 20], [15, 31], [14, 28]] as [Payday, Payday][]) };
   return { ...base, cadence };
 }
+// A bill every few months, due from 40 days ago to a year away, set aside
+// from up to a year before (or a broken date or amount now and then).
+function randomLongBill(r: R, today: string): LongBill {
+  const nextDue = addDays(today, int(r, -40, 370));
+  return {
+    key: "k", name: pick(r, ["Geico", "City Water", "StreamCo"]),
+    amountCents: pick(r, [0, -5, 1_000, 4_500, 60_000, 300_000, 99_999_999]),
+    cadence: pick(r, ["quarterly", "semiannual", "annual"] as const),
+    nextDue: chance(r, 0.03) ? "2027-02-30" : nextDue,
+    lastSeen: addDays(nextDue, -365),
+    since: addDays(today, int(r, -365, 5)),
+    categoryDetailed: pick(r, [null, "GENERAL_SERVICES_INSURANCE", "GENERAL_SERVICES_EDUCATION"]),
+  };
+}
+
 function randomBills(r: R): BillAnswer[] {
   return (["rent", "phone", "tuition", "groceries", "car"] as const).flatMap((bill): BillAnswer[] =>
     chance(r, 0.6)
@@ -138,6 +155,10 @@ function check(input: PlanInput, label: string) {
     }
     for (const v of [cu.neededCents, cu.dailyCents]) if (!Number.isSafeInteger(v)) bad("cushion not integer");
   }
+  // Left each month takes every bill every few months at its share of a month.
+  if (plan.leftMonthlyCents !== plan.incomeMonthlyCents - plan.billsMonthlyCents - plan.foundBillsMonthlyCents - plan.longBillsMonthlyCents - plan.savingsMonthlyCents) bad("left each month does not add up");
+  if (plan.longBills.reduce((sum, bill) => sum + bill.monthlyCents, 0) !== plan.longBillsMonthlyCents) bad("long bills do not add up");
+  for (const bill of plan.longBills) if (bill.dailyCents < 0 || bill.monthlyCents <= 0 || !Number.isSafeInteger(bill.dailyCents)) bad("long bill out of range");
   const incomeSide = plan.paceDailyCents === null ? null : (ro?.dailyCents ?? Math.max(0, plan.paceDailyCents - (cu?.dailyCents ?? 0)));
   if (incomeSide !== null && plan.dailyCents > incomeSide) bad("daily above the income side");
   if (incomeSide !== null && plan.dailyCents > plan.safetyDailyCents) bad("daily above the look-ahead");
@@ -165,11 +186,13 @@ it("5,000 random and odd students never break the rules", () => {
   // The pay found as of the 1st, from its own seed: none, the same as today's,
   // or other streams (a paycheck since moved the estimate).
   const month = rng(20261207);
+  const long = rng(20261208);
   for (let i = 0; i < 5_000; i += 1) {
     const input = randomInput(r);
     const which = int(month, 0, 2);
     const monthIncome = which === 0 ? undefined : which === 1 ? input.income : Array.from({ length: int(month, 0, 3) }, () => randomStream(month, input.today));
-    check(monthIncome === undefined ? input : { ...input, monthIncome }, `random#${i}`);
+    const longBills = chance(long, 0.5) ? undefined : Array.from({ length: int(long, 0, 3) }, () => randomLongBill(long, input.today));
+    check({ ...input, ...(monthIncome === undefined ? {} : { monthIncome }), ...(longBills === undefined ? {} : { longBills }) }, `random#${i}`);
   }
   expect(issues.slice(0, 5)).toEqual([]);
 });
