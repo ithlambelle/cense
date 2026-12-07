@@ -2,7 +2,7 @@
 // contradicts it (review of #191: "$0 a day" over "From your pay").
 import { describe, expect, it } from "vitest";
 
-import { foundBillsLine, planHeadline, planNotes } from "./copy";
+import { foundBillsLine, planHeadline, planNotes, rolloverLine } from "./copy";
 import { planSafeToSpend, type IncomeStream, type PlanInput } from "./plan";
 
 const job = (nextDate: string): IncomeStream => ({ name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate });
@@ -66,5 +66,23 @@ describe("a $0 pace, an overdraft, and found bills by name", () => {
     expect(foundBillsLine(result)).toBe("Recurring payment");
     const spotify = { name: "Spotify", amountCents: 1_200, nextDate: "2026-12-14", categoryDetailed: "ENTERTAINMENT_MUSIC_AND_AUDIO" };
     expect(foundBillsLine(plan({ accounts: [cash(500_000)], income: [job("2026-12-11")], foundBills: [bill(5_000, "2026-12-10"), spotify, bill(8_000, "2026-12-20")] }))).toBe("Recurring payment and Spotify");
+  });
+});
+
+// Ben, Dec 7: "$X over pace this month" became one line that says what the
+// rollover did. Job: $500 every two weeks, $1,000 a month, pace 3,289¢
+// (100,000 ÷ 30.4 = 3,289.47); Dec 4 had 3 days before it: 9,867¢ of pace.
+describe("rolloverLine", () => {
+  const job4 = (spentThisMonthCents: number) => plan({ accounts: [cash(500_000)], income: [job("2026-12-11")], spentThisMonthCents });
+  it("says money not spent is included, or overspending lowered it, from $5", () => {
+    // 9,867 − 0 = 9,867¢ not spent: $98.
+    expect(rolloverLine(job4(0))).toBe("Includes $98 you didn’t spend this month");
+    // 9,867 − 30,000 = −20,133¢: $201 over.
+    expect(rolloverLine(job4(30_000))).toBe("Lowered by $201 you spent over pace this month");
+    expect(planNotes(job4(30_000))).toContain("Lowered by $201 you spent over pace this month");
+    // 9,867 − 9,500 = 367¢: under $5, no line.
+    expect(rolloverLine(job4(9_500))).toBeNull();
+    // Spending not read: no rollover, no line.
+    expect(rolloverLine(plan({ accounts: [cash(500_000)], income: [job("2026-12-11")] }))).toBeNull();
   });
 });

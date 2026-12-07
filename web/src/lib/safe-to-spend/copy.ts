@@ -1,7 +1,7 @@
 import { moneyAmount } from "@/lib/money";
 
 import type { Bill, CoveredBy } from "./compute";
-import { BEYOND_CUSHION_MIN_CENTS, OVER_PACE_MIN_CENTS, type PayCadence, type PlanStream, type SafeToSpendPlan } from "./plan";
+import { BEYOND_CUSHION_MIN_CENTS, ROLLOVER_NOTE_MIN_CENTS, type PayCadence, type PlanStream, type SafeToSpendPlan } from "./plan";
 
 // The words of the safe-to-spend screens, from Flow C (Figma 222:2041,
 // 222:2090, 222:2133). Kept short: in-app copy is read on a phone.
@@ -126,7 +126,39 @@ export const PLAN_COPY = {
   payIn: "Pay coming in",
   billsDue: "Bills due",
   setAsideDaily: "Set aside day by day",
+  // This month's rows (Ben, Dec 7: rollover within the month).
+  spendingMoney: "Spending money",
+  spentSoFar: "Spent so far",
+  // Money not spent earlier this month that the bills still need.
+  keptForBills: "Kept for bills",
 } as const;
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+// "Your December": the heading of this month's rows.
+export function monthTitle(today: string): string {
+  return `Your ${MONTHS[Number(today.slice(5, 7)) - 1]}`;
+}
+
+// "$13.48 a day × 31 days": how the month's spending money is made.
+export function spendingMoneyLine(dailyCents: number, days: number): string {
+  return `${moneyAmount(dailyCents)} a day × ${days} days`;
+}
+
+// "Left for 25 days".
+export function leftForDays(days: number): string {
+  return `Left for ${days} ${days === 1 ? "day" : "days"}`;
+}
+
+// What money from earlier this month did to the number, at most one line:
+// "Includes $12 you didn't spend this month", or "Lowered by $8 you spent
+// over pace this month". Null when it is under $5 or the number is not
+// this month's (the look-ahead lowered it, or there is no income).
+export function rolloverLine(plan: SafeToSpendPlan): string | null {
+  const rolled = plan.rollover?.rolledCents ?? 0;
+  if (plan.limitedBy !== "pace" || Math.abs(rolled) < ROLLOVER_NOTE_MIN_CENTS) return null;
+  return rolled > 0 ? `Includes ${dollarsDown(rolled)} you didn’t spend this month` : `Lowered by ${dollarsDown(-rolled)} you spent over pace this month`;
+}
 
 // "Your cash through Dec 18": the look-ahead's heading, to its tightest day.
 export function lookAheadTitle(through: string): string {
@@ -226,8 +258,9 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS && !overIncome(plan)) {
     notes.push(extraCashNote(plan.beyondCushionCents));
   }
-  if (plan.overPaceCents !== null && plan.overPaceCents >= OVER_PACE_MIN_CENTS) {
-    notes.push(`${dollarsDown(plan.overPaceCents)} over pace this month`);
-  }
+  // Replaces "$X over pace this month" (Ben, Dec 7): the rollover already
+  // takes overspending off the days left, so the line says what it did.
+  const rolled = overIncome(plan) ? null : rolloverLine(plan);
+  if (rolled) notes.push(rolled);
   return notes.slice(0, 3);
 }

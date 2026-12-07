@@ -69,7 +69,7 @@ const V2_READ_DAYS = 124;
 // and spending since the 1st by This month's rule (my_transactions()). A failed
 // transactions read is income unknown ("We couldn't read your latest pay"),
 // never a fall back to today's model, which counts savings. A failed
-// spending read only leaves out the over-pace line.
+// spending read only leaves out the rollover: the number is the pace.
 async function planInputs(
   student: Student,
   today: string,

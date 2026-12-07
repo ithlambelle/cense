@@ -1264,10 +1264,38 @@ components:
           type:
             - integer
             - "null"
-        overPaceCents:
+        rollover:
           type:
-            - integer
+            - object
             - "null"
+          properties:
+            daysInMonth:
+              type: integer
+            daysLeft:
+              type: integer
+            monthSpendingCents:
+              type: integer
+            spentCents:
+              type: integer
+            keptCents:
+              type: integer
+            leftCents:
+              type: integer
+            dailyCents:
+              type: integer
+              minimum: 0
+            rolledCents:
+              type: integer
+          required:
+            - daysInMonth
+            - daysLeft
+            - monthSpendingCents
+            - spentCents
+            - keptCents
+            - leftCents
+            - dailyCents
+            - rolledCents
+          additionalProperties: false
       required:
         - model
         - today
@@ -1295,7 +1323,7 @@ components:
         - lookAhead
         - beyondCushionCents
         - spentThisMonthCents
-        - overPaceCents
+        - rollover
       additionalProperties: false
     LinkToken:
       type: object

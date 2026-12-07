@@ -1314,7 +1314,16 @@ export interface components {
             } | null;
             beyondCushionCents: number | null;
             spentThisMonthCents: number | null;
-            overPaceCents: number | null;
+            rollover: {
+                daysInMonth: number;
+                daysLeft: number;
+                monthSpendingCents: number;
+                spentCents: number;
+                keptCents: number;
+                leftCents: number;
+                dailyCents: number;
+                rolledCents: number;
+            } | null;
         };
         LinkToken: {
             linkToken: string;

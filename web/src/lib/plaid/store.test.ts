@@ -65,14 +65,14 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
     expect(loaded.ok && loaded.value?.plan?.incomeStatus).toBe("reading");
   });
 
-  it("a failed month read only drops the over-pace line", async () => {
+  it("a failed month read only drops the rollover: the number is the pace", async () => {
     const today = todayDate();
     const pay = [-14, -28, -42].map((offset, index) => ({
       transaction_id: `p${index}`, account_id: "chk", posted_on: addDays(today, offset), amount_cents: -50_000, pending: false,
       category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: "Campus Cafe", description: null,
     }));
     const loaded = await loadSafeToSpend(student((name) => (name === "my_transactions" ? { data: null, error: { message: "missing" } } : { data: pay, error: null })));
-    expect(loaded.ok && loaded.value?.plan).toMatchObject({ incomeStatus: "found", spentThisMonthCents: null, overPaceCents: null });
+    expect(loaded.ok && loaded.value?.plan).toMatchObject({ incomeStatus: "found", spentThisMonthCents: null, rollover: null });
   });
 
   it("is today's model with the switch off", async () => {

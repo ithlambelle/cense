@@ -109,6 +109,53 @@ describe("Maya, paid every two weeks", () => {
   });
 });
 
+// Ben, Dec 7: money not spent rolls over within the month, but only as far
+// as the cash beyond what the bills need at the pace (the walk's slack); the
+// look-ahead still caps the number. Maya as above: pace 1,348¢, January has
+// 31 days, so 41,788¢ of spending money; Jan 8 leaves 24 days, today included.
+describe("Maya's money rolls over within the month", () => {
+  const job = (nextDate: string): IncomeStream => ({ name: "Campus cafe", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate });
+  const maya = (checking: number, spentThisMonthCents: number) =>
+    plan({ today: "2027-01-08", accounts: [cash(checking)], bills: [due("rent", 50_000, 1), due("phone", 4_000, 15)], savingsMonthlyCents: 5_000, income: [job("2027-01-22")], spentThisMonthCents });
+
+  it("$50 spent by Jan 8 (pace for 7 days is $94.36): $44.36 not spent raises the days left", () => {
+    // (41,788 − 5,000) ÷ 24 = 1,532.8¢. Slack at the pace is 9,631.6¢ (above),
+    // more than the 4,436¢ not spent, so all of it rolls over.
+    const result = maya(56_000, 5_000);
+    expect(result).toMatchObject({ dailyCents: 1_532, limitedBy: "pace", rollover: { keptCents: 0, leftCents: 36_788, rolledCents: 4_436 } });
+    expect(planHeadline(result)).toBe("From your pay");
+    // 9,631.6 − 4,436 = 5,195.6¢ beyond: the rolled-over money is not extra.
+    expect(result.beyondCushionCents).toBe(5_195);
+  });
+
+  it("nothing spent: all $94.36 rolls over, and the look-ahead caps the number", () => {
+    // (41,788 − 0) ÷ 24 = 1,741.2¢, but spending that every day through Feb 4
+    // is more than the cash allows: the look-ahead's 1,692¢ is the number,
+    // and the cash lasts until Feb 5's pay (never "for your savings goal").
+    const result = maya(56_000, 0);
+    expect(result).toMatchObject({ dailyCents: 1_692, limitedBy: "safety", rollover: { keptCents: 0, dailyCents: 1_741, rolledCents: 9_436 }, protecting: { kind: "payday", date: "2027-02-05" } });
+    expect(planHeadline(result)).toBe("Making your cash last until money comes in on Feb 5");
+  });
+
+  it("$10 less cash: money not spent beyond the slack is kept for bills, not rolled over", () => {
+    // Slack 9,631.6 − 1,000 = 8,631.6¢; 9,436¢ not spent, so 9,436 − 8,631 =
+    // 805¢ is kept: (41,788 − 0 − 805) ÷ 24 = 1,707.6¢. The look-ahead,
+    // (55,000 − 4,000 − 28 × 164.47) ÷ 28 = 1,656.9¢, is lower.
+    const result = maya(55_000, 0);
+    expect(result).toMatchObject({ dailyCents: 1_656, limitedBy: "safety", rollover: { keptCents: 805, leftCents: 40_983, dailyCents: 1_707, rolledCents: 8_631 } });
+  });
+
+  it("spending nothing on Jan 8 raises Jan 9 and every day after", () => {
+    // Jan 8 with $10 spent this month: (41,788 − 1,000) ÷ 24 = 1,699.5¢.
+    // Jan 9, nothing more spent (cash down only by a day of the savings goal,
+    // 164¢): (41,788 − 1,000) ÷ 23 = 1,773.4¢, so Jan 8's 1,699¢ went to the 23 days left.
+    const jan8 = maya(56_000, 1_000);
+    const jan9 = plan({ today: "2027-01-09", accounts: [cash(56_000 - 164)], bills: [due("rent", 50_000, 1), due("phone", 4_000, 15)], savingsMonthlyCents: 5_000, income: [job("2027-01-22")], spentThisMonthCents: 1_000 });
+    expect(jan8.rollover?.dailyCents).toBe(1_699);
+    expect(jan9.rollover?.dailyCents).toBe(1_773);
+  });
+});
+
 // Jordan: gig payouts at no regular interval, rent $600 on the 1st, $900 in checking.
 describe("Jordan, gig pay with no schedule", () => {
   const payouts: [string, number][] = [
@@ -149,8 +196,8 @@ describe("Jordan, gig pay with no schedule", () => {
       dailyCents: 0,
       protecting: { kind: "bill", bill: "rent", amountCents: 60_000, date: "2027-01-01" },
       beyondCushionCents: null,
-      // No pace to be over.
-      overPaceCents: null,
+      // No pace, so no month's spending money to roll over.
+      rollover: null,
     });
   });
 
@@ -164,9 +211,9 @@ describe("Jordan, gig pay with no schedule", () => {
 // $15,500 counted (checking and a cash management account), $20,000 in a
 // savings account that is not counted.
 describe("Sam, a big cushion", () => {
-  const sam = (spentThisMonthCents: number | null) =>
+  const sam = (spentThisMonthCents: number | null, today = "2026-12-04") =>
     plan({
-      today: "2026-12-04",
+      today,
       accounts: [cash(50_000), cash(1_500_000), { kind: "other", counted: false, balanceCents: 2_000_000 }],
       bills: [due("rent", 70_000, 1)],
       savingsMonthlyCents: 10_000,
@@ -187,13 +234,32 @@ describe("Sam, a big cushion", () => {
     expect(result.beyondCushionCents).toBe(1_500_394);
   });
 
-  it("over pace this month: spending since the 1st against the pace, never below $0", () => {
-    // Dec 4 is day 4: 4 × 3,947.37 = 15,789.5¢ of pace. $300 spent: 14,210.5¢ over.
-    expect(sam(30_000).overPaceCents).toBe(14_210);
-    // $100 spent is under the pace: $0 over, never negative.
-    expect(sam(10_000).overPaceCents).toBe(0);
-    // Over pace never lowers the number on a big cushion (living on income).
-    expect(sam(300_000).dailyCents).toBe(3_947);
+  // Ben, Dec 7: the month's spending money rolls over within the month.
+  // December: 3,947¢ × 31 days = 122,357¢. Dec 4 leaves 28 days, today included.
+  it("spending over the pace lowers the days left; never below $0", () => {
+    // $300 spent: (122,357 − 30,000) ÷ 28 = 3,298.4¢ → $32.98 a day. The 3
+    // days before today had 3 × 3,947 = 11,841¢ of pace: 18,159¢ over.
+    expect(sam(30_000)).toMatchObject({
+      dailyCents: 3_298,
+      limitedBy: "pace",
+      rollover: { daysInMonth: 31, daysLeft: 28, monthSpendingCents: 122_357, spentCents: 30_000, keptCents: 0, leftCents: 92_357, dailyCents: 3_298, rolledCents: -18_159 },
+    });
+    expect(planHeadline(sam(30_000))).toBe("From your pay");
+    // $3,000 spent is more than the month's money: $0 a day, never below. A
+    // big cushion does not make up for it (cash is never a budget, Dec 4).
+    expect(sam(300_000)).toMatchObject({ dailyCents: 0, rollover: { leftCents: -177_643, dailyCents: 0 } });
+  });
+
+  it("money not spent raises the days left, and is not counted as extra cash", () => {
+    // $100 spent: 11,841 − 10,000 = 1,841¢ not spent. (122,357 − 10,000) ÷ 28
+    // = 4,012.75¢ → $40.12, above the $39.47 pace. The cash beyond the bills
+    // (1,500,394.7¢) covers it, so none is kept.
+    const result = sam(10_000);
+    expect(result).toMatchObject({ dailyCents: 4_012, limitedBy: "pace", rollover: { keptCents: 0, leftCents: 112_357, rolledCents: 1_841 } });
+    // 1,500,394.7 − 1,841 = 1,498,553.7¢: the money rolled over is spent by Dec 31.
+    expect(result.beyondCushionCents).toBe(1_498_553);
+    // Nothing spent on Dec 1: exactly the pace, 122,357 ÷ 31 = 3,947.
+    expect(sam(0, "2026-12-01").dailyCents).toBe(3_947);
   });
 });
 
@@ -467,7 +533,9 @@ describe("spentThisMonth", () => {
       income: [{ name: "Job", familySupport: false, amountCents: 80_000, cadence: "biweekly", nextDate: "2026-12-11" }],
       spentThisMonthCents: spentThisMonth([zelleRent, dinner], bills),
     });
-    expect(result.overPaceCents).toBe(0);
+    // Dec 1 to 3 had 3 × 2,302 = 6,906¢ of pace; $30 spent leaves 3,906¢ not
+    // spent, rolled into the days left (it was $837 over before rent was matched).
+    expect(result.rollover?.rolledCents).toBe(3_906);
     // $990 is more than 10% over $900, and Dec 9 is more than 5 days after the 1st: both count.
     expect(spentThisMonth([row("2026-12-01", 99_100, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER")], bills)).toBe(99_100);
     expect(spentThisMonth([row("2026-12-09", 90_000, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER")], bills)).toBe(90_000);

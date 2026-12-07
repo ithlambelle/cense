@@ -4,9 +4,14 @@
 // 1. 5,000 seeded random and odd students (month ends, leap days, huge or zero
 //    amounts, negative balances, many streams, broken due days, read failures)
 //    through planSafeToSpend and every line shown with it: never a throw, NaN,
-//    a number below $0 or above the pace, a no-income number above $0, more
-//    than three notes, or "NaN", "undefined" or "-$0" in the copy; the
-//    look-ahead's rows always add up and give the number.
+//    a number below $0 or above the look-ahead, a no-income number above $0,
+//    more than three notes, or "NaN", "undefined" or "-$0" in the copy; the
+//    look-ahead's rows and this month's rows always add up and give the
+//    number. Changed Dec 7 (v2.1, rollover within the month): the number may
+//    now be above the pace, when money went unspent earlier this month, so
+//    "never above the pace" became "never above this month's money left ÷ the
+//    days left" (or the pace when spending was not read), and never above the
+//    look-ahead.
 // 2. Day-by-day lives on a true pay schedule written here, not the planner's:
 //    a student who spends exactly the number every day never ends a day below
 //    $0, and with no money coming in the number moves at most a cent a day.
@@ -92,7 +97,24 @@ function check(input: PlanInput, label: string) {
   }
   const bad = (why: string) => issues.push(`${label}: ${why} | today ${input.today} | ${JSON.stringify({ daily: plan.dailyCents, pace: plan.paceDailyCents, safety: plan.safetyDailyCents, limitedBy: plan.limitedBy, lookAhead: plan.lookAhead, protecting: plan.protecting })} | input ${JSON.stringify(input)}`);
   if (!Number.isSafeInteger(plan.dailyCents) || plan.dailyCents < 0) bad("daily not a non-negative integer");
-  if (plan.paceDailyCents !== null && plan.dailyCents > plan.paceDailyCents) bad("daily above pace");
+  const ro = plan.rollover;
+  if (plan.paceDailyCents === null || input.spentThisMonthCents === null || (input.incomeRead ?? "ok") !== "ok") {
+    if (ro !== null) bad("rollover without income or spending");
+  } else if (ro === null) bad("no rollover with income and spending read");
+  if (ro) {
+    // This month's rows add up and give the income side.
+    if (ro.monthSpendingCents !== plan.paceDailyCents! * ro.daysInMonth) bad("month spending is not pace × days in month");
+    if (ro.monthSpendingCents - ro.spentCents - ro.keptCents !== ro.leftCents) bad("month rows do not add up");
+    if (Math.max(0, Math.floor(ro.leftCents / ro.daysLeft)) !== ro.dailyCents) bad("month daily is not left ÷ days left");
+    if (ro.keptCents < 0) bad("negative kept");
+    if (ro.rolledCents !== plan.paceDailyCents! * (ro.daysInMonth - ro.daysLeft) - ro.spentCents - ro.keptCents) bad("rolled does not match");
+    if (ro.daysLeft < 1 || ro.daysLeft > ro.daysInMonth) bad("days left out of range");
+    for (const [k, v] of Object.entries(ro)) if (!Number.isSafeInteger(v)) bad(`rollover.${k} not an integer`);
+  }
+  const incomeSide = plan.paceDailyCents === null ? null : (ro?.dailyCents ?? plan.paceDailyCents);
+  if (incomeSide !== null && plan.dailyCents > incomeSide) bad("daily above the income side");
+  if (incomeSide !== null && plan.dailyCents > plan.safetyDailyCents) bad("daily above the look-ahead");
+  if (plan.limitedBy === "pace" && plan.dailyCents !== incomeSide) bad("pace-limited daily is not the income side");
   if (plan.limitedBy === "no_income" && plan.dailyCents !== 0) bad("no income but daily > 0");
   if (plan.limitedBy === "safety") {
     const la = plan.lookAhead;

@@ -141,8 +141,10 @@ export const safeToSpendPlanSchema = z
     model: z.literal("v2"),
     today: isoDate,
     dailyCents: z.int().min(0),
-    // pace: the income pace is the number. safety: the look-ahead lowered it
-    // to keep a bill or the cards covered. no_income: no paycheck was found.
+    // pace: the income side is the number (this month's spending money left,
+    // spread over the days left; the pace when spending was not read).
+    // safety: the look-ahead lowered it to keep a bill or the cards covered.
+    // no_income: no paycheck was found.
     limitedBy: z.enum(["pace", "safety", "no_income"]),
     incomeFound: z.boolean(),
     // found; not_found (read, none on a schedule); read_failed (the
@@ -209,7 +211,23 @@ export const safeToSpendPlanSchema = z
     // Counted cash the number never uses; null unless the pace is the number.
     beyondCushionCents: z.int().nullable(),
     spentThisMonthCents: z.int().nullable(),
-    overPaceCents: z.int().nullable(),
+    // This month's side of the number (Ben, Dec 7: money not spent rolls over
+    // to the days left in the month): monthSpendingCents − spentCents −
+    // keptCents = leftCents; dailyCents is leftCents ÷ daysLeft, rounded down,
+    // never below 0. rolledCents is what the days before today add (money not
+    // spent) or take (spent over the pace). Null with no income or no spending read.
+    rollover: z
+      .strictObject({
+        daysInMonth: z.int(),
+        daysLeft: z.int(),
+        monthSpendingCents: z.int(),
+        spentCents: z.int(),
+        keptCents: z.int(),
+        leftCents: z.int(),
+        dailyCents: z.int().min(0),
+        rolledCents: z.int(),
+      })
+      .nullable(),
   })
   .openapi("SafeToSpendPlan");
 
