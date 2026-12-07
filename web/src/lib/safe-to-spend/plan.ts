@@ -91,6 +91,9 @@ export type IncomeStream = {
   name: string;
   familySupport: boolean;
   amountCents: number;
+  // The stream's typical paycheck (the detector's median), when it differs from
+  // the counted one: a pending deposit near either is that paycheck arriving.
+  typicalCents?: number;
   nextDate: string;
 } & (
   | { cadence: "weekly" | "biweekly" }
@@ -119,7 +122,7 @@ export function incomeStreams(candidates: readonly RecurringCandidate[]): Income
   return candidates.flatMap((candidate): IncomeStream[] => {
     if (candidate.kind !== "income") return [];
     const amountCents = PAYCHECK_AMOUNT === "lowest" ? candidate.lowestCents : candidate.amountCents;
-    const base = { name: candidate.name, familySupport: candidate.familySupport === true, amountCents, nextDate: candidate.nextDate };
+    const base = { name: candidate.name, familySupport: candidate.familySupport === true, amountCents, typicalCents: candidate.amountCents, nextDate: candidate.nextDate };
     if (candidate.cadence === "semimonthly") return [{ ...base, cadence: "semimonthly", paydayDays: candidate.paydayDays }];
     if (candidate.cadence === "monthly") return [{ ...base, cadence: "monthly", ...(candidate.paydayDay === undefined ? {} : { paydayDay: candidate.paydayDay }) }];
     return [{ ...base, cadence: candidate.cadence }];
@@ -146,7 +149,10 @@ export function withPendingPaychecks(
     if (!(stream.amountCents > 0)) return;
     pending.forEach((row, r) => {
       if (!(row.amount_cents < 0)) return;
-      const share = Math.abs(-row.amount_cents - stream.amountCents) / stream.amountCents;
+      // Near the counted paycheck or the typical one: variable pay often posts above the lowest.
+      const share = Math.min(
+        ...[stream.amountCents, stream.typicalCents ?? stream.amountCents].filter((cents) => cents > 0).map((cents) => Math.abs(-row.amount_cents - cents) / cents),
+      );
       const days = Math.abs(Date.parse(`${row.posted_on}T00:00:00Z`) - Date.parse(`${stream.nextDate}T00:00:00Z`)) / 86_400_000;
       if (share <= PENDING_AMOUNT_SHARE && days <= PENDING_PAYDAY_DAYS) pairs.push({ stream: s, row: r, share, days });
     });
@@ -465,6 +471,9 @@ export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAns
 // date or in the PAID_EARLY_DAYS before it (rent sent by Zelle on the 29th
 // for the 1st, or posted the morning it is due) is that date's payment.
 const PAID_EARLY_DAYS = 5;
+// How long an answered bill past its due date, with no payment seen, is still
+// held: within the 10 days of payments the planner reads (recentPayments).
+const LATE_DAYS = 7;
 
 export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const { today } = input;
@@ -535,7 +544,8 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   for (const stream of scheduled) {
     for (const date of paydaysBetween(stream, today, windowEnd)) moneyIn.set(date, (moneyIn.get(date) ?? 0) + stream.amountCents);
   }
-  type Due = { amountCents: number } & ({ bill: Bill } | { name: string });
+  // dueDate: a bill already late, held today, keeps the day it was due.
+  type Due = { amountCents: number; dueDate?: string } & ({ bill: Bill } | { name: string });
   const dueOn = new Map<string, Due[]>();
   let datedInWindow = 0;
   let undatedMonthly = 0;
@@ -561,6 +571,13 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       continue;
     }
     const categories = new Set(BILL_CATEGORIES[answer.bill]);
+    // A due date in the last LATE_DAYS with no payment seen is still owed
+    // (rent by check that has not cleared, or paid late): held today, as a
+    // found bill that is late is (audit, Dec 6: dropping it took a student
+    // below $0 on the day the check cleared).
+    // Only when the recent payments were read: with none to check, a past date is assumed paid.
+    const late = input.payments === undefined ? undefined : datesOnDay(dueDay, addDays(today, -LATE_DAYS), addDays(today, -1)).at(-1);
+    if (late && !alreadyPaid(amountCents, categories, addDays(late, -PAID_EARLY_DAYS), today)) take(today, { bill: answer.bill, amountCents, dueDate: late });
     for (const date of datesOnDay(dueDay, today, windowEnd)) {
       if (!alreadyPaid(amountCents, categories, addDays(date, -PAID_EARLY_DAYS), date)) take(date, { bill: answer.bill, amountCents });
     }
@@ -570,7 +587,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     for (const date of foundBillDates(bill, today, windowEnd)) {
       // One already late (moved to today) may have been paid since its own date.
       const due = date === today && bill.nextDate < today ? bill.nextDate : date;
-      if (!alreadyPaid(bill.amountCents, categories, addDays(due, -PAID_EARLY_DAYS), date)) take(date, { name: bill.name, amountCents: bill.amountCents });
+      if (!alreadyPaid(bill.amountCents, categories, addDays(due, -PAID_EARLY_DAYS), date)) take(date, { name: bill.name, amountCents: bill.amountCents, ...(due !== date ? { dueDate: due } : {}) });
     }
   }
   const perDay = (undatedMonthly + savingsMonthlyCents) / DAYS_PER_MONTH;
@@ -585,7 +602,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     const date = addDays(today, d);
     net += (moneyIn.get(date) ?? 0) - (dueOn.get(date) ?? []).reduce((sum, due) => sum + due.amountCents, 0) - perDay;
     const most = (start + net) / (d + 1);
-    if (most < safest) [safest, tightest] = [most, d];
+    if (most <= safest) [safest, tightest] = [most, d];
     if (paceExact !== null) slack = Math.min(slack, start + net - (d + 1) * paceExact);
   }
   const safetyDailyCents = floorCents(Math.max(0, safest));
@@ -624,7 +641,9 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     }
     // The bills hold the number down only when, even with nothing set aside
     // each day, what is left after them would still be under the pace.
-    const billsHoldItDown = paceExact === null || (start + payInCents - billsCents) / days < paceExact;
+    // ... and only when the cash alone (before the bills) would reach the pace,
+    // so a small bill is never blamed for cash that is simply low (audit, Dec 6).
+    const billsHoldItDown = paceExact === null || ((start + payInCents - billsCents) / days < paceExact && (start + payInCents) / days >= paceExact);
     // The biggest bill due on or before the tightest day; a tie goes to the later one.
     const biggest = [...dueOn]
       .filter(([date]) => date <= tightestDate)
@@ -641,10 +660,15 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     } else if (biggest && billsHoldItDown) {
       protecting =
         "bill" in biggest
-          ? { kind: "bill", bill: biggest.bill, amountCents: biggest.amountCents, date: biggest.date }
-          : { kind: "found", name: biggest.name, amountCents: biggest.amountCents, date: biggest.date };
+          ? { kind: "bill", bill: biggest.bill, amountCents: biggest.amountCents, date: biggest.dueDate ?? biggest.date }
+          : { kind: "found", name: biggest.name, amountCents: biggest.amountCents, date: biggest.dueDate ?? biggest.date };
     } else if (short && cardCents > 0 && !shortWithoutCards) {
       protecting = { kind: "cards", amountCents: cardCents };
+    } else if (short && scheduled.some((stream) => stream.nextDate <= today)) {
+      // Payday morning (or a paycheck running late): it is not counted until it
+      // posts, and the screen says that is what the cash is waiting for, not
+      // the payday after it (audit, Dec 6).
+      protecting = { kind: "payday", date: today };
     } else if (short && (moneyIn.get(payday) ?? 0) > 0) {
       protecting = { kind: "payday", date: payday };
     } else if ((short || paceExact === null) && cardCents > 0) {
@@ -653,6 +677,11 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       protecting = { kind: "savings", amountCents: savingsMonthlyCents };
     } else if (undated) {
       protecting = { kind: "undated", bill: undated.bill, amountCents: undated.monthlyCents ?? 0 };
+    } else {
+      // Nothing above applies (a $0 balance with no bills): the cash lasts
+      // until the next money in, never "From your pay" under a lowered number.
+      const nextIn = [...moneyIn.keys()].filter((date) => date > tightestDate).sort()[0];
+      if (nextIn) protecting = { kind: "payday", date: nextIn };
     }
   }
 

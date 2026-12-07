@@ -155,7 +155,13 @@ function semi(a: Payday, b: Payday) {
 function live(life: Life, days = 150) {
   let balance = life.cash;
   const out: { date: string; daily: number; balance: number; moneyIn: number; line: string }[] = [];
-  const paid: Payment[] = [];
+  // Bills due in the 10 days before the start were paid on their days (the
+  // bank's recent payments show them), so none is mistaken for late.
+  const paid: Payment[] = life.bills.flatMap((bill): Payment[] =>
+    bill.coveredBy === "me" && bill.dueDay !== null && !(bill.bill === "groceries" && bill.dueDay === 31)
+      ? monthly(bill.dueDay as Payday)(addDays(life.start, -10), addDays(life.start, -1)).map((postedOn) => ({ postedOn, amountCents: bill.monthlyCents ?? 0, category: "RENT_AND_UTILITIES", categoryDetailed: bill.bill === "rent" ? "RENT_AND_UTILITIES_RENT" : bill.bill === "phone" ? "RENT_AND_UTILITIES_TELEPHONE" : null }))
+      : [],
+  );
   const perDay =
     (life.savings +
       life.bills.filter((b) => b.coveredBy === "me" && (b.dueDay === null || (b.bill === "groceries" && b.dueDay === 31))).reduce((s, b) => s + (b.monthlyCents ?? 0), 0)) /

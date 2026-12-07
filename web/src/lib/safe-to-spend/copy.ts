@@ -162,7 +162,7 @@ export function streamLine(stream: PlanStream): string {
 
 // "Left ÷ 30.4 days", "Left ÷ 35 days".
 export function perDayLine(days: number): string {
-  return `Left ÷ ${days} days`;
+  return `Left ÷ ${days} ${days === 1 ? "day" : "days"}`;
 }
 
 // "Keeping $650 for rent on Jan 1", or null when nothing is being kept. A
@@ -180,11 +180,12 @@ export function protectingLine(plan: SafeToSpendPlan): string | null {
     case "undated":
       return `Keeping ${moneyAmount(kept.amountCents)} a month for ${BILL_COPY[kept.bill].label.toLowerCase()}`;
     case "found":
-      return `Keeping ${moneyAmount(kept.amountCents)} for ${kept.name === GENERIC_FOUND ? "a payment" : kept.name} on ${shortDate(kept.date)}`;
+      return `Keeping ${moneyAmount(kept.amountCents)} for ${kept.name === GENERIC_FOUND ? "a payment" : kept.name} ${kept.date < plan.today ? "due" : "on"} ${shortDate(kept.date)}`;
     case "payday":
-      return `Making your cash last until money comes in on ${shortDate(kept.date)}`;
+      return kept.date <= plan.today ? "Making your cash last until today’s pay comes in" : `Making your cash last until money comes in on ${shortDate(kept.date)}`;
     default:
-      return `Keeping ${moneyAmount(kept.amountCents)} for ${BILL_COPY[kept.bill].label.toLowerCase()} on ${shortDate(kept.date)}`;
+      // A bill already late is still owed: "Keeping $650 for rent due Dec 1".
+      return `Keeping ${moneyAmount(kept.amountCents)} for ${BILL_COPY[kept.bill].label.toLowerCase()} ${kept.date < plan.today ? "due" : "on"} ${shortDate(kept.date)}`;
   }
 }
 

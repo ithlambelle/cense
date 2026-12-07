@@ -12,6 +12,7 @@ import { detectRecurringTransactions, type RecurringTransaction } from "@/lib/bu
 import { addDays, datesOnDay } from "@/lib/reminders/schedule";
 
 import type { BillAnswer } from "./compute";
+import { planHeadline } from "./copy";
 import {
   DAYS_PER_MONTH,
   incomeStreams,
@@ -650,8 +651,9 @@ describe("incomeStreams", () => {
         { key: "c", name: "Netflix", kind: "bill", amountCents: 1_500, lowestCents: 1_500, nextDate: "2026-12-20", occurrences: 3, cadence: "monthly" },
       ]),
     ).toEqual([
-      { name: "Payroll", familySupport: false, amountCents: 58_000, nextDate: "2026-12-15", cadence: "semimonthly", paydayDays: [1, 15] },
-      { name: "Family support", familySupport: true, amountCents: 30_000, nextDate: "2027-01-01", cadence: "monthly" },
+      // Counted at the lowest; the typical (median) paycheck rides along for matching a pending deposit.
+      { name: "Payroll", familySupport: false, amountCents: 58_000, typicalCents: 60_000, nextDate: "2026-12-15", cadence: "semimonthly", paydayDays: [1, 15] },
+      { name: "Family support", familySupport: true, amountCents: 30_000, typicalCents: 30_000, nextDate: "2027-01-01", cadence: "monthly" },
     ]);
   });
 });
@@ -708,8 +710,10 @@ describe("bills found in the bank", () => {
 
   it("a found bill already late is kept back today, and names itself when it holds the number down", () => {
     const result = plan({ today: "2026-12-04", accounts: [cash(70_000)], income: [job], foundBills: [{ ...zelleRent, nextDate: "2026-12-02" }] });
-    expect(result.protecting).toEqual({ kind: "found", name: "Recurring payment", amountCents: 65_000, date: "2026-12-04" });
+    // Held today, named by the day it was due: "Keeping $650 for a payment due Dec 2".
+    expect(result.protecting).toEqual({ kind: "found", name: "Recurring payment", amountCents: 65_000, date: "2026-12-02" });
     expect(result.limitedBy).toBe("safety");
+    expect(planHeadline(result)).toBe("Keeping $650 for a payment due Dec 2");
   });
 
   it("spending this month leaves out payments of found bills, which the pace already budgets", () => {

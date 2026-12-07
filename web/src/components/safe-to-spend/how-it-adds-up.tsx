@@ -101,7 +101,7 @@ function setAsideLine(plan: SafeToSpendPlan, bills: BillAnswer[]): string | null
 
 // The v2 plan's working: every amount is one of its fields. With no paycheck
 // found, pay is $0 and the number is $0 (Ben, Dec 4): cash is never spread.
-function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[]): Working {
+function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: number): Working {
   const left = plan.leftMonthlyCents;
   const lookAhead = plan.limitedBy === "safety" ? plan.lookAhead : null;
   const pay: Line[] = plan.incomeFound
@@ -122,7 +122,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[]): Working {
           title: lookAheadTitle(lookAhead.through),
           lines: [
             { label: YOUR_MONEY_COPY.cash, value: signedMoney(plan.cashCents) },
-            ...(plan.cardCents !== 0 ? [{ label: YOUR_MONEY_COPY.card, value: minus(plan.cardCents) }] : []),
+            ...(plan.cardCents !== 0 ? [{ label: cardCount > 1 ? YOUR_MONEY_COPY.cards : YOUR_MONEY_COPY.card, value: minus(plan.cardCents) }] : []),
             ...(lookAhead.payInCents > 0 ? [{ label: PLAN_COPY.payIn, value: `+${moneyAmount(lookAhead.payInCents)}` }] : []),
             ...(lookAhead.billsCents > 0 ? [{ label: PLAN_COPY.billsDue, value: minus(lookAhead.billsCents) }] : []),
             ...(lookAhead.setAsideCents > 0 ? [{ label: PLAN_COPY.setAsideDaily, sub: setAsideLine(plan, bills), value: minus(lookAhead.setAsideCents) }] : []),
@@ -136,7 +136,9 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[]): Working {
         plan.limitedBy === "no_income"
           ? incomeLine(plan)
           : lookAhead
-            ? perDayLine(lookAhead.days)
+            ? lookAhead.leftCents < 0
+              ? YOUR_MONEY_COPY.neverBelowZero
+              : perDayLine(lookAhead.days)
           : plan.limitedBy === "safety"
             ? (protectingLine(plan) ?? perDayLine(plan.daysPerMonth))
             : left < 0
@@ -167,7 +169,7 @@ export function HowItAddsUp({
   plan?: SafeToSpendPlan;
 }) {
   const id = useId();
-  const working = plan ? planWorking(plan, bills) : sumWorking(sum, cardCount, bills, today);
+  const working = plan ? planWorking(plan, bills, cardCount) : sumWorking(sum, cardCount, bills, today);
   // Open on arrival when the number is $0; the student can still close it.
   const [open, setOpen] = useState(openAtZero && working.daily.cents === 0);
   const lines = working.lines;
