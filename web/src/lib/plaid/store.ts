@@ -134,7 +134,11 @@ async function planInputs(
   if (!long.ok && !long.missing) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "long_bills" }));
   const longBills = long.ok ? long.value.bills : [];
   if (!rows.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "transactions" }));
+  if (rows.ok && rows.partial) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_partial", read: "transactions" }));
   if (!month.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "month" }));
+  // This month's spending cut at the page cap would be too little spent: not read, so the pace (Dec 8).
+  if (month.ok && month.partial) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_partial", read: "month" }));
+  const monthRead = month.ok && !month.partial;
   // Today's reading sees the last V2_READ_DAYS only, as before.
   const recent = rows.ok ? rows.value.filter((row) => row.posted_on >= addDays(today, -V2_READ_DAYS)) : [];
   const read = rows.ok ? incomeFromTransactions(recent, today, countedAccounts) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
@@ -146,7 +150,7 @@ async function planInputs(
     // Pay not found as of the 1st counts in this month's pace from the day it
     // was counted (Dec 8: a Yes, or the detector finding a new job).
     income: withCountedFrom(answered.income, monthIncome, recent, today, answers.ok ? answers.value.answeredOn : undefined, countedAccounts),
-    spentThisMonthCents: month.ok ? spentThisMonth(monthTransactions(month.value), bills, read.foundBills, longBills) : null,
+    spentThisMonthCents: monthRead ? spentThisMonth(monthTransactions(month.value), bills, read.foundBills, longBills) : null,
     monthIncome,
     longBills,
     // Only while money with no schedule still comes in, at most its average now (Dec 8).

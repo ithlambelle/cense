@@ -29,8 +29,12 @@
 -- no bank lines. checked_at: when the server last looked, so it looks at most
 -- once a day.
 --
--- The app works without this migration: a missing table reads as no bills
--- and a missing function skips the save, silently.
+-- Also (audit, Dec 8, at the end of this file): my_recent_transactions_page,
+-- the student's own recent transactions read by keyset past 5,000 rows.
+--
+-- The app works without this migration: a missing table reads as no bills,
+-- a missing function skips the save, silently, and the transactions are read
+-- with my_recent_transactions as before.
 -- Safe to run again. Undo: supabase/rollbacks/20261207120000_long_cycle_bills.down.sql.
 
 create table if not exists public.long_cycle_bills (
@@ -126,3 +130,54 @@ drop trigger if exists bank_items_forget_long_cycle_bills on public.bank_items;
 create trigger bank_items_forget_long_cycle_bills
   after delete on public.bank_items
   for each row execute function public.forget_long_cycle_bills();
+
+-- The student's own recent transactions a page at a time, by keyset (audit,
+-- Dec 8): my_recent_transactions (20261121120000) stops at 5,000 rows, and
+-- read with offsets a sync landing between two pages repeats or skips rows,
+-- while the read reports success. The 2 years read for bills every few
+-- months (web/src/lib/plaid/pages.ts) passed 5,000 rows for a heavy student
+-- and found bills from a cut list. Same rows and columns as
+-- my_recent_transactions, newest first with ties by transaction id, at most
+-- 1,000 a call (the Data API's max_rows), starting after the last row of the
+-- page before (p_before_posted_on, p_after_transaction_id; both null for the
+-- first page). The app reads up to 30 pages (30,000 rows) and treats a full
+-- 30th page as a partial read: bills every few months are then not saved.
+-- Until this migration is applied the app reads my_recent_transactions as
+-- before, and treats its 5,000th row as a partial read the same way.
+create or replace function public.my_recent_transactions_page(
+  p_days integer,
+  p_before_posted_on date default null,
+  p_after_transaction_id text default null
+)
+returns table (
+  transaction_id text,
+  account_id text,
+  posted_on date,
+  -- Plaid's sign: positive is money out, negative is money in, in cents
+  amount_cents bigint,
+  pending boolean,
+  category text,
+  category_detailed text,
+  merchant_name text,
+  description text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select t.transaction_id, t.account_id, t.posted_on, t.amount_cents, t.pending,
+         t.category, t.category_detailed, t.merchant_name, t.description
+  from plaid.transactions t
+  where t.student_id = auth.uid()
+    and p_days is not null
+    and t.posted_on >= current_date - least(greatest(p_days, 1), 730)
+    and (p_before_posted_on is null
+      or t.posted_on < p_before_posted_on
+      or (t.posted_on = p_before_posted_on and t.transaction_id > coalesce(p_after_transaction_id, '')))
+  order by t.posted_on desc, t.transaction_id
+  limit 1000;
+$$;
+
+revoke execute on function public.my_recent_transactions_page(integer, date, text) from public, anon;
+grant execute on function public.my_recent_transactions_page(integer, date, text) to authenticated;

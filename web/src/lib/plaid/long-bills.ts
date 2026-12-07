@@ -41,10 +41,13 @@ export async function readLongBills(student: Student): Promise<{ ok: true; value
 }
 
 // Up to 2 years of the student's own rows, newest first, in pages of 1,000
-// (recentTransactions; the function itself answers 5,000 at most).
-async function twoYears(student: Student): Promise<RecurringTransaction[] | null> {
+// (recentTransactions). "partial" when the read stopped at its cap (Dec 8:
+// 5,000 rows before the keyset read, 30,000 after): bills found in part of
+// the 2 years could be wrong, so nothing is saved and the last save stays.
+async function twoYears(student: Student): Promise<RecurringTransaction[] | null | "partial"> {
   const read = await recentTransactions(student, LONG_READ_DAYS);
-  return read.ok ? read.value : null;
+  if (!read.ok) return null;
+  return read.partial ? "partial" : read.value;
 }
 
 type Saver = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string } | null }> };
@@ -53,7 +56,7 @@ function serverSaver(serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.tri
   return serviceRoleKey ? (createServiceClient(serviceRoleKey) as unknown as Saver) : null;
 }
 
-export type LongBillsOutcome = "saved" | "fresh" | "missing" | "not_configured" | "failed";
+export type LongBillsOutcome = "saved" | "fresh" | "missing" | "not_configured" | "partial" | "failed";
 
 // Finds the student's bills every few months again and saves them, unless
 // they were found in the last LONG_BILLS_EVERY_HOURS (`force`: a new link).
@@ -76,6 +79,10 @@ export async function refreshLongBills(
     if (rows === null) {
       console.warn(JSON.stringify({ event: "long_bills_read_failed", read: "transactions" }));
       return "failed";
+    }
+    if (rows === "partial") {
+      console.warn(JSON.stringify({ event: "long_bills_read_partial" }));
+      return "partial";
     }
     const bills = findLongCycleBills(rows, today, saved.value.bills);
     const { error } = await server.rpc("save_long_cycle_bills", { p_student_id: student.studentId, p_bills: bills });

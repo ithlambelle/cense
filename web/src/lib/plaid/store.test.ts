@@ -48,6 +48,18 @@ function student(rpc: (name: string, args?: Record<string, unknown>) => { data: 
   // An rpc answers as PostgREST does: the rows in the range asked for, never
   // more than max_rows (1,000) a request, whatever the list's length.
   const call = (name: string, args?: Record<string, unknown>) => {
+    // The keyset read (Dec 8): the same rows as my_recent_transactions, newest
+    // first with ties by id, 1,000 after the cursor.
+    if (name === "my_recent_transactions_page") {
+      const all = rpc("my_recent_transactions", { p_days: args?.p_days });
+      if (all.error || !Array.isArray(all.data)) return Promise.resolve(all);
+      type R = { posted_on: string; transaction_id: string };
+      const sorted = [...(all.data as R[])].sort((a, b) => b.posted_on.localeCompare(a.posted_on) || a.transaction_id.localeCompare(b.transaction_id));
+      const before = args?.p_before_posted_on as string | null;
+      const after = (args?.p_after_transaction_id as string | null) ?? "";
+      const rows = sorted.filter((row) => before === null || row.posted_on < before || (row.posted_on === before && row.transaction_id > after));
+      return Promise.resolve({ data: rows.slice(0, 1000), error: null });
+    }
     let range: [number, number] = [0, 999];
     const builder = {
       order: () => builder,

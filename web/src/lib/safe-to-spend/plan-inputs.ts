@@ -194,6 +194,8 @@ export function countedAccountIds(accounts: readonly (Pick<BalanceRow, "kind" | 
 
 // my_transactions() rows (bigint amounts may arrive as strings).
 export type MyTransactionRow = {
+  // Read once by it across pages (pages.ts, Dec 8).
+  transaction_id?: string;
   posted_on: string;
   amount_cents: number | string;
   category: string | null;

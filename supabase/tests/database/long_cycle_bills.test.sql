@@ -2,12 +2,13 @@
 -- by the server after a sync (20261207120000_long_cycle_bills.sql): a student
 -- reads only their own row and writes none; only the service role saves, and
 -- only well-formed bills for a student with a linked bank; the row goes with
--- the bank data. One transaction, rolled back at the end.
+-- the bank data. And the keyset read of recent transactions (Dec 8). One
+-- transaction, rolled back at the end.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(18);
+select plan(24);
 
 -- ana has two banks, ben one, nobank none.
 insert into auth.users (id, email) values
@@ -73,6 +74,27 @@ select pg_temp.as_student('f4000000-0000-4000-8000-000000000002');
 select is((select count(*)::int from public.long_cycle_bills), 1, 'ben sees one row: his own');
 select throws_ok($$insert into public.long_cycle_bills (student_id) values ('f4000000-0000-4000-8000-000000000002')$$, '42501', null, 'a student cannot write a row');
 select throws_ok($$select public.save_long_cycle_bills('f4000000-0000-4000-8000-000000000002', '[]'::jsonb)$$, '42501', null, 'nor call the save');
+reset role;
+
+-- my_recent_transactions_page (Dec 8): own rows, newest first with ties by
+-- id, 1,000 a call, each page after the last row of the one before.
+insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name, description) values
+  ('f4000000-0000-4000-8000-000000000001', 'item-long-ana-1', 'a-3', 'acc', current_date - 1, 500, false, 'FOOD_AND_DRINK', null, 'Cafe', null),
+  ('f4000000-0000-4000-8000-000000000001', 'item-long-ana-1', 'a-1', 'acc', current_date - 1, 600, false, 'FOOD_AND_DRINK', null, 'Cafe', null),
+  ('f4000000-0000-4000-8000-000000000001', 'item-long-ana-1', 'a-2', 'acc', current_date - 400, 60000, false, 'GENERAL_SERVICES', 'GENERAL_SERVICES_INSURANCE', 'Geico', null),
+  ('f4000000-0000-4000-8000-000000000001', 'item-long-ana-1', 'a-old', 'acc', current_date - 800, 60000, false, 'GENERAL_SERVICES', 'GENERAL_SERVICES_INSURANCE', 'Geico', null),
+  ('f4000000-0000-4000-8000-000000000002', 'item-long-ben', 'b-1', 'acc', current_date - 1, 700, false, 'FOOD_AND_DRINK', null, 'Cafe', null);
+select ok(not has_function_privilege('anon', 'public.my_recent_transactions_page(integer,date,text)', 'execute')
+  and has_function_privilege('authenticated', 'public.my_recent_transactions_page(integer,date,text)', 'execute'), 'students may read their pages, anon may not');
+select is((select proconfig from pg_proc where oid = 'public.my_recent_transactions_page(integer,date,text)'::regprocedure), array['search_path=""'], 'the read has an empty search path');
+select pg_temp.as_student('f4000000-0000-4000-8000-000000000001');
+select is((select array_agg(transaction_id) from public.my_recent_transactions_page(730)), array['a-1', 'a-3', 'a-2'],
+  'the first page: newest first, ties by id, own rows inside 2 years only');
+select is((select array_agg(transaction_id) from public.my_recent_transactions_page(730, current_date - 1, 'a-1')), array['a-3', 'a-2'],
+  'the next page starts after the last row read, on the same day too');
+select is((select array_agg(transaction_id) from public.my_recent_transactions_page(730, current_date - 400, 'a-2')), null::text[],
+  'after the last row: nothing');
+select is((select count(*)::int from public.my_recent_transactions_page(null)), 0, 'no window, no rows');
 reset role;
 
 -- It goes with the bank data: one bank disconnected clears the row (its

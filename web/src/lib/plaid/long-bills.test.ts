@@ -16,10 +16,17 @@ const NOW = Date.parse("2026-12-07T15:00:00Z");
 
 type Row = { bills: unknown; checked_at: string } | null;
 // The student's client: one row (or an error) for long_cycle_bills, and pages
-// of my_recent_transactions, each read noted with its range.
-function student(saved: { data: Row; error: { code: string } | null }, pages: unknown[][] = [[]]) {
+// of recent transactions: by keyset (my_recent_transactions_page, Dec 8),
+// each call's arguments noted, or, with keyset false (not applied yet),
+// my_recent_transactions by offset, each read noted with its range.
+function student(saved: { data: Row; error: { code: string } | null }, pages: unknown[][] = [[]], keyset = true) {
   const ranges: [number, number][] = [];
-  const rpc = vi.fn(() => {
+  const keysets: unknown[] = [];
+  const rpc = vi.fn((name: string, args?: unknown) => {
+    if (name === "my_recent_transactions_page") {
+      keysets.push(args);
+      return Promise.resolve(keyset ? { data: pages[keysets.length - 1] ?? [], error: null } : { data: null, error: { code: "PGRST202", message: "not found" } });
+    }
     let range: [number, number] = [0, 999];
     const builder = {
       order: () => builder,
@@ -36,7 +43,7 @@ function student(saved: { data: Row; error: { code: string } | null }, pages: un
     const chain = { select: () => chain, eq: () => chain, maybeSingle: () => Promise.resolve(saved) };
     return chain;
   });
-  return { student: { studentId: "s1", email: null, supabase: { from, rpc } } as unknown as Student, rpc, from, ranges };
+  return { student: { studentId: "s1", email: null, supabase: { from, rpc } } as unknown as Student, rpc, from, ranges, keysets };
 }
 const server = (error: { code: string } | null = null) => ({ rpc: vi.fn(async () => ({ data: true, error })) });
 const geico = (posted_on: string, n: number) => ({
@@ -81,13 +88,34 @@ describe("refreshLongBills", () => {
     const s = student({ data: { bills: [SAVED_BILL], checked_at: new Date(NOW - 21 * 3_600_000).toISOString() }, error: null }, [filler, [geico("2026-01-14", 1), geico("2025-01-15", 2)]]);
     const save = server();
     expect(await refreshLongBills(s.student, { now: NOW, today: "2026-12-07", server: save })).toBe("saved");
-    expect(s.rpc).toHaveBeenCalledWith("my_recent_transactions", { p_days: 730 });
-    expect(s.ranges).toEqual([[0, 999], [1000, 1999]]);
+    // By keyset: the second page starts after the first page's last row.
+    expect(s.keysets).toEqual([
+      { p_days: 730, p_before_posted_on: null, p_after_transaction_id: null },
+      { p_days: 730, p_before_posted_on: "2026-11-01", p_after_transaction_id: "g1099" },
+    ]);
     // Same cycle as saved: since stays Dec 7.
     expect(save.rpc).toHaveBeenCalledWith("save_long_cycle_bills", { p_student_id: "s1", p_bills: [SAVED_BILL] });
     // force: even right after the last reading.
     const fresh = student({ data: { bills: [], checked_at: new Date(NOW - 60_000).toISOString() }, error: null });
     expect(await refreshLongBills(fresh.student, { force: true, now: NOW, today: "2026-12-07", server: server() })).toBe("saved");
+  });
+
+  // Audit, Dec 8: the read stopped at 5,000 rows and said ok, so bills were
+  // found in a cut list and saved.
+  it("a read cut at its cap is partial: nothing saved, the last save stays", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const full = (page: number) => Array.from({ length: 1000 }, (_, n) => ({ ...geico("2026-11-01", page * 1000 + n), merchant_name: `Shop ${page}-${n}` }));
+    const older = { data: { bills: [SAVED_BILL], checked_at: new Date(NOW - 21 * 3_600_000).toISOString() }, error: null };
+    // 30 full pages by keyset (30,000 rows): partial.
+    const save = server();
+    expect(await refreshLongBills(student(older, Array.from({ length: 30 }, (_, page) => full(page))).student, { now: NOW, today: "2026-12-07", server: save })).toBe("partial");
+    expect(save.rpc).not.toHaveBeenCalled();
+    // Not applied yet: my_recent_transactions as before, by offset, and its 5,000th row means partial.
+    const old = student(older, Array.from({ length: 5 }, (_, page) => full(page)), false);
+    expect(await refreshLongBills(old.student, { now: NOW, today: "2026-12-07", server: save })).toBe("partial");
+    expect(old.rpc).toHaveBeenCalledWith("my_recent_transactions", { p_days: 730 });
+    expect(save.rpc).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("function missing, no service key, or a failed save: skipped, never thrown", async () => {
