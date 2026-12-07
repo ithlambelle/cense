@@ -18,6 +18,10 @@ import { cn } from "@/lib/utils";
 
 import styles from "./connect-view.module.css";
 
+// Plaid's End User Privacy Policy, linked before Link opens (Plaid's launch
+// checklist: give any notice its policy needs; Ben, Dec 4).
+const PLAID_END_USER_PRIVACY_URL = "https://plaid.com/legal/#end-user-privacy-policy";
+
 const FAILED = "The bank connection didn’t finish. Please try again.";
 const UNAVAILABLE = "We couldn’t open Plaid. Check your connection, then try again.";
 
@@ -78,8 +82,11 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
     <div className="flex min-h-dvh justify-center bg-background">
       <div className="flex w-full max-w-phone flex-col">
         {/* App header (821:9651): Penny's small avatar (371:3344) on the light
-            blue tint, as drawn, with no back arrow: Skip for now leaves. */}
-        <header className="box-content flex h-12 items-center px-6 pt-8">
+            blue tint, as drawn, with no back arrow: Skip for now leaves.
+            On short screens (600px tall or less) the space above it and
+            between the rows tightens, so Link your bank is wholly on a
+            320x568 screen; taller screens are as drawn. */}
+        <header className="box-content flex h-12 items-center px-6 pt-8 [@media(max-height:600px)]:pt-4">
           <Image
             src="/mascot/astro-pig/avatar.png"
             alt=""
@@ -93,7 +100,7 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
           <h1 className="font-heading text-h1 font-medium text-navy">{SAFE_TO_SPEND_COPY.connectTitle}</h1>
           <p className="text-body-m text-indigo-black">{SAFE_TO_SPEND_COPY.connectBody}</p>
           {/* Three List rows, Divider, no chevron (371:3199). */}
-          <ul aria-label="What Cense reads and keeps" className="flex flex-col gap-4">
+          <ul aria-label="What Cense reads and keeps" className="flex flex-col gap-4 [@media(max-height:600px)]:gap-2">
             {SAFE_TO_SPEND_COPY.consent.map((row) => (
               <li key={row.title} className="flex items-center gap-3 border-b border-off-white py-3.5">
                 <ListRowText title={row.title} subtitle={row.body} />
@@ -129,6 +136,20 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
               type, so the rest of the frame is as drawn. */}
           <div className="flex flex-col text-[13px] leading-[18px] text-indigo-black/70">
             <p>{SAFE_TO_SPEND_COPY.securedBy}</p>
+            {/* Who takes the bank sign-in (Ben, Dec 4), and Plaid's End User
+                Privacy Policy in the frame's Privacy Policy slot (Plaid's launch
+                checklist). Here, under the button, so they never push it down. */}
+            <p>{SAFE_TO_SPEND_COPY.connectTrust}</p>
+            <p>
+              <a
+                href={PLAID_END_USER_PRIVACY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {SAFE_TO_SPEND_COPY.plaidPrivacy}
+              </a>
+            </p>
             <p className="flex items-center gap-2">
               <PreviewLabel className="leading-[18px]" />
               {sandbox ? <span>{SAFE_TO_SPEND_COPY.sandboxNote}</span> : null}
