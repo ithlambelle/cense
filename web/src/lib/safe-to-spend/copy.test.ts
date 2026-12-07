@@ -105,6 +105,15 @@ describe("the headline names overspending", () => {
     expect(zero.dailyCents).toBe(0);
     expect(planHeadline(zero)).toBe("Lowered by $1,001 you spent over pace this month");
   });
+  it("$0 because the pay found on the 1st did not cover the bills: says so, never From your pay", () => {
+    // Pay found as of Dec 1: $250 a month, rent $300: this month's pace $0.
+    // Today a $500 paycheck is found every two weeks (today's pace 2,302¢), counted from the 1st.
+    const mom: IncomeStream = { name: "Job", familySupport: false, amountCents: 25_000, cadence: "monthly", nextDate: "2027-01-01" };
+    const result = plan({ accounts: [cash(500_000)], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 30_000, dueDay: 2 }], income: [{ ...job("2026-12-11"), countedFrom: "2026-11-20" }], monthIncome: [mom], spentThisMonthCents: 0 });
+    expect(result).toMatchObject({ dailyCents: 0, rollover: { paceDailyCents: 0 } });
+    expect(planHeadline(result)).toBe("Bills and savings are more than your pay");
+  });
+
   it("on the month's last day, and under a dollar over: the cents", () => {
     // Dec 31: 3,289 × 30 = 98,670¢ of pace before today; $987 spent is 30¢
     // over: (101,959 − 98,700) ÷ 1 = $32.59, the pace or more: From your pay.

@@ -356,6 +356,10 @@ export function planHeadline(plan: SafeToSpendPlan): string {
   if (plan.limitedBy === "safety") return protectingLine(plan) ?? PLAN_COPY.fromPay;
   if (leastZero(plan)) return PLAN_COPY.leastZero;
   if (overIncome(plan) || plan.leftMonthlyCents <= 0) return PLAN_COPY.overIncome;
+  // This month is priced at the pay found on the 1st (plan.ts, step 8): when
+  // that pay did not cover the bills, the number is $0 even if today's pay
+  // would (audit, Dec 8: simA, "From your pay" over $0).
+  if (plan.dailyCents === 0 && plan.rollover?.paceDailyCents === 0 && plan.rollover.paceFrom === null) return PLAN_COPY.overIncome;
   // Spending over the pace or the cushion is what holds the number under
   // the pace: say so, never "From your pay" (Dec 8: not over a $0 either).
   return overspentHeadline(plan) ?? cushionLine(plan) ?? PLAN_COPY.fromPay;
