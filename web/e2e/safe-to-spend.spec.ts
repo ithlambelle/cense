@@ -943,8 +943,10 @@ for (const size of [
     await fits("home invite");
     await page.goto("/safe-to-spend/connect");
     await fits("connect");
+    // Wholly on screen, not just a pixel of it, down to 320x568 (the screen
+    // tightens its spacing at short heights).
     const connect = page.getByRole("button", { name: "Link your bank" });
-    await expect(connect).toBeInViewport();
+    await expect(connect).toBeInViewport({ ratio: 1 });
     await connect.click();
     await expect(page.getByRole("heading", { level: 1, name: "Here’s what we found" })).toBeVisible();
     await fits("reading your bank");
