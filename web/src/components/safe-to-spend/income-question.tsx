@@ -15,7 +15,7 @@
 // (Ben: monitor the "No" answers) carry the question, the answer, the place
 // and the payroll cue only, never the payer or an amount.
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { QuietCard } from "@/components/safe-to-spend/parts";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ import { ErrorMessage } from "@/components/ui/error-message";
 import { SENSITIVE, track } from "@/lib/analytics";
 import { savePaycheckAnswer, type SafeToSpendData } from "@/lib/api-client/safe-to-spend";
 import { safeToSpendIncomePath, signInPath, ROUTES } from "@/lib/routes";
-import { averageBelowLine, FREQUENCY_LABELS, INCOME_COPY, paycheckLine } from "@/lib/safe-to-spend/copy";
+import { averageBelowLine, FREQUENCY_LABELS, INCOME_COPY, paycheckLine, savedAnswerLine } from "@/lib/safe-to-spend/copy";
 import { FREQUENCY_ANSWERS, type PaycheckAnswer } from "@/lib/safe-to-spend/income-questions";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { cn } from "@/lib/utils";
@@ -34,7 +34,27 @@ type Question = NonNullable<Income["paycheckQuestion"]>;
 type Place = "home" | "your_money";
 
 export function IncomeQuestion({ income, place }: { income: Income; place: Place }) {
-  if (income.paycheckQuestion) return <PaycheckQuestion key={income.paycheckQuestion.key} question={income.paycheckQuestion} place={place} />;
+  // What was just saved (Dec 8): the card goes once the page reads the number
+  // again, so focus moves to this line, which stays.
+  const [saved, setSaved] = useState<string | null>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (saved) status.current?.focus();
+  }, [saved]);
+  return (
+    <>
+      {saved ? (
+        <p ref={status} role="status" tabIndex={-1} className={cn(SENSITIVE, "text-body-s text-indigo-black outline-none")}>
+          {saved}
+        </p>
+      ) : null}
+      <IncomeCard income={income} place={place} onSaved={setSaved} />
+    </>
+  );
+}
+
+function IncomeCard({ income, place, onSaved }: { income: Income; place: Place; onSaved: (line: string) => void }) {
+  if (income.paycheckQuestion) return <PaycheckQuestion key={income.paycheckQuestion.key} question={income.paycheckQuestion} place={place} onSaved={onSaved} />;
   if (income.irregular && income.leastMonthlyCents === null) {
     return <QuietCard title={INCOME_COPY.promptTitle} body={INCOME_COPY.promptBody} action={{ href: safeToSpendIncomePath("home"), label: INCOME_COPY.promptAction }} />;
   }
@@ -73,10 +93,11 @@ export function firstViewToday(key: string, now = new Date()): boolean {
   return true;
 }
 
-function PaycheckQuestion({ question, place }: { question: Question; place: Place }) {
+function PaycheckQuestion({ question, place, onSaved }: { question: Question; place: Place; onSaved: (line: string) => void }) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const titleId = useId();
+  const lineId = useId();
   const [pending, setPending] = useState<PaycheckAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,6 +113,7 @@ function PaycheckQuestion({ question, place }: { question: Question; place: Plac
     if (!isMounted()) return;
     if (outcome.kind === "ok") {
       track("paycheck_question_answered", { question: question.kind, answer: choice, place, cue: question.cue });
+      onSaved(savedAnswerLine(question.name, choice));
       router.refresh();
       return;
     }
@@ -106,24 +128,27 @@ function PaycheckQuestion({ question, place }: { question: Question; place: Plac
   const title = question.kind === "confirm" ? INCOME_COPY.confirmTitle : INCOME_COPY.frequencyTitle;
   return (
     // The payer and amount are from the bank: masked in session replay.
-    <QuietCard title={title} titleId={titleId} body={<span className={SENSITIVE}>{paycheckLine(question)}</span>}>
+    // The group is named by the question and described by the payer line, so
+    // a screen reader hears both (Dec 8). A button being saved stays focused,
+    // busy, never disabled; a second tap while one saves does nothing.
+    <QuietCard title={title} titleId={titleId} body={<span id={lineId} className={SENSITIVE}>{paycheckLine(question)}</span>}>
       {question.kind === "confirm" ? (
-        <div role="group" aria-labelledby={titleId} className="grid grid-cols-2 gap-3">
-          <Button type="button" chevron={false} pending={pending === "yes"} disabled={pending !== null} onClick={() => answer("yes")}>
+        <div role="group" aria-labelledby={titleId} aria-describedby={lineId} className="grid grid-cols-2 gap-3">
+          <Button type="button" chevron={false} pending={pending === "yes"} onClick={() => answer("yes")}>
             {INCOME_COPY.yes}
           </Button>
-          <Button type="button" variant="outline" pending={pending === "no"} disabled={pending !== null} onClick={() => answer("no")}>
+          <Button type="button" variant="outline" pending={pending === "no"} onClick={() => answer("no")}>
             {INCOME_COPY.no}
           </Button>
         </div>
       ) : (
-        <div role="group" aria-labelledby={titleId} className={cn("flex flex-col gap-3")}>
+        // Plain buttons: each answers at once, so none is a toggle (Dec 8).
+        <div role="group" aria-labelledby={titleId} aria-describedby={lineId} className={cn("flex flex-col gap-3")}>
           {FREQUENCY_ANSWERS.map((choice) => (
             <ChoiceCard
               key={choice}
               state={pending === choice ? "selected" : "default"}
-              aria-pressed={pending === choice}
-              disabled={pending !== null}
+              aria-busy={pending === choice || undefined}
               onClick={() => answer(choice)}
             >
               {FREQUENCY_LABELS[choice]}

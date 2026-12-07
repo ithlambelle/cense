@@ -67,6 +67,47 @@ describe("Is this your paycheck?", () => {
   });
 });
 
+// Audit, Dec 8: accessibility.
+describe("for screen readers and keyboards", () => {
+  it("the answers' group is named by the question and described by the payer line", () => {
+    render(<IncomeQuestion income={income(CONFIRM)} place="home" />);
+    const group = screen.getByRole("group", { name: "Is this your paycheck?" });
+    const line = document.getElementById(group.getAttribute("aria-describedby") ?? "");
+    expect(line?.textContent).toBe("Campus Cafe, $480 every two weeks");
+  });
+
+  it("the button being saved keeps focus, busy, never disabled; a second tap does nothing", async () => {
+    let finish: (value: unknown) => void = () => {};
+    savePaycheckAnswer.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    render(<IncomeQuestion income={income(CONFIRM)} place="home" />);
+    const yes = screen.getByRole("button", { name: "Yes" }) as HTMLButtonElement;
+    yes.focus();
+    await act(async () => fireEvent.click(yes));
+    expect(yes.getAttribute("aria-busy")).toBe("true");
+    expect(yes.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(yes);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "No" })));
+    expect(savePaycheckAnswer).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ kind: "ok", data: {} }));
+  });
+
+  it("once saved, focus moves to a line that says what was saved, masked for replay", async () => {
+    render(<IncomeQuestion income={income(CONFIRM)} place="home" />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "No" })));
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Saved: Campus Cafe is not your paycheck.");
+    expect(status.className).toContain("ph-sensitive");
+    expect(document.activeElement).toBe(status);
+  });
+
+  it("how often: plain buttons, never toggles", async () => {
+    render(<IncomeQuestion income={income(FREQUENCY)} place="home" />);
+    for (const button of within(screen.getByRole("group")).getAllByRole("button")) expect(button.hasAttribute("aria-pressed")).toBe(false);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Not sure" })));
+    expect(screen.getByRole("status").textContent).toBe("Saved: we’ll learn how often Acme pays.");
+  });
+});
+
 // Audit, Dec 8: the view was sent on every mount, so Home and Your money,
 // every visit, each counted the same question again.
 describe("the view is counted once a question a day", () => {

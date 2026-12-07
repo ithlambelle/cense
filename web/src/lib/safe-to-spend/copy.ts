@@ -445,6 +445,15 @@ export function aboveAverageLine(averageCents: number): string {
   return `That’s more than your average. Enter ${moneyAmount(averageCents)} or less.`;
 }
 
+// What was saved, said where the question was, with focus on it (Dec 8):
+// "Saved: Campus Cafe is your paycheck.", "Saved: Acme, every two weeks."
+export function savedAnswerLine(name: string, answer: "yes" | "no" | "weekly" | "biweekly" | "semimonthly" | "monthly" | "not_sure"): string {
+  if (answer === "yes") return `Saved: ${name} is your paycheck.`;
+  if (answer === "no") return `Saved: ${name} is not your paycheck.`;
+  if (answer === "not_sure") return `Saved: we’ll learn how often ${name} pays.`;
+  return `Saved: ${name}, ${FREQUENCY_LABELS[answer].toLowerCase()}.`;
+}
+
 // "No set payday?" once the 3-month average is below the saved answer
 // (Dec 8): the average is what counts until the student updates it.
 export function averageBelowLine(averageCents: number): string {
