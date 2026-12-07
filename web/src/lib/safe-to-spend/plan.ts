@@ -71,20 +71,25 @@
 //    carry the student through the look-ahead at the pace (the walk's slack
 //    is below $0), the shortfall is the cushion to build. It is set aside a
 //    little each day, like the savings goal, from the month's spending money:
-//    aggressively, the shortfall ÷ the days left in this month, but never more
-//    than half the pace a day (CUSHION_MAX_SHARE), so the number never
-//    collapses. It is ready on the day it fills at that rate (readyBy), which
-//    is after this month's end when the half-pace cap binds. Not "the
+//    the shortfall ÷ the look-ahead's days (35 at least), never more than
+//    half the pace a day (CUSHION_MAX_SHARE), so the number never collapses.
+//    It is ready on the day it fills at that rate (readyBy). Not "the
 //    shortfall ÷ 30.4" each day: that would set aside 1/30.4 of what is left
-//    every day, so the cushion would never be done and its date would move a
-//    day later every day. Not a fixed month end either (the first rule, Dec
-//    7): its date jumped from Jan 31 to Dec 31 when a student had more cash,
-//    so $200 gave $15.57 a day where $150 gave $18.50. With this rule more
-//    cash is a smaller cushion, a smaller or equal amount a day and a higher
-//    or equal number, always. The slack is worked out from the real cash
-//    each day, so money not spent closes the gap on its own, and a cushion
-//    built is never spent by the rollover (step 6). The look-ahead still caps
-//    the number.
+//    every day, so the cushion would never be done. Not a fixed month end
+//    (the first rule, Dec 7): its date jumped from Jan 31 to Dec 31 when a
+//    student had more cash, so $200 gave $15.57 a day where $150 gave
+//    $18.50. Not the days left in this month (the second, audit of Dec 8):
+//    on the month's last day the whole shortfall, capped at half the pace,
+//    was taken in one day and a thirtieth of it the next, so the number fell
+//    by half on the 31st with nothing spent; and spread over fewer days than
+//    the shortfall is measured over, a higher pace added more to the cushion
+//    than to the pace, so more pay lowered the number. Over the window it is
+//    measured on, more cash is a smaller cushion and more pay at most a cent
+//    a day more of it: the number never falls with either. The slack is
+//    worked out from the real cash each day, at the month's pace in whole
+//    cents, so money not spent closes the gap on its own, and a cushion built
+//    is never spent by the rollover (step 6). The look-ahead still caps the
+//    number.
 // 8. This month's spending money is set on the 1st (Dec 7). The pay estimate
 //    moves when a paycheck lands (the second lowest of the last 62 days is a
 //    different paycheck after each one), and the rollover in step 6 priced the
@@ -169,6 +174,13 @@ export const BEYOND_CUSHION_MIN_CENTS = 100;
 export const CUSHION_MAX_SHARE = 0.5;
 // A shortfall under this is rounding, not a cushion to build.
 export const CUSHION_MIN_CENTS = 100;
+// The cushion's shortfall is spread over the look-ahead's days, never fewer
+// than this (audit, Dec 8): spread over the days left in the month, it was
+// the whole shortfall on the 31st and a thirtieth of it on the 1st, so the
+// number fell by half on the month's last days with nothing spent; and a
+// higher pace (more pay, a higher answer) could take more off the number
+// than it added.
+export const CUSHION_SPREAD_DAYS = LOOKAHEAD_DAYS;
 // Past a year at half the pace, the cushion is built at that rate with no date.
 const CUSHION_MAX_DAYS = 366;
 
@@ -984,22 +996,25 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     net += (moneyIn.get(date) ?? 0) - (dueOn.get(date) ?? []).reduce((sum, due) => sum + due.amountCents, 0) - aside;
     const most = (start + net) / (d + 1);
     if (most <= safest) [safest, tightest] = [most, d];
-    if (monthPaceExact !== null) slack = Math.min(slack, start + net - (d + 1) * monthPaceExact);
+    // At the month's pace in whole cents, the pace the number is priced at
+    // (Dec 8): a pace that moves by less than a cent never moves the cushion
+    // or what is kept for bills, and a cent more moves each by at most a cent a day.
+    if (monthPaceExact !== null) slack = Math.min(slack, start + net - (d + 1) * floorCents(monthPaceExact));
   }
   const safetyDailyCents = floorCents(Math.max(0, safest));
   const heldInWindowCents = datedInWindow + Math.ceil(setAside - 1e-9);
 
-  // 4. The bill cushion (step 7 above): the shortfall ÷ the days left in this
-  // month, at most half the pace a day, ready the day it fills at that rate.
-  // Both parts only fall as cash rises, so more cash never lowers the number.
+  // 4. The bill cushion (step 7 above): the shortfall ÷ the look-ahead's
+  // days (CUSHION_SPREAD_DAYS at least), at most half the pace a day, ready
+  // the day it fills at that rate. More cash only lowers the shortfall; a
+  // cent more pace adds at most the window's days to it, so at most a cent a
+  // day to the cushion: more money never lowers the number.
   let cushion: Cushion | null = null;
   if (monthPaceExact !== null && slack < 0) {
     const neededCents = Math.ceil(-slack - 1e-6);
-    const capCents = floorCents(CUSHION_MAX_SHARE * monthPaceExact);
+    const capCents = Math.floor(CUSHION_MAX_SHARE * floorCents(monthPaceExact));
     if (neededCents >= CUSHION_MIN_CENTS && capCents >= 1) {
-      const [cushionYear, cushionMonth, cushionDay] = ymd(today);
-      const monthDaysLeft = Number(dayInMonth(cushionYear, cushionMonth, 31).slice(8)) - cushionDay + 1;
-      const dailyCents = Math.min(capCents, Math.ceil(neededCents / monthDaysLeft));
+      const dailyCents = Math.min(capCents, Math.ceil(neededCents / Math.max(CUSHION_SPREAD_DAYS, windowDays)));
       const days = Math.ceil(neededCents / dailyCents);
       cushion = { neededCents, dailyCents, readyBy: days > CUSHION_MAX_DAYS ? null : addDays(today, days - 1) };
     }

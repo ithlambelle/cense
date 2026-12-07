@@ -185,15 +185,17 @@ describe("a bill every few months in safe to spend", () => {
   });
 
   it("more cash never lowers the number (review of phase 2, Dec 7: $150 gave $18.50, $200 gave $15.57)", () => {
-    // $150: at the pace (2,960.5¢) the cash is lowest Jan 21 at −$400.66, a
-    // cushion: 40,066 ÷ 25 days left in December = 1,602.6, over half the
-    // pace (1,480¢), so 1,480¢ a day, ready Jan 3 (27.1 → 28 days). 2,960 −
-    // 1,480 = 1,480¢. The fixed month end gave Jan 31 here and $18.50.
+    // $150: at the pace (2,960¢) the cash is lowest Jan 21 (day 46): 15,000 +
+    // 150,000 − 60,000 − 54 × 164.47 (the goal, and Geico's next cycle from
+    // Jan 14) − 46 × 2,960 = −40,041.4¢, a cushion: 40,042 ÷ 47 days to Jan
+    // 22 = 851.96 → 852¢ a day, ready Jan 22. 2,960 − 852 = 2,108¢; the
+    // look-ahead, 96,118 ÷ 46 = 2,089.5 → 2,089¢, is lower. (The fixed month
+    // end gave $18.50; the days left in December, $14.80.)
     const low = avery([geico("2026-12-07")], { accounts: [{ kind: "cash", counted: true, balanceCents: 15_000 }], savingsMonthlyCents: 5_000 });
-    expect(low).toMatchObject({ dailyCents: 1_480, limitedBy: "pace", cushion: { neededCents: 40_066, dailyCents: 1_480, readyBy: "2027-01-03" } });
-    // $200: 35,066 ÷ 25 = 1,402.6 → 1,403¢, ready Dec 31. 2,960 − 1,403 = 1,557¢.
+    expect(low).toMatchObject({ dailyCents: 2_089, limitedBy: "safety", cushion: { neededCents: 40_042, dailyCents: 852, readyBy: "2027-01-22" } });
+    // $200: 35,042 ÷ 47 = 745.6 → 746¢; the look-ahead 101,118 ÷ 46 = 2,198.2 → 2,198¢.
     const more = avery([geico("2026-12-07")], { accounts: [{ kind: "cash", counted: true, balanceCents: 20_000 }], savingsMonthlyCents: 5_000 });
-    expect(more).toMatchObject({ dailyCents: 1_557, limitedBy: "pace", cushion: { neededCents: 35_066, dailyCents: 1_403, readyBy: "2026-12-31" } });
+    expect(more).toMatchObject({ dailyCents: 2_198, limitedBy: "safety", cushion: { neededCents: 35_042, dailyCents: 746, readyBy: "2027-01-22" } });
   });
 
   it("a bill every 3 months: a third of it a month", () => {

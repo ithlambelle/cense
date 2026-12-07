@@ -247,10 +247,11 @@ describe("How it adds up, v2", () => {
     // This month's side first: Dec 1 to 30 had 30 × $13.48 = $404.40 of pace
     // and $300 was spent, so $104.40 went unspent, but rent on Jan 1 needs it
     // (the cash is short of the pace through Jan 7), so it is kept for bills,
-    // not rolled over. The cash at the pace is lowest Jan 7 at −$61.05
-    // (56,000 − 50,000 − 8 × (1,348.68 + 164.47)), a $61.06 bill cushion; one
-    // day is left in December, so half the pace, $6.74 a day, for Dec 31:
-    // $417.88 − $300 − $104.40 − $6.74 = $6.74. The look-ahead under it is
+    // not rolled over. The cash at the pace is lowest Jan 7 at −$61.00
+    // (56,000 − 50,000 − 8 × (1,348 + 164.47)), a $61 bill cushion over the
+    // 37 days to Feb 5: 6,100 ÷ 37 = 164.9 → $1.65 a day (Dec 8; before, one
+    // day left in December made it half the pace, $6.74), for Dec 31:
+    // $417.88 − $300 − $104.40 − $1.65 = $11.83. The look-ahead under it is
     // lower, so it is the number.
     expect(amounts().slice(-13)).toEqual([
       { label: "Your paceLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
@@ -258,8 +259,8 @@ describe("How it adds up, v2", () => {
       { label: "Spending money$13.48 a day × 31 days", value: "$417.88" },
       { label: "Spent so far", value: "−$300" },
       { label: "Kept for bills", value: "−$104.40" },
-      { label: "Bill cushion$6.74 a day × 1 day", value: "−$6.74" },
-      { label: "Left for 1 day", value: "$6.74" },
+      { label: "Bill cushion$1.65 a day × 1 day", value: "−$1.65" },
+      { label: "Left for 1 day", value: "$11.83" },
       { label: "Your cash through Jan 7", value: "Your cash through Jan 7" },
       { label: "Everyday cash", value: "$560" },
       { label: "Bills due", value: "−$500" },
@@ -270,25 +271,29 @@ describe("How it adds up, v2", () => {
   });
 
   it("a bill cushion: the pace, less the cushion a day, is the number (spending not read)", () => {
-    // Casey (plan.test.ts): $1,000 on the 1st, rent $700 on the 1st, phone $40
-    // on the 10th, $900 on Oct 31: pace $8.55, cushion $110.27, one day left
-    // in October, so half the pace, $4.27 a day, ready Nov 25: $8.55 − $4.27 = $4.28.
+    // Casey (plan.test.ts) on Nov 11: $1,000 on the 1st, rent $700 on the
+    // 1st and phone $40 on the 10th both paid, $170: pace $8.55; the cash at
+    // the pace is $6.05 short on Dec 31, over the 52 days to Jan 1: 12¢ a
+    // day, ready Dec 31. $8.55 − $0.12 = $8.43.
     const bills: BillAnswer[] = [{ bill: "rent", coveredBy: "me", monthlyCents: 70000, dueDay: 1 }, { bill: "phone", coveredBy: "me", monthlyCents: 4000, dueDay: 10 }, ...NO_BILLS.slice(1)];
     const plan = planSafeToSpend({
-      today: "2026-10-31",
-      accounts: [{ kind: "cash", counted: true, balanceCents: 90000 }],
+      today: "2026-11-11",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 17000 }],
       bills,
       savingsMonthlyCents: 0,
       income: [{ name: "Job", familySupport: false, amountCents: 100000, cadence: "monthly", paydayDay: 1, nextDate: "2026-12-01" }],
-      payments: [],
+      payments: [
+        { postedOn: "2026-11-01", amountCents: 70000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_RENT" },
+        { postedOn: "2026-11-10", amountCents: 4000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" },
+      ],
       spentThisMonthCents: null,
     });
-    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={bills} today="2026-10-31" />);
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={bills} today="2026-11-11" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     expect(amounts().slice(-3)).toEqual([
       { label: "Your paceLeft ÷ 30.4 days", value: "$8.55\u00a0a\u00a0day" },
-      { label: "Bill cushionBuilding a $110 bill cushion by Nov 25, so bills never wait on payday", value: "−$4.27\u00a0a\u00a0day" },
-      { label: "Safe to spendYour pace − bill cushion", value: "$4.28\u00a0a\u00a0day" },
+      { label: "Bill cushionBuilding a $6 bill cushion by Dec 31, so bills never wait on payday", value: "−$0.12\u00a0a\u00a0day" },
+      { label: "Safe to spendYour pace − bill cushion", value: "$8.43\u00a0a\u00a0day" },
     ]);
   });
 
