@@ -20,9 +20,15 @@ export type RecurringCandidate = {
   name: string;
   kind: "bill" | "income";
   familySupport?: true;
+  // The account it lands in or leaves from: safe to spend counts only pay
+  // into accounts that count toward it.
+  accountId: string;
+  // Bills: the median amount matched. Income: the typical recent paycheck
+  // (payAmounts).
   amountCents: number;
-  // The smallest amount matched (never under 70% of amountCents, 50% for
-  // income read with lenientIncome).
+  // Bills: the smallest amount matched (never under 70% of amountCents).
+  // Income: the lowest recent regular paycheck (payAmounts), what safe to
+  // spend counts.
   lowestCents: number;
   // Plaid's detailed category of the latest payment, when it has one: safe
   // to spend v2 leaves out a found bill the student already answered for
@@ -39,6 +45,9 @@ export type RecurringCandidate = {
 );
 
 type Payday = number | "last";
+// A candidate before its account is added (one stream's estimate).
+type WithoutAccount<T> = T extends unknown ? Omit<T, "accountId"> : never;
+type Estimate = WithoutAccount<RecurringCandidate>;
 
 const DAY = 86_400_000;
 const GENERIC_APP_OR_TRANSFER = /^(?:venmo|cash ?app|pay ?pal)$|\b(?:venmo|cash ?app|pay ?pal)\b.*\b(?:cash[ -]?out|transfer)\b/i;
@@ -90,19 +99,21 @@ const PATTERNS = [
   { cadence: "biweekly", days: 14, tolerance: 2, late: 4 },
   { cadence: "monthly", days: null, tolerance: 3, late: 5 },
 ] as const;
-// Amounts may be this far from the median (lenientIncome widens it for pay
-// that varies with hours; the lowest is what safe to spend counts).
+// Amounts may be this far from the median (strict rules only; lenientIncome
+// reads the schedule from dates, and payAmounts decides what a paycheck is).
 const AMOUNT_SHARE = 0.3;
-const LENIENT_AMOUNT_SHARE = 0.5;
 
 export type DetectOptions = {
   // Safe to spend v2 builds its number on income, so an ordinary irregularity
   // must not drop a paycheck. When the strict schedule finds no fit, income is
-  // tried again allowing one paycheck off its slot by up to `late` days (a
-  // Friday holiday posted Monday), one skipped paycheck between two seen, the
-  // next one up to `late` days overdue (Friday's pay not in by Sunday), and
-  // amounts within 50% of the median. Bills, and every other caller (bank
-  // findings, the setup reading), keep the strict rules.
+  // tried again from the dates alone (lenientEstimate): one paycheck may be
+  // off its slot by up to `late` days (a Friday holiday posted Monday), one
+  // paycheck may be skipped between two seen, the next one may be up to
+  // `late` days overdue (Friday's pay not in by Sunday), any amount counts,
+  // and a deposit that is not a paycheck (a bonus, a reimbursement, a
+  // duplicate row) is left out instead of dropping the stream. A payer with
+  // two deposits on most paydays is two streams (splitPaydays). Bills, and
+  // every other caller (the setup reading), keep the strict rules.
   lenientIncome?: boolean;
 };
 
@@ -146,7 +157,7 @@ export function detectRecurringTransactions(
   const today = dayOf(asOf);
   if (today === null) throw new RangeError("Expected a valid YYYY-MM-DD date");
   type Observation = { day: number; amount: number; name: string; detail: string | null };
-  type Group = { kind: RecurringCandidate["kind"]; familySupport: boolean; unnamed: boolean; observations: Observation[] };
+  type Group = { kind: RecurringCandidate["kind"]; familySupport: boolean; unnamed: boolean; accountId: string; observations: Observation[] };
   const groups = new Map<string, Group>();
   const transfers = new Map<number, Map<number, Set<string>>>();
   for (const row of rows) {
@@ -222,13 +233,13 @@ export function detectRecurringTransactions(
     const source = knownSource ? knownSource.normalize("NFKC").toLowerCase() : detail ?? row.category;
     const unnamed = !knownSource;
     const identity = JSON.stringify([row.account_id, kind, source, ...(unnamed || familySupport ? [unnamed, familySupport] : [])]);
-    const group = groups.get(identity) ?? { kind, familySupport, unnamed, observations: [] };
+    const group = groups.get(identity) ?? { kind, familySupport, unnamed, accountId: row.account_id, observations: [] };
     group.observations.push({ day, amount, name, detail: detail ?? null });
     groups.set(identity, group);
   }
 
   const candidates: RecurringCandidate[] = [];
-  for (const [identity, { kind, familySupport, unnamed, observations }] of groups) {
+  for (const [identity, { kind, familySupport, unnamed, accountId, observations }] of groups) {
     const bands: Observation[][] = [];
     if (unnamed) {
       for (const observation of observations.sort((a, b) => a.amount - b.amount)) {
@@ -239,10 +250,14 @@ export function detectRecurringTransactions(
     } else {
       bands.push(observations);
     }
+    const lenient = options.lenientIncome === true && kind === "income";
     for (const band of bands) {
       const key = unnamed ? JSON.stringify([identity, band[0].amount]) : identity;
-      const candidate = estimateCandidate(key, kind, familySupport, band, today, options.lenientIncome === true && kind === "income");
-      if (candidate) candidates.push(candidate);
+      const streams = lenient ? splitPaydays(band) : [band];
+      for (const [index, stream] of streams.entries()) {
+        const candidate = estimateCandidate(streams.length > 1 ? JSON.stringify([key, index]) : key, kind, familySupport, stream, today, lenient);
+        if (candidate) candidates.push({ ...candidate, accountId });
+      }
     }
   }
   return candidates.sort((a, b) => a.nextDate.localeCompare(b.nextDate) || a.key.localeCompare(b.key));
@@ -254,7 +269,28 @@ function payday(month: number, day: Payday): number {
   return last.getTime() / DAY;
 }
 
-function semimonthlyFit(days: readonly number[], today: number, lenient = false) {
+function monthOf(day: number): number {
+  const date = new Date(day * DAY);
+  return date.getUTCFullYear() * 12 + date.getUTCMonth();
+}
+
+// A payday that falls on a Saturday or Sunday is paid the Friday before.
+function paidOn(scheduled: number): number {
+  const weekday = new Date(scheduled * DAY).getUTCDay();
+  return weekday === 6 ? scheduled - 1 : weekday === 0 ? scheduled - 2 : scheduled;
+}
+
+// How many days a deposit is from a calendar payday: 0 on the payday itself,
+// and 0 on the Friday before a payday that falls on a weekend (Sunday Nov
+// 15's pay posted Friday Nov 13), so a weekend never makes the 14th look
+// like the payday. Below 0 is early.
+function offsetFrom(posted: number, scheduled: number): number {
+  const direct = posted - scheduled;
+  const friday = posted - paidOn(scheduled);
+  return Math.abs(friday) < Math.abs(direct) ? friday : direct;
+}
+
+function semimonthlyFit(days: readonly number[], today: number) {
   if (days.length < 4) return;
   const first = new Date(days[0] * DAY);
   const month = first.getUTCFullYear() * 12 + first.getUTCMonth();
@@ -273,18 +309,16 @@ function semimonthlyFit(days: readonly number[], today: number, lenient = false)
           return payday(month + Math.floor(slot / 2), paydayDays[Math.abs(slot % 2)]);
         };
         let error = 0;
-        let outliers = 0;
         for (const [index, posted] of days.entries()) {
-          const offset = posted - scheduled(index);
-          // Lenient: one paycheck may be up to 5 days early or 4 late.
-          if ((offset < -3 || offset > 1) && (!lenient || offset < -5 || offset > 4 || ++outliers > 1)) {
+          const offset = offsetFrom(posted, scheduled(index));
+          if (offset < -3 || offset > 1) {
             error = Infinity;
             break;
           }
           error += Math.abs(offset);
         }
         const next = scheduled(days.length);
-        if (next >= today - (lenient ? 3 : 1) && error < (best?.error ?? Infinity)) {
+        if (next >= today - 1 && error < (best?.error ?? Infinity)) {
           best = { paydayDays, next: next < today ? scheduled(days.length + 1) : next, error };
         }
       }
@@ -302,12 +336,81 @@ function isLastDay(day: number): boolean {
 }
 
 // A monthly payday: "last" when every observation fell on its month's last
-// day (the 28th in February, then the 31st), else the anchor's own day.
+// day (the 28th in February, then the 31st), else the anchor's own day. Bills
+// only; pay reads its day with monthlyPayday.
 function paydayDayOf(days: readonly number[], anchor: number): Payday {
   return days.every(isLastDay) ? "last" : dayOfMonth(anchor);
 }
 
+// The day of the month a monthly paycheck is due, from every deposit seen,
+// never the first alone: Friday Jul 31 is the Saturday Aug 1 payday paid
+// early, so a payer on the 1st first seen on Jul 31 is on the 1st, not the
+// 31st (audit of #191). The day that the most deposits fall on, counting a
+// Friday paid for a weekend payday as that payday; a tie goes to the later
+// day, so the month's money is never expected sooner than it comes.
+function monthlyPayday(days: readonly number[]): Payday {
+  let best: Payday = "last";
+  let most = -1;
+  for (const candidate of ["last", ...Array.from({ length: 31 }, (_, index) => 31 - index)] as Payday[]) {
+    const hits = days.filter((day) => [monthOf(day), monthOf(day) + 1].some((month) => offsetFrom(day, payday(month, candidate)) === 0)).length;
+    if (hits > most) [best, most] = [candidate, hits];
+  }
+  return best;
+}
+
+// The scheduled monthly payday after the one `last` paid, on `paydayDay`.
+function nextMonthlyPayday(last: number, paydayDay: Payday): number {
+  const month = [monthOf(last) - 1, monthOf(last), monthOf(last) + 1]
+    .reduce((a, b) => (Math.abs(offsetFrom(last, payday(b, paydayDay))) < Math.abs(offsetFrom(last, payday(a, paydayDay))) ? b : a));
+  return payday(month + 1, paydayDay);
+}
+
 type Observed = { day: number; amount: number; name: string; detail: string | null };
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : sorted[middle - 1] + Math.round((sorted[middle] - sorted[middle - 1]) / 2);
+}
+
+// lenientIncome only. Two deposits from one payer on one day are two
+// paychecks when it happens on most paydays (two jobs paid through one
+// payroll name): each becomes its own stream, the bigger deposit of each day
+// in one and the smaller in the other. Now and then, it is a bonus or a
+// duplicate row: the deposit nearest the payer's typical amount is the
+// paycheck and the rest are left out. Before this, either one rejected the
+// whole stream (audit of #191).
+function splitPaydays(observations: readonly Observed[]): Observed[][] {
+  const byDay = new Map<number, Observed[]>();
+  for (const observation of observations) byDay.set(observation.day, [...(byDay.get(observation.day) ?? []), observation]);
+  const doubled = [...byDay.values()].filter((list) => list.length > 1);
+  if (doubled.length === 0) return [[...observations]];
+  const typical = median(observations.map(({ amount }) => amount));
+  if (doubled.length < 3 || doubled.length * 2 < byDay.size) {
+    return [[...byDay.values()].map((list) => list.reduce((a, b) => (Math.abs(b.amount - typical) < Math.abs(a.amount - typical) ? b : a)))];
+  }
+  // How many paychecks a payday usually has.
+  const counts = new Map<number, number>();
+  for (const list of doubled) counts.set(list.length, (counts.get(list.length) ?? 0) + 1);
+  const jobs = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+  const streams: Observed[][] = Array.from({ length: jobs }, () => []);
+  for (const list of byDay.values()) {
+    if (list.length === jobs) [...list].sort((a, b) => b.amount - a.amount).forEach((observation, index) => streams[index].push(observation));
+  }
+  // Other days: each deposit to the stream nearest its amount, one a stream.
+  const typicals = streams.map((stream) => median(stream.map(({ amount }) => amount)));
+  for (const list of byDay.values()) {
+    if (list.length === jobs) continue;
+    const open = new Set(typicals.keys());
+    for (const observation of [...list].sort((a, b) => b.amount - a.amount)) {
+      const index = [...open].sort((a, b) => Math.abs(observation.amount - typicals[a]) - Math.abs(observation.amount - typicals[b]))[0];
+      if (index === undefined) break;
+      open.delete(index);
+      streams[index].push(observation);
+    }
+  }
+  return streams;
+}
 
 function estimateCandidate(
   identity: string,
@@ -316,22 +419,44 @@ function estimateCandidate(
   observations: Observed[],
   today: number,
   lenientIncome = false,
-): RecurringCandidate | undefined {
+): Estimate | undefined {
   if (observations.length < 3) return;
   observations.sort((a, b) => a.day - b.day);
   return strictEstimate(identity, kind, familySupport, observations, today) ??
     (lenientIncome ? lenientEstimate(identity, kind, familySupport, observations, today) : undefined);
 }
 
-function candidateBase(identity: string, kind: RecurringCandidate["kind"], familySupport: boolean, observations: readonly Observed[], share: number) {
+// What a paycheck is (income only): from the recent paychecks (the last
+// RECENT_PAY_DAYS before the latest, at least the last three), leaving out
+// any under half their median (a partial paycheck, a reimbursement), the
+// median is the typical paycheck and the lowest is what safe to spend counts.
+// Recent, so a raise or a cut moves it within two months, and the $95 weeks
+// before a job's hours went up are not what is counted in December. The
+// latest paycheck is never left out: a lower latest one may be a cut, and
+// counting it is the safe side.
+const RECENT_PAY_DAYS = 62;
+const LOW_PAY_SHARE = 0.5;
+
+function payAmounts(observations: readonly Observed[]): { amountCents: number; lowestCents: number } {
+  const last = observations[observations.length - 1];
+  let recent = observations.filter(({ day }) => day >= last.day - RECENT_PAY_DAYS);
+  if (recent.length < 3) recent = observations.slice(-3);
+  const typical = median(recent.map(({ amount }) => amount));
+  const regular = recent.filter((observation) => observation === last || observation.amount >= typical * LOW_PAY_SHARE).map(({ amount }) => amount);
+  return { amountCents: median(regular), lowestCents: Math.min(...regular) };
+}
+
+// share: how far each amount may be from the median, or null to accept any
+// (lenientIncome, which reads the schedule from dates alone).
+function candidateBase(identity: string, kind: RecurringCandidate["kind"], familySupport: boolean, observations: readonly Observed[], share: number | null) {
   const last = observations[observations.length - 1];
   const amounts = observations.map((row) => row.amount).sort((a, b) => a - b);
-  const middle = Math.floor(amounts.length / 2);
-  const amountCents = amounts.length % 2 ? amounts[middle] : amounts[middle - 1] + Math.round((amounts[middle] - amounts[middle - 1]) / 2);
-  if (amounts.some((amount) => Math.abs(amount - amountCents) > Math.max(50, amountCents * share))) return;
+  const typical = median(amounts);
+  if (share !== null && amounts.some((amount) => Math.abs(amount - typical) > Math.max(50, typical * share))) return;
+  const pay = kind === "income" ? payAmounts(observations) : { amountCents: typical, lowestCents: amounts[0] };
   return {
     key: createHash("sha256").update(identity).digest("hex"),
-    name: last.name, kind, amountCents, lowestCents: amounts[0], occurrences: observations.length,
+    name: last.name, kind, ...pay, occurrences: observations.length,
     ...(familySupport ? { familySupport: true } as const : {}),
     ...(last.detail ? { categoryDetailed: last.detail } : {}),
   };
@@ -343,7 +468,7 @@ function strictEstimate(
   familySupport: boolean,
   observations: readonly Observed[],
   today: number,
-): RecurringCandidate | undefined {
+): Estimate | undefined {
   const candidate = candidateBase(identity, kind, familySupport, observations, AMOUNT_SHARE);
   if (!candidate) return;
   const first = observations[0].day;
@@ -356,7 +481,14 @@ function strictEstimate(
     if (next < today - tolerance) continue;
     const error = dates.reduce((sum, day, index) => sum + Math.abs(day - expected(index)), 0);
     if (cadence === "biweekly" && semi && semi.error < error) break;
-    if (cadence === "monthly") return { ...candidate, cadence, paydayDay: paydayDayOf(dates, first), nextDate: iso(next) };
+    if (cadence === "monthly") {
+      if (kind !== "income") return { ...candidate, cadence, paydayDay: paydayDayOf(dates, first), nextDate: iso(next) };
+      // Pay: the payday from every deposit (monthlyPayday), and the next one on it.
+      const paydayDay = monthlyPayday(dates);
+      const nextPay = nextMonthlyPayday(dates[dates.length - 1], paydayDay);
+      if (nextPay < today - tolerance) continue;
+      return { ...candidate, cadence, paydayDay, nextDate: iso(nextPay) };
+    }
     return { ...candidate, cadence, nextDate: iso(next) };
   }
   if (semi) {
@@ -364,53 +496,118 @@ function strictEstimate(
   }
 }
 
-// lenientIncome's second try (DetectOptions). Each observation goes to its
-// nearest slot from an anchor; every observation is tried as the anchor, so
-// the off-slot paycheck can be any of them, and the best fit wins.
+// lenientIncome's second try (DetectOptions). The schedule comes from the
+// dates alone: each deposit goes to its nearest scheduled payday (slot k,
+// at(k)), and a deposit that is not a paycheck is left out instead of
+// rejecting the stream (audit of #191: a raise, one bonus, one reimbursement
+// or a duplicate row each gave no income at all). Left out: a deposit far
+// from any payday (`fits` says "off"), a second deposit on one payday (the
+// one nearer the date stays), and past the one paycheck allowed off its slot
+// (a holiday), any other, or one off its slot for under half the typical
+// paycheck. At most a quarter of the deposits (one when there are fewer than
+// eight) may be left out, at least three paychecks must stay, and at most one
+// payday between the first and last seen may have nothing near it.
+type Fit = "on" | "near" | "off";
+type Slots = { at: (k: number) => number; near: (day: number) => number; calendar: boolean };
+type Placed = { observation: Observed; k: number; offset: number; fit: Fit };
+
+function fitSlots(observations: readonly Observed[], slots: Slots, fits: (offset: number) => Fit, late: number, today: number) {
+  const typical = median(observations.map(({ amount }) => amount));
+  const placed: Placed[] = observations.map((observation) => {
+    const guess = slots.near(observation.day);
+    let k = guess;
+    let offset = Infinity;
+    for (let index = guess - 2; index <= guess + 2; index += 1) {
+      const scheduled = slots.at(index);
+      const off = slots.calendar ? offsetFrom(observation.day, scheduled) : observation.day - scheduled;
+      if (Math.abs(off) < Math.abs(offset)) [k, offset] = [index, off];
+    }
+    return { observation, k, offset, fit: fits(offset) };
+  });
+  const bySlot = new Map<number, Placed>();
+  for (const place of placed) {
+    if (place.fit === "off") continue;
+    const other = bySlot.get(place.k);
+    const closer = !other || Math.abs(place.offset) < Math.abs(other.offset) ||
+      (Math.abs(place.offset) === Math.abs(other.offset) && Math.abs(place.observation.amount - typical) < Math.abs(other.observation.amount - typical));
+    if (closer) bySlot.set(place.k, place);
+  }
+  let nearSlot = 0;
+  const paychecks = [...bySlot.values()]
+    .sort((a, b) => a.k - b.k)
+    .filter((place) => place.fit === "on" || (place.observation.amount >= typical * LOW_PAY_SHARE && ++nearSlot <= 1));
+  const leftOut = observations.length - paychecks.length;
+  if (paychecks.length < 3 || leftOut > Math.max(1, Math.floor(observations.length / 4))) return;
+  const firstK = paychecks[0].k;
+  const lastK = paychecks[paychecks.length - 1].k;
+  const reached = new Set(placed.filter((place) => place.fit !== "off").map((place) => place.k));
+  let skipped = 0;
+  for (let k = firstK; k <= lastK; k += 1) if (!reached.has(k)) skipped += 1;
+  if (skipped > 1) return;
+  const next = slots.at(lastK + 1);
+  if (next < today - late) return;
+  const error = paychecks.reduce((sum, place) => sum + Math.abs(place.offset), 0) + leftOut * (late + 1);
+  return { kept: paychecks.map((place) => place.observation), next, error, lastK, at: slots.at };
+}
+
 function lenientEstimate(
   identity: string,
   kind: RecurringCandidate["kind"],
   familySupport: boolean,
   observations: readonly Observed[],
   today: number,
-): RecurringCandidate | undefined {
-  const candidate = candidateBase(identity, kind, familySupport, observations, LENIENT_AMOUNT_SHARE);
-  if (!candidate) return;
-  const dates = observations.map(({ day }) => day);
-  const semi = semimonthlyFit(dates, today, true);
-  for (const { cadence, days, tolerance, late } of PATTERNS) {
-    const slot = (anchor: number, index: number) => days === null ? plusMonths(anchor, index) : anchor + index * days;
-    const step = days ?? 30.44;
-    let best: { next: number; error: number; anchor: number } | undefined;
-    for (const anchor of dates) {
-      const slots: number[] = [];
-      let error = 0;
-      let outliers = 0;
-      for (const day of dates) {
-        const guess = Math.round((day - anchor) / step);
-        const index = [guess - 1, guess, guess + 1].reduce((a, b) => (Math.abs(day - slot(anchor, b)) < Math.abs(day - slot(anchor, a)) ? b : a));
-        const offset = Math.abs(day - slot(anchor, index));
-        if (offset > late || (offset > tolerance && ++outliers > 1)) {
-          error = Infinity;
-          break;
-        }
-        slots.push(index);
-        error += offset;
+): Estimate | undefined {
+  const base = monthOf(observations[0].day);
+  const fitsWithin = (tolerance: number, late: number) => (offset: number): Fit =>
+    Math.abs(offset) <= tolerance ? "on" : Math.abs(offset) <= late ? "near" : "off";
+  const build = (kept: Observed[]) => candidateBase(identity, kind, familySupport, kept, null)!;
+
+  // Twice a month: pay comes early (before a weekend or holiday) far more
+  // often than late, so on time is 3 days early to 1 late, and the one
+  // paycheck off its slot may be up to 5 days early or 4 late.
+  let semi: { fit: NonNullable<ReturnType<typeof fitSlots>>; paydayDays: readonly [Payday, Payday] } | undefined;
+  if (observations.length >= 4) {
+    const semiFits = (offset: number): Fit => (offset >= -3 && offset <= 1 ? "on" : offset >= -5 && offset <= 4 ? "near" : "off");
+    for (let early = 1; early <= 21; early += 1) {
+      // Month end first, so a tie keeps the calendar convention.
+      const later: Payday[] = ["last", ...Array.from({ length: Math.max(0, 21 - early) }, (_, index) => early + 10 + index)];
+      for (const lateDay of later) {
+        const minLate = lateDay === "last" ? 28 : Math.min(28, lateDay);
+        if (Math.min(minLate - early, 28 - minLate + early) < 10) continue;
+        const paydayDays = [early, lateDay] as const;
+        const middle = (early + (lateDay === "last" ? 30 : lateDay)) / 2;
+        const fit = fitSlots(observations, {
+          at: (k) => payday(base + Math.floor(k / 2), paydayDays[((k % 2) + 2) % 2]),
+          near: (day) => 2 * (monthOf(day) - base) + (dayOfMonth(day) > middle ? 1 : 0),
+          calendar: true,
+        }, semiFits, 3, today);
+        if (fit && fit.error < (semi?.fit.error ?? Infinity)) semi = { fit, paydayDays };
       }
-      if (error === Infinity) continue;
-      // One paycheck a slot, and at most one slot skipped between the first and last seen.
-      const span = slots[slots.length - 1] - slots[0] + 1;
-      if (new Set(slots).size !== slots.length || span - slots.length > 1) continue;
-      const next = slot(anchor, slots[slots.length - 1] + 1);
-      if (next < today - late) continue;
-      if (!best || error < best.error) best = { next, error, anchor };
+    }
+  }
+
+  for (const { cadence, days, tolerance, late } of PATTERNS) {
+    let best: NonNullable<ReturnType<typeof fitSlots>> | undefined;
+    let paydayDay: Payday | undefined;
+    if (days === null) {
+      paydayDay = monthlyPayday(observations.map(({ day }) => day));
+      const onDay = paydayDay;
+      best = fitSlots(observations, { at: (k) => payday(base + k, onDay), near: (day) => monthOf(day) - base, calendar: true }, fitsWithin(tolerance, late), late, today);
+    } else {
+      // Every deposit is tried as the anchor, so the one off its slot can be any of them.
+      for (const { day: anchor } of observations) {
+        const fit = fitSlots(observations, { at: (k) => anchor + k * days, near: (day) => Math.round((day - anchor) / days), calendar: false }, fitsWithin(tolerance, late), late, today);
+        if (fit && (!best || fit.error < best.error)) best = fit;
+      }
     }
     if (!best) continue;
-    if (cadence === "biweekly" && semi && semi.error < best.error) break;
-    if (cadence === "monthly") return { ...candidate, cadence, paydayDay: paydayDayOf(dates, best.anchor), nextDate: iso(best.next) };
-    return { ...candidate, cadence, nextDate: iso(best.next) };
+    if (cadence === "biweekly" && semi && semi.fit.error < best.error) break;
+    if (cadence === "monthly") return { ...build(best.kept), cadence, paydayDay: paydayDay!, nextDate: iso(best.next) };
+    return { ...build(best.kept), cadence, nextDate: iso(best.next) };
   }
   if (semi) {
-    return { ...candidate, cadence: "semimonthly", paydayDays: semi.paydayDays, nextDate: iso(semi.next) };
+    const { fit, paydayDays } = semi;
+    const next = fit.next < today ? fit.at(fit.lastK + 2) : fit.next;
+    return { ...build(fit.kept), cadence: "semimonthly", paydayDays, nextDate: iso(next) };
   }
 }

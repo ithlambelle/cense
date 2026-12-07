@@ -97,6 +97,86 @@ describe("pay that is a little irregular is still pay", () => {
   });
 });
 
+// Audit of #191 (Dec 6): one unusual deposit rejected the whole stream, so a
+// raise, a bonus or a duplicate row meant "We couldn't find your paycheck".
+describe("one unusual deposit never hides a paycheck", () => {
+  // Every other Friday, Aug 14 to Nov 20 (8 paychecks of $500); next Dec 4.
+  const fridays = Array.from({ length: 8 }, (_, k) => addDays("2026-08-14", 14 * k));
+  const read = (rows: RecurringTransaction[]) => incomeFromTransactions(rows, "2026-12-03").income;
+  const job = { cadence: "biweekly", nextDate: "2026-12-04" };
+
+  it("a real weekly campus job whose hours went up: counted at the recent low, not the old $95 weeks", () => {
+    // CAMPUS PAYROLL every Wednesday; Thanksgiving week paid Tuesday Nov 24.
+    const pay: [string, number][] = [
+      ["2026-09-03", 9_500], ["2026-09-10", 9_500], ["2026-09-17", 9_500], ["2026-09-24", 9_500], ["2026-10-01", 9_500], ["2026-10-08", 9_500],
+      ["2026-10-15", 23_037], ["2026-10-22", 19_879], ["2026-10-29", 20_330], ["2026-11-05", 18_074], ["2026-11-12", 23_940],
+      ["2026-11-19", 23_940], ["2026-11-24", 27_550], ["2026-12-03", 13_110],
+    ];
+    const rows = pay.map(([date, cents]) => row(date, -cents, { merchant_name: "CAMPUS PAYROLL - Payroll Deposit" }));
+    // Recent: the 62 days before Dec 3 (Oct 8 to Dec 3), 9 paychecks. Their
+    // median is $203.30; Oct 8's $95 is under half of it (46.7%), so it is left
+    // out. The lowest of the other 8 is Dec 3's $131.10 (before: $239.40, from
+    // three paychecks only, higher than 10 of the last 14).
+    expect(incomeFromTransactions(rows, "2026-12-06").income).toMatchObject([
+      { cadence: "weekly", amountCents: 13_110, nextDate: "2026-12-10" },
+    ]);
+  });
+
+  it("a raise for the last two paychecks keeps the stream, counted at the recent low", () => {
+    // $500 × 6 then $800 × 2. Recent (Sep 19 to Nov 20): 500, 500, 500, 800, 800: lowest $500.
+    expect(read(fridays.map((d, k) => row(d, k >= 6 ? -80_000 : -50_000)))).toMatchObject([{ ...job, amountCents: 50_000 }]);
+  });
+
+  it("a cut for the last two paychecks is counted at once, even under half the old paycheck", () => {
+    // $500 × 6 then $240 × 2. Recent median $500; Nov 6's $240 is under half
+    // and left out, but the latest ($240, Nov 20) never is: lowest $240.
+    expect(read(fridays.map((d, k) => row(d, k >= 6 ? -24_000 : -50_000)))).toMatchObject([{ ...job, amountCents: 24_000 }]);
+  });
+
+  it("a $1,500 bonus on its own day, or one off-cycle $60 reimbursement, is left out", () => {
+    const pay = fridays.map((d) => row(d, -50_000));
+    // Thursday Oct 15 is 6 days off the Oct 9 and Oct 23 paydays (more than the 4 allowed): not a paycheck.
+    expect(read([...pay, row("2026-10-15", -150_000)])).toMatchObject([{ ...job, amountCents: 50_000 }]);
+    expect(read([...pay, row("2026-10-16", -6_000)])).toMatchObject([{ ...job, amountCents: 50_000 }]);
+    // A bonus paid as its own row on a payday: the $500 nearest the typical paycheck is the paycheck.
+    expect(read([...pay, row(fridays[4], -150_000)])).toMatchObject([{ ...job, amountCents: 50_000 }]);
+  });
+
+  it("a duplicate row (another id, same payday) is one paycheck", () => {
+    expect(read([...fridays.map((d) => row(d, -50_000)), row(fridays[3], -50_000)])).toMatchObject([{ ...job, amountCents: 50_000 }]);
+  });
+
+  it("two jobs paid through one payroll name on the same Fridays are two streams", () => {
+    const rows = [...fridays.map((d) => row(d, -50_000)), ...fridays.map((d) => row(d, -30_000))];
+    // $500 + $300 every two weeks: 2 × 800 = $1,600 a month.
+    expect(read(rows).map((s) => s.amountCents).sort()).toEqual([30_000, 50_000]);
+    const unnamed = [...fridays.map((d) => row(d, -50_000, { merchant_name: null })), ...fridays.map((d) => row(d, -45_000, { merchant_name: null }))];
+    expect(read(unnamed).map((s) => s.amountCents).sort()).toEqual([45_000, 50_000]);
+  });
+});
+
+// Audit of #191 (Dec 6): a monthly or twice-a-month payday was read from the
+// first deposit seen, so one weekend shift moved it for good.
+describe("weekend-shifted paydays keep their real day", () => {
+  it("pay on the 1st, with Aug 1 paid Friday Jul 31 and Nov 1 paid Friday Oct 30, is the 1st", () => {
+    const rows = ["2026-07-31", "2026-09-01", "2026-10-01", "2026-10-30"].map((d) => row(d, -100_000));
+    // Before: payday the 31st, next Nov 30. All four fall on the 1st or the Friday before a weekend 1st.
+    expect(incomeFromTransactions(rows, "2026-11-10").income).toMatchObject([{ cadence: "monthly", paydayDay: 1, nextDate: "2026-12-01" }]);
+  });
+
+  it("pay on the 30th first seen on Feb 28 is the 30th", () => {
+    // Feb 28 is February's 30th; May 30 (a Saturday) was paid Friday May 29. Before: the 28th, next Jun 28.
+    const rows = ["2026-02-28", "2026-03-30", "2026-04-30", "2026-05-29"].map((d) => row(d, -100_000));
+    expect(incomeFromTransactions(rows, "2026-06-10").income).toMatchObject([{ cadence: "monthly", paydayDay: 30, nextDate: "2026-06-30" }]);
+  });
+
+  it("the 15th and the last day, with Sunday Nov 15 paid Friday Nov 13, stays the 15th", () => {
+    // Aug 15 (Sat) paid Fri Aug 14, Oct 31 (Sat) paid Fri Oct 30. Before: the 14th and the last day.
+    const rows = ["2026-08-14", "2026-08-31", "2026-09-15", "2026-09-30", "2026-10-15", "2026-10-30", "2026-11-13", "2026-11-30"].map((d) => row(d, -50_000));
+    expect(incomeFromTransactions(rows, "2026-12-12").income).toMatchObject([{ cadence: "semimonthly", paydayDays: [15, "last"], nextDate: "2026-12-15" }]);
+  });
+});
+
 describe("recentPayments", () => {
   it("is money out posted in the last 10 days, today included", () => {
     const rows = [

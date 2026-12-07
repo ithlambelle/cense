@@ -381,7 +381,7 @@ describe("decisions for Ben, one place each", () => {
   it("a paycheck is the lowest the detector matched (Ben, Dec 4)", () => {
     expect(PAYCHECK_AMOUNT).toBe("lowest");
     expect(
-      incomeStreams([{ key: "a", name: "Cafe", kind: "income", amountCents: 52_000, lowestCents: 40_000, nextDate: "2026-12-04", occurrences: 3, cadence: "biweekly" }])[0].amountCents,
+      incomeStreams([{ key: "a", accountId: "chk", name: "Cafe", kind: "income", amountCents: 52_000, lowestCents: 40_000, nextDate: "2026-12-04", occurrences: 3, cadence: "biweekly" }])[0].amountCents,
     ).toBe(40_000);
   });
 });
@@ -646,9 +646,9 @@ describe("incomeStreams", () => {
   it("keeps income suggestions and their schedule, never bills", () => {
     expect(
       incomeStreams([
-        { key: "a", name: "Payroll", kind: "income", amountCents: 60_000, lowestCents: 58_000, nextDate: "2026-12-15", occurrences: 6, cadence: "semimonthly", paydayDays: [1, 15] },
-        { key: "b", name: "Family support", kind: "income", familySupport: true, amountCents: 30_000, lowestCents: 30_000, nextDate: "2027-01-01", occurrences: 3, cadence: "monthly" },
-        { key: "c", name: "Netflix", kind: "bill", amountCents: 1_500, lowestCents: 1_500, nextDate: "2026-12-20", occurrences: 3, cadence: "monthly" },
+        { key: "a", accountId: "chk", name: "Payroll", kind: "income", amountCents: 60_000, lowestCents: 58_000, nextDate: "2026-12-15", occurrences: 6, cadence: "semimonthly", paydayDays: [1, 15] },
+        { key: "b", accountId: "chk", name: "Family support", kind: "income", familySupport: true, amountCents: 30_000, lowestCents: 30_000, nextDate: "2027-01-01", occurrences: 3, cadence: "monthly" },
+        { key: "c", accountId: "chk", name: "Netflix", kind: "bill", amountCents: 1_500, lowestCents: 1_500, nextDate: "2026-12-20", occurrences: 3, cadence: "monthly" },
       ]),
     ).toEqual([
       // Counted at the lowest; the typical (median) paycheck rides along for matching a pending deposit.
@@ -671,9 +671,9 @@ describe("bills found in the bank", () => {
   it("only monthly bills: weekly and every-two-weeks habits are left to the number", () => {
     expect(
       foundBillsFrom([
-        { key: "a", name: "Recurring payment", kind: "bill", amountCents: 65_000, lowestCents: 65_000, nextDate: "2027-01-01", occurrences: 5, cadence: "monthly", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" },
-        { key: "b", name: "Trader Joe's", kind: "bill", amountCents: 5_500, lowestCents: 5_000, nextDate: "2026-12-08", occurrences: 16, cadence: "weekly" },
-        { key: "c", name: "Campus Dining", kind: "income", amountCents: 60_000, lowestCents: 60_000, nextDate: "2026-12-11", occurrences: 9, cadence: "biweekly" },
+        { key: "a", accountId: "chk", name: "Recurring payment", kind: "bill", amountCents: 65_000, lowestCents: 65_000, nextDate: "2027-01-01", occurrences: 5, cadence: "monthly", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" },
+        { key: "b", accountId: "chk", name: "Trader Joe's", kind: "bill", amountCents: 5_500, lowestCents: 5_000, nextDate: "2026-12-08", occurrences: 16, cadence: "weekly" },
+        { key: "c", accountId: "chk", name: "Campus Dining", kind: "income", amountCents: 60_000, lowestCents: 60_000, nextDate: "2026-12-11", occurrences: 9, cadence: "biweekly" },
       ]),
     ).toEqual([zelleRent]);
   });
