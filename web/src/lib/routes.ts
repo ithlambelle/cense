@@ -49,6 +49,8 @@ export const ROUTES = {
   safeToSpendReading: "/safe-to-spend/reading",
   // "What's the least you're sure you'll make in a month?" (Dec 7).
   safeToSpendIncome: "/safe-to-spend/income",
+  // Profile, "Paychecks you answered": each answer about a payer, with Undo (Dec 8).
+  answeredPaychecks: "/safe-to-spend/paychecks",
   // Security and privacy (the "Soon" row of Profile, Figma 222:2282): the
   // Analytics switch and Delete my account.
   privacy: "/settings/privacy",
@@ -418,6 +420,7 @@ const NEXT_ALLOW_LIST: readonly string[] = [
   safeToSpendIncomePath("home"),
   safeToSpendIncomePath("reading"),
   safeToSpendIncomePath("account"),
+  ROUTES.answeredPaychecks,
   ROUTES.startGoal,
   ROUTES.startPlan,
   ROUTES.settings,

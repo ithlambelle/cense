@@ -8,7 +8,7 @@ import { savePaycheckAnswerSchema } from "@/lib/api/safe-to-spend";
 import { plaidConfig } from "@/lib/plaid/config";
 import { savePaycheckAnswer } from "@/lib/plaid/income-answers";
 import { NO_STORE, notLinked, safeToSpendOff } from "@/lib/plaid/responses";
-import { loadSafeToSpend } from "@/lib/plaid/store";
+import { loadSafeToSpend, readSafeToSpend } from "@/lib/plaid/store";
 
 // Only the question the student was shown is answered: the key must be the
 // one asked now, and the answer must fit it (yes or no to "Is this your
@@ -23,16 +23,17 @@ export async function PUT(request: Request): Promise<Response> {
   const parsed = savePaycheckAnswerSchema.safeParse(await parseJson(request));
   if (!parsed.success) return validationError(parsed.error);
 
-  const before = await loadSafeToSpend(student);
+  const before = await readSafeToSpend(student);
   if (!before.ok) return databaseError("safe_to_spend_read", before.error);
-  if (!before.value) return notLinked();
-  if (!before.value.income) return apiError(503, "income_answers_unavailable", "This isn’t available yet.");
-  const asked = before.value.income.paycheckQuestion;
+  if (!before.value.safeToSpend) return notLinked();
+  if (!before.value.safeToSpend.income) return apiError(503, "income_answers_unavailable", "This isn’t available yet.");
+  const asked = before.value.safeToSpend.income.paycheckQuestion;
   const { key, answer } = parsed.data;
   const fits = asked !== null && asked.key === key && (asked.kind === "confirm" ? answer === "yes" || answer === "no" : answer !== "yes" && answer !== "no");
   if (!fits) return apiError(409, "not_asked", "That question has changed. Refresh and try again.");
 
-  const saved = await savePaycheckAnswer(student, key, answer);
+  // With the bank the payer's pay lands in, so only that bank's disconnect takes it (Dec 8).
+  const saved = await savePaycheckAnswer(student, key, answer, before.value.askedBankId);
   if (!saved.ok) return databaseError("paycheck_answer_save", saved.error);
   if (saved.value === "missing") return apiError(503, "income_answers_unavailable", "This isn’t available yet.");
   if (saved.value === "not_linked") return notLinked();

@@ -42,6 +42,8 @@ import {
   linkTokenSchema,
   safeToSpendSchema,
   bankFindingsSchema,
+  answeredPaychecksSchema,
+  payerKeySchema,
   saveLeastIncomeSchema,
   savePaycheckAnswerSchema,
   saveSafeToSpendAnswersSchema,
@@ -511,6 +513,14 @@ registry.registerPath({
   security: [{ studentSession: [] }],
   request: { body: body(savePaycheckAnswerSchema) },
   responses: { 200: ok(safeToSpendContract), 400: failure("Invalid answer"), 404: failure("No bank linked"), 409: failure("Not the question asked now"), ...safeToSpendResponses },
+});
+registry.registerPath({
+  method: "delete", path: "/safe-to-spend/paychecks/{key}", operationId: "deletePaycheckAnswer",
+  summary: "Undo an answer about one payer",
+  description: "Safe to spend v2.1 (Dec 8): Profile, Paychecks you answered. The payer may be asked about and counted again. Answers the payers still answered, named from today's reading. 404 not_answered when the student has no answer about that payer; 503 income_answers_unavailable until 20261207130000_income_answers.sql is applied.",
+  security: [{ studentSession: [] }],
+  request: { params: z.object({ key: payerKeySchema }) },
+  responses: { 200: ok(answeredPaychecksSchema), 400: failure("Invalid payer key"), 404: failure("No such answer, or no bank linked"), ...safeToSpendResponses },
 });
 
 // Your money, This month (US-12): totals from the student's stored

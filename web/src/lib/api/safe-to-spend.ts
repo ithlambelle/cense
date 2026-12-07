@@ -313,10 +313,20 @@ export const saveLeastIncomeSchema = z.strictObject({ leastMonthlyCents: monthly
 
 // An answer about one payer: yes or no to "Is this your paycheck?", or how
 // often a new job pays.
+export const payerKeySchema = z.string().regex(/^[0-9a-f]{64}$/);
 export const savePaycheckAnswerSchema = z.strictObject({
-  key: z.string().regex(/^[0-9a-f]{64}$/),
+  key: payerKeySchema,
   answer: z.enum(PAYCHECK_ANSWERS),
 });
+
+// The payers the student answered about (Profile, "Paychecks you answered",
+// Dec 8), each named from today's reading (null when the bank no longer shows
+// the payer); names are never stored.
+export const answeredPaychecksSchema = z
+  .strictObject({
+    paychecks: z.array(z.strictObject({ key: payerKeySchema, name: z.string().nullable(), answer: z.enum(PAYCHECK_ANSWERS) })),
+  })
+  .openapi("AnsweredPaychecks");
 
 export const safeToSpendSchema = z
   .strictObject({

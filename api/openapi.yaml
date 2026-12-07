@@ -1835,6 +1835,39 @@ components:
         - detail
         - found
       additionalProperties: false
+    AnsweredPaychecks:
+      type: object
+      properties:
+        paychecks:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+              name:
+                type:
+                  - string
+                  - "null"
+              answer:
+                type: string
+                enum:
+                  - yes
+                  - no
+                  - weekly
+                  - biweekly
+                  - semimonthly
+                  - monthly
+                  - not_sure
+            required:
+              - key
+              - name
+              - answer
+            additionalProperties: false
+      required:
+        - paychecks
+      additionalProperties: false
   parameters: {}
   securitySchemes:
     studentSession:
@@ -4799,6 +4832,55 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "409":
           description: Not the question asked now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /safe-to-spend/paychecks/{key}:
+    delete:
+      operationId: deletePaycheckAnswer
+      summary: Undo an answer about one payer
+      description: "Safe to spend v2.1 (Dec 8): Profile, Paychecks you answered. The
+        payer may be asked about and counted again. Answers the payers still
+        answered, named from today's reading. 404 not_answered when the student
+        has no answer about that payer; 503 income_answers_unavailable until
+        20261207130000_income_answers.sql is applied."
+      security:
+        - studentSession: []
+      parameters:
+        - schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          required: true
+          name: key
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnsweredPaychecks"
+        "400":
+          description: Invalid payer key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No such answer, or no bank linked
           content:
             application/json:
               schema:

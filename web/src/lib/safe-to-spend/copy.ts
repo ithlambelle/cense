@@ -408,6 +408,24 @@ export const INCOME_COPY = {
   no: "No",
 } as const;
 
+// Profile, "Paychecks you answered" (Dec 8): each answer about a payer, with
+// Undo, so a No is never forever. Short on purpose.
+export const ANSWERED_COPY = {
+  title: "Paychecks you answered",
+  none: "Nothing answered yet.",
+  // A payer today's reading no longer shows (names are never stored).
+  unknownPayer: "A payer not seen lately",
+  yes: "Your paycheck",
+  no: "Not your paycheck",
+  undo: "Undo",
+  undone: "Undone. We’ll ask again when we see it.",
+} as const;
+
+// What the student said, in a word or two: "Not your paycheck", "Every two weeks".
+export function answeredLine(answer: "yes" | "no" | "weekly" | "biweekly" | "semimonthly" | "monthly" | "not_sure"): string {
+  return answer === "yes" ? ANSWERED_COPY.yes : answer === "no" ? ANSWERED_COPY.no : FREQUENCY_LABELS[answer];
+}
+
 // How often a new job pays, as the student picks it.
 export const FREQUENCY_LABELS: Record<"weekly" | "biweekly" | "semimonthly" | "monthly" | "not_sure", string> = {
   weekly: "Every week",

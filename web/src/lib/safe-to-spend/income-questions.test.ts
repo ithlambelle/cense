@@ -286,7 +286,7 @@ describe("Is this your paycheck? after 2 paychecks", () => {
 
   it("with the answers not readable (the migration not applied): the reading as before, nothing asked", () => {
     const read = incomeFromTransactions(sam, today);
-    expect(answeredIncome(sam, today, read, null)).toEqual({ income: [], rejected: new Set(), questions: null, leastCountedCents: null });
+    expect(answeredIncome(sam, today, read, null)).toEqual({ income: [], rejected: new Set(), questions: null, leastCountedCents: null, answered: [], askedAccountId: null });
   });
 });
 

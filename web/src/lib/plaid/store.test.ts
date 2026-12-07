@@ -11,7 +11,7 @@ import type { Student } from "@/lib/api/auth";
 import { todayDate } from "@/lib/api/safe-to-spend";
 import { addDays } from "@/lib/reminders/schedule";
 
-import { loadSafeToSpend } from "./store";
+import { loadSafeToSpend, readSafeToSpend } from "./store";
 
 const BANK = "11111111-1111-4111-8111-111111111111";
 const TABLES: Record<string, unknown> = {
@@ -219,6 +219,21 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
       const loaded = await loadSafeToSpend(student(rows));
       expect(loaded.ok && loaded.value?.plan?.streams).toHaveLength(1);
       expect(loaded.ok && loaded.value?.plan?.rollover?.paceFrom).toBe(today.endsWith("-01") ? null : today);
+      // Asked about it, the payer's bank is known; answered, it is listed by its name from today's reading (Dec 8).
+      const askedRead = await readSafeToSpend(student(rows));
+      expect(askedRead.ok && askedRead.value.answered).toEqual([{ key, answer: "yes", name: "Campus Cafe", accountId: "chk", bankId: BANK }]);
+    });
+
+    it("the payer asked about now: its bank, from the account its pay lands in, never sent to the browser", async () => {
+      const job = [-14, 0].map((offset, index) => ({
+        transaction_id: `k${index}`, account_id: "chk", posted_on: addDays(today, offset), amount_cents: -50_000, pending: false,
+        category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: null, description: "CAMPUS CAFE PAYROLL",
+      }));
+      const history = { transaction_id: "old2", account_id: "chk", posted_on: addDays(today, -60), amount_cents: 500, pending: false, category: "FOOD_AND_DRINK", category_detailed: null, merchant_name: "Cafe", description: null };
+      const read = await readSafeToSpend(student((name) => (name === "my_recent_transactions" ? { data: [...job, history], error: null } : { data: [], error: null })));
+      expect(read.ok && read.value.askedBankId).toBe(BANK);
+      expect(read.ok && read.value.safeToSpend?.income?.paycheckQuestion).toMatchObject({ kind: "confirm", name: "Campus Cafe" });
+      expect(read.ok && Object.keys(read.value.safeToSpend?.income?.paycheckQuestion ?? {})).not.toContain("accountId");
     });
 
     it("answered: the planner counts it as the month's income", async () => {

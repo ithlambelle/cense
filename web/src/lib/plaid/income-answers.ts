@@ -59,6 +59,14 @@ export function saveLeastIncome(student: Student, leastMonthlyCents: number): Pr
   return save(student, "save_least_income", { p_least_monthly_cents: leastMonthlyCents });
 }
 
-export function savePaycheckAnswer(student: Student, payerKey: string, answer: PaycheckAnswer): Promise<SaveOutcome> {
-  return save(student, "save_paycheck_answer", { p_payer_key: payerKey, p_answer: answer });
+// bankId: the bank the payer's pay lands in (bank_items.id), so its
+// disconnect takes this answer and no other (Dec 8); null when unknown.
+export function savePaycheckAnswer(student: Student, payerKey: string, answer: PaycheckAnswer, bankId: string | null): Promise<SaveOutcome> {
+  return save(student, "save_paycheck_answer", { p_payer_key: payerKey, p_answer: answer, p_bank_id: bankId });
+}
+
+// Undoes an answer about one payer (Profile, "Paychecks you answered", Dec
+// 8): "saved" when one was deleted, "not_linked" when there was none.
+export function deletePaycheckAnswer(student: Student, payerKey: string): Promise<SaveOutcome> {
+  return save(student, "delete_paycheck_answer", { p_payer_key: payerKey });
 }

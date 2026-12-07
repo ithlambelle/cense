@@ -15,19 +15,27 @@
 --    One row a student and payer. payer_key is the detector's own key for the
 --    payer, a SHA-256 hash (web/src/lib/budget/recurring.ts): never a name, an
 --    amount, a date or a bank line. No never asks about that payer again and
---    is never counted.
+--    is never counted, until the student undoes it (Profile, "Paychecks you
+--    answered", delete_paycheck_answer). bank_id is the bank the payer's pay
+--    lands in (bank_items.id, the app's own id for a linked bank, never
+--    Plaid's item id or an account number): disconnecting that bank deletes
+--    its answers and no others (audit, Dec 8: one bank's disconnect cleared
+--    every bank's answers). Null when the bank could not be told (an account
+--    saved before account ids were kept): such an answer goes with the last
+--    bank. A key is made from the account the pay lands in, so linking a bank
+--    again (new account ids) asks again.
 --
 -- Who reads and writes:
 -- - A student reads only their own rows (row level security), and writes
---   only through save_least_income(cents) and save_paycheck_answer(key,
---   answer), which act on auth.uid() only, as save_safe_to_spend_answers does.
---   Neither saves anything for a student with no linked bank.
+--   only through save_least_income(cents), save_paycheck_answer(key, answer,
+--   bank) and delete_paycheck_answer(key), which act on auth.uid() only, as
+--   save_safe_to_spend_answers does. Neither save saves anything for a
+--   student with no linked bank.
 -- - Both go with the bank data: deleted with bank_links (the last bank
---   disconnected, or the account deleted). paycheck_answers is also cleared
---   when any one bank is disconnected: a payer key is made from the account
---   the pay landed in, so a key from a bank that is gone means nothing (the
---   questions are asked again from the banks left, as needed). The least the
---   student makes is their own answer and stays, like bill_coverage.
+--   disconnected, or the account deleted). A paycheck answer also goes with
+--   its own bank (bank_id, on delete cascade); the answers about the banks
+--   left stay. The least the student makes is their own answer and stays,
+--   like bill_coverage.
 --
 -- The app works without this migration: a missing table reads as no answers
 -- and no question is shown (it could not be saved), so safe to spend is
@@ -44,10 +52,15 @@ create table if not exists public.income_answers (
 create table if not exists public.paycheck_answers (
   student_id uuid not null references public.bank_links (student_id) on delete cascade,
   payer_key text not null check (payer_key ~ '^[0-9a-f]{64}$'),
+  bank_id uuid references public.bank_items (id) on delete cascade,
   answer text not null check (answer in ('yes', 'no', 'weekly', 'biweekly', 'semimonthly', 'monthly', 'not_sure')),
   answered_at timestamptz not null default now(),
   primary key (student_id, payer_key)
 );
+-- A local stack that ran an earlier version of this file has no bank_id yet.
+alter table public.paycheck_answers add column if not exists bank_id uuid references public.bank_items (id) on delete cascade;
+-- A bank's disconnect finds its answers by this.
+create index if not exists paycheck_answers_bank_id on public.paycheck_answers (bank_id);
 
 -- Supabase's default privileges give anon and authenticated every privilege
 -- on new tables in public. Take them back so the grants below are the only ones.
@@ -101,11 +114,18 @@ $$;
 revoke execute on function public.save_least_income(bigint) from public, anon;
 grant execute on function public.save_least_income(bigint) to authenticated;
 
--- Saves the caller's answer about one payer, replacing an earlier one. False
--- when the caller has no linked bank. A key that is not a SHA-256 hash or an
--- answer not listed is refused (22023); past 200 payers a student, a new one
--- is refused (54000), so no student can fill the table.
-create or replace function public.save_paycheck_answer(p_payer_key text, p_answer text)
+-- An earlier version of this file (never applied anywhere hosted) had a
+-- two-argument save and a trigger clearing every answer when any bank went.
+drop trigger if exists bank_items_forget_paycheck_answers on public.bank_items;
+drop function if exists public.forget_paycheck_answers();
+drop function if exists public.save_paycheck_answer(text, text);
+
+-- Saves the caller's answer about one payer, with the bank its pay lands in,
+-- replacing an earlier one. False when the caller has no linked bank. A key
+-- that is not a SHA-256 hash, an answer not listed, or a bank that is not
+-- the caller's is refused (22023); past 200 payers a student, a new one is
+-- refused (54000), so no student can fill the table.
+create or replace function public.save_paycheck_answer(p_payer_key text, p_answer text, p_bank_id uuid)
 returns boolean
 language plpgsql
 security definer
@@ -127,38 +147,49 @@ begin
   if not exists (select 1 from public.bank_links where student_id = v_student) then
     return false;
   end if;
+  if p_bank_id is not null and not exists (select 1 from public.bank_items where id = p_bank_id and student_id = v_student) then
+    raise exception 'unknown bank' using errcode = '22023';
+  end if;
   if not exists (select 1 from public.paycheck_answers where student_id = v_student and payer_key = p_payer_key)
     and (select count(*) from public.paycheck_answers where student_id = v_student) >= 200 then
     raise exception 'too many answers' using errcode = '54000';
   end if;
-  insert into public.paycheck_answers (student_id, payer_key, answer, answered_at)
-  values (v_student, p_payer_key, p_answer, now())
-  on conflict (student_id, payer_key) do update set answer = excluded.answer, answered_at = excluded.answered_at;
+  insert into public.paycheck_answers (student_id, payer_key, bank_id, answer, answered_at)
+  values (v_student, p_payer_key, p_bank_id, p_answer, now())
+  on conflict (student_id, payer_key) do update set bank_id = excluded.bank_id, answer = excluded.answer, answered_at = excluded.answered_at;
   return true;
 end;
 $$;
 
-revoke execute on function public.save_paycheck_answer(text, text) from public, anon;
-grant execute on function public.save_paycheck_answer(text, text) to authenticated;
+revoke execute on function public.save_paycheck_answer(text, text, uuid) from public, anon;
+grant execute on function public.save_paycheck_answer(text, text, uuid) to authenticated;
 
--- One bank disconnected: its payer keys mean nothing now, so the answers
--- about payers go. (The last bank takes bank_links, and the cascade above
--- takes both tables' rows.)
-create or replace function public.forget_paycheck_answers()
-returns trigger
+-- Undoes the caller's answer about one payer (Profile, "Paychecks you
+-- answered"; audit, Dec 8: a No was forever): the payer may be asked about
+-- and counted again. True when an answer was deleted. A key that is not a
+-- SHA-256 hash is refused (22023).
+create or replace function public.delete_paycheck_answer(p_payer_key text)
+returns boolean
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_student uuid := auth.uid();
+  v_deleted integer;
 begin
-  delete from public.paycheck_answers where student_id = old.student_id;
-  return old;
+  if v_student is null then
+    raise exception 'sign in first' using errcode = '42501';
+  end if;
+  if p_payer_key is null or p_payer_key !~ '^[0-9a-f]{64}$' then
+    raise exception 'unknown payer' using errcode = '22023';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('disconnect_bank_link:' || v_student::text, 0));
+  delete from public.paycheck_answers where student_id = v_student and payer_key = p_payer_key;
+  get diagnostics v_deleted = row_count;
+  return v_deleted > 0;
 end;
 $$;
 
-revoke execute on function public.forget_paycheck_answers() from public, anon, authenticated;
-
-drop trigger if exists bank_items_forget_paycheck_answers on public.bank_items;
-create trigger bank_items_forget_paycheck_answers
-  after delete on public.bank_items
-  for each row execute function public.forget_paycheck_answers();
+revoke execute on function public.delete_paycheck_answer(text) from public, anon;
+grant execute on function public.delete_paycheck_answer(text) to authenticated;

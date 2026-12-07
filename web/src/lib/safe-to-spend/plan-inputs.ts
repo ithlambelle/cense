@@ -6,7 +6,7 @@ import "server-only";
 import { detectRecurringTransactions, incomeGroups, type RecurringTransaction } from "@/lib/budget/recurring";
 
 import { isCounted, type BalanceRow } from "./compute";
-import { irregularIncome, paycheckQuestion, probableStreams, type IncomeAnswers, type IrregularIncome, type PaycheckQuestion } from "./income-questions";
+import { irregularIncome, paycheckQuestion, probableStreams, type IncomeAnswers, type IrregularIncome, type PaycheckAnswer, type PaycheckQuestion } from "./income-questions";
 import { foundBillsFrom, incomeStreams, isSameStream, withPendingPaychecks, type FoundBill, type IncomeStream, type MonthTransaction, type Payment } from "./plan";
 
 // Less history than this (right after linking, before Plaid's first full
@@ -67,6 +67,11 @@ export function incomeFromTransactions(rows: readonly RecurringTransaction[], to
   return { income: withPendingPaychecks(incomeStreams(pay), pending), foundBills: foundBillsFrom(candidates), payments, incomeRead: "ok" };
 }
 
+// A payer the student answered about (Profile, "Paychecks you answered",
+// Dec 8): the name from today's reading, never stored (null when today's
+// reading no longer has the payer), and the account their pay lands in.
+export type AnsweredPayer = { key: string; name: string | null; answer: PaycheckAnswer; accountId: string | null };
+
 // What the student's income answers add to the reading (safe to spend v2.1,
 // phase 3, income-questions.ts), and the questions to ask.
 export type IncomeQuestions = {
@@ -101,11 +106,16 @@ export function answeredIncome(
   read: Pick<IncomeRead, "income"> & { incomeRead: IncomeRead["incomeRead"] | "failed" },
   answers: IncomeAnswers | null,
   countedAccounts: ReadonlySet<string> | null = null,
-): { income: IncomeStream[]; rejected: ReadonlySet<string>; questions: IncomeQuestions | null; leastCountedCents: number | null } {
-  if (answers === null) return { income: read.income, rejected: new Set(), questions: null, leastCountedCents: null };
+): { income: IncomeStream[]; rejected: ReadonlySet<string>; questions: IncomeQuestions | null; leastCountedCents: number | null; answered: AnsweredPayer[]; askedAccountId: string | null } {
+  if (answers === null) return { income: read.income, rejected: new Set(), questions: null, leastCountedCents: null, answered: [], askedAccountId: null };
   const rejected = new Set([...answers.paychecks].filter(([, answer]) => answer === "no").map(([key]) => key));
+  const named = (all: readonly { key: string | null; name: string; accountId: string }[]): AnsweredPayer[] =>
+    [...answers.paychecks].map(([key, answer]) => {
+      const group = all.find((candidate) => candidate.key === key);
+      return { key, answer, name: group?.name ?? null, accountId: group?.accountId ?? null };
+    });
   // Income not read: nothing is counted (the planner ignores it too).
-  if (read.incomeRead !== "ok") return { income: read.income, rejected, questions: { irregular: null, leastMonthlyCents: answers.leastMonthlyCents, paycheckQuestion: null }, leastCountedCents: null };
+  if (read.incomeRead !== "ok") return { income: read.income, rejected, questions: { irregular: null, leastMonthlyCents: answers.leastMonthlyCents, paycheckQuestion: null }, leastCountedCents: null, answered: named([]), askedAccountId: null };
   const posted = rows.filter((row) => !row.pending);
   const oldest = posted.reduce<string | null>((min, row) => (min === null || row.posted_on < min ? row.posted_on : min), null);
   const counts = (accountId: string) => countedAccounts === null || countedAccounts.has(accountId);
@@ -113,15 +123,18 @@ export function answeredIncome(
   const detected = new Set(read.income.flatMap((stream) => (stream.key ? [stream.key] : [])));
   const income = [...read.income.filter((stream) => !(stream.key && rejected.has(stream.key))), ...probableStreams(groups, detected, answers.paychecks, today)];
   const irregular = income.length === 0 ? irregularIncome(groups.filter((group) => !(group.key && rejected.has(group.key))), today, oldest) : null;
+  const asked = paycheckQuestion(groups, detected, answers.paychecks, today);
   return {
     income,
     rejected,
     questions: {
       irregular,
       leastMonthlyCents: answers.leastMonthlyCents,
-      paycheckQuestion: paycheckQuestion(groups, detected, answers.paychecks, today),
+      paycheckQuestion: asked,
     },
     leastCountedCents: irregular !== null && answers.leastMonthlyCents !== null ? Math.min(answers.leastMonthlyCents, irregular.averageMonthlyCents) : null,
+    answered: named(groups),
+    askedAccountId: asked === null ? null : (groups.find((group) => group.key === asked.key)?.accountId ?? null),
   };
 }
 

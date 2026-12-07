@@ -890,6 +890,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/safe-to-spend/paychecks/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Undo an answer about one payer
+         * @description Safe to spend v2.1 (Dec 8): Profile, Paychecks you answered. The payer may be asked about and counted again. Answers the payers still answered, named from today's reading. 404 not_answered when the student has no answer about that payer; 503 income_answers_unavailable until 20261207130000_income_answers.sql is applied.
+         */
+        delete: operations["deletePaycheckAnswer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/budget": {
         parameters: {
             query?: never;
@@ -1519,6 +1539,14 @@ export interface components {
             title: string;
             detail: string;
             found: boolean;
+        };
+        AnsweredPaychecks: {
+            paychecks: {
+                key: string;
+                name: string | null;
+                /** @enum {string} */
+                answer: "yes" | "no" | "weekly" | "biweekly" | "semimonthly" | "monthly" | "not_sure";
+            }[];
         };
     };
     responses: never;
@@ -4885,6 +4913,64 @@ export interface operations {
             };
             /** @description Not the question asked now */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deletePaycheckAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnsweredPaychecks"];
+                };
+            };
+            /** @description Invalid payer key */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such answer, or no bank linked */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

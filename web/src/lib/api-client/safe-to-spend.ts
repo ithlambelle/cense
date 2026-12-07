@@ -83,6 +83,12 @@ export function savePaycheckAnswer(body: PaycheckAnswerBody) {
   return runOutcome(apiRequest("put", "/safe-to-spend/paychecks", { body }));
 }
 
+// Undo an answer about one payer (Profile, "Paychecks you answered", Dec 8).
+export type AnsweredPaychecks = ApiData<"/safe-to-spend/paychecks/{key}", "delete">;
+export function deletePaycheckAnswer(key: string) {
+  return runOutcome(apiRequest("delete", "/safe-to-spend/paychecks/{key}", { pathParams: { key } }));
+}
+
 // An amount a student typed, in whole cents: "650", "$1,200.50", "40.5".
 // Null for anything else, or more than $100,000.
 export function parseAmount(value: string): number | null {
