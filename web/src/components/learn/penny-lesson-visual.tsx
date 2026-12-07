@@ -21,8 +21,8 @@ export function PennyLessonVisual({ answerId }: { answerId: string }) {
     <summary className="min-h-11 cursor-pointer content-center text-body-s font-semibold">{lesson.title}</summary>
     {answerId === "credit-limit-utilization" ? <figure className="py-3">
       <svg role="img" aria-label="Example credit limit: 20 percent used and 80 percent available" viewBox="0 0 240 36" className="w-full">
-        <rect x="0" y="4" width="240" height="28" rx="8" fill="#e4dff4" />
-        <rect x="0" y="4" width="48" height="28" rx="8" fill="#6d45b8" />
+        <rect x="0" y="4" width="240" height="28" rx="8" className="fill-violet/15" />
+        <rect x="0" y="4" width="48" height="28" rx="8" className="fill-violet" />
       </svg>
       <figcaption className="text-caption">Example: $200 used out of a $1,000 limit</figcaption>
     </figure> : null}
