@@ -220,6 +220,12 @@ export type IncomeStream = {
   // they are paid, or the day the detector first found it. This month's pace
   // adds it from then, never before. Left out: today.
   countedFrom?: string;
+  // How often it pays is only what the student picked after one paycheck
+  // ("New job? How often are you paid?"), not yet seen (Dec 8: a monthly job
+  // answered "Every two weeks" spent cash on a payday that never came). The
+  // pace counts it; the look-ahead expects none of its paydays, cash only, as
+  // for income with no schedule, until a second paycheck shows the schedule.
+  unconfirmed?: true;
 } & (
   | { cadence: "weekly" | "biweekly" }
   // paydayDay: the detector's day of the month, or "last" (every paycheck
@@ -882,19 +888,24 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   // 3. The window: at least LOOKAHEAD_DAYS, then on to the main income's payday.
   const minEnd = addDays(today, LOOKAHEAD_DAYS - 1);
   let windowEnd = minEnd;
-  // With only the least the student is sure of (step 10), no payday: the window is LOOKAHEAD_DAYS.
-  if (streams.length > 0) {
+  // Only streams whose schedule was seen pay in the look-ahead (Dec 8): one
+  // whose frequency the student picked after a single paycheck is cash only.
+  const paying = scheduled.filter((stream) => stream.unconfirmed !== true);
+  // With only the least the student is sure of (step 10), or only an
+  // unconfirmed schedule, no payday: the window is LOOKAHEAD_DAYS.
+  if (paying.length > 0) {
     // The main income: the most money a month; a tie goes to the sooner payday.
-    const order = streams.map((stream, index) => ({ stream, index }));
-    order.sort((a, b) => b.stream.monthlyCents - a.stream.monthlyCents || a.stream.nextPayday.localeCompare(b.stream.nextPayday));
-    const main = scheduled[order[0].index];
-    windowEnd = payInDates(main, addDays(minEnd, -1), addDays(minEnd, 62))[0] ?? minEnd;
+    const order = paying.map((stream) => ({ stream, monthlyCents: PAYCHECKS_PER_MONTH[stream.cadence] * stream.amountCents, nextPayday: payInDates(stream, today, lookFrom)[0] ?? stream.nextDate }));
+    order.sort((a, b) => b.monthlyCents - a.monthlyCents || a.nextPayday.localeCompare(b.nextPayday));
+    windowEnd = payInDates(order[0].stream, addDays(minEnd, -1), addDays(minEnd, 62))[0] ?? minEnd;
   }
+  // Counting only cash on hand: no set payday, or none confirmed.
+  const onHandOnly = paying.length === 0 && (leastMonthlyCents !== null || scheduled.length > 0);
   const windowDays = Math.round((Date.parse(`${windowEnd}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) + 1;
 
   // Money in and out on each day of the window.
   const moneyIn = new Map<string, number>();
-  for (const stream of scheduled) {
+  for (const stream of paying) {
     for (const date of payInDates(stream, today, windowEnd)) moneyIn.set(date, (moneyIn.get(date) ?? 0) + stream.amountCents);
   }
   // dueDate: a bill already late, held today, keeps the day it was due.
@@ -1123,7 +1134,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
           : { kind: "found", name: biggest.name, amountCents: biggest.amountCents, date: biggest.dueDate ?? biggest.date };
     } else if (short && cardCents > 0 && !shortWithoutCards) {
       protecting = { kind: "cards", amountCents: cardCents };
-    } else if (short && scheduled.some((stream) => expectedOn(stream) <= today)) {
+    } else if (short && paying.some((stream) => expectedOn(stream) <= today)) {
       // Payday morning (or the day this student's pay has been landing, or a
       // paycheck running late): it is not counted until it posts, and the
       // screen says that is what the cash is waiting for, not the payday after
@@ -1133,7 +1144,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       protecting = { kind: "payday", date: payday };
     } else if ((short || monthPaceExact === null) && cardCents > 0) {
       protecting = { kind: "cards", amountCents: cardCents };
-    } else if (short && leastMonthlyCents !== null) {
+    } else if (short && onHandOnly) {
       // Income with no schedule (step 10): cash is all the look-ahead counts.
       protecting = { kind: "on_hand" };
     } else if (monthPaceExact !== null && !short && safest >= monthPaceExact) {
@@ -1142,7 +1153,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       // next money in, never "for your savings goal".
       const nextIn = [...moneyIn.keys()].filter((date) => date > tightestDate).sort()[0];
       if (nextIn) protecting = { kind: "payday", date: nextIn };
-      else if (leastMonthlyCents !== null) protecting = { kind: "on_hand" };
+      else if (onHandOnly) protecting = { kind: "on_hand" };
     } else if (longOn(today) > 0 && longOn(today) >= perDay) {
       // Bills every few months take more each day than the goal and bills with
       // no date: name the one taking the most, "Keeping $600 for Geico on Jan 13".
@@ -1157,7 +1168,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       // until the next money in, never "From your pay" under a lowered number.
       const nextIn = [...moneyIn.keys()].filter((date) => date > tightestDate).sort()[0];
       if (nextIn) protecting = { kind: "payday", date: nextIn };
-      else if (leastMonthlyCents !== null) protecting = { kind: "on_hand" };
+      else if (onHandOnly) protecting = { kind: "on_hand" };
     }
   }
 

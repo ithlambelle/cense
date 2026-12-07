@@ -325,8 +325,10 @@ describe("New job? How often are you paid? after 1 paycheck", () => {
       const found = incomeGroups(seen.map(pay), on);
       return probableStreams(found, new Set(), new Map([[found[0].key!, "weekly" as const]]), on);
     };
-    // One paycheck: the answer is all there is.
-    expect(counted(["2026-12-04"], "2026-12-05")).toMatchObject([{ cadence: "weekly", nextDate: "2026-12-11" }]);
+    // One paycheck: the answer is all there is, and it is not seen yet:
+    // the look-ahead expects none of its paydays (Dec 8).
+    expect(counted(["2026-12-04"], "2026-12-05")).toMatchObject([{ cadence: "weekly", nextDate: "2026-12-11", unconfirmed: true }]);
+    expect(counted(["2026-12-04", "2026-12-18"], "2026-12-19")[0].unconfirmed).toBeUndefined();
     // Two weeks apart: every two weeks, next Jan 1, still counted on Dec 31.
     expect(counted(["2026-12-04", "2026-12-18"], "2026-12-19")).toMatchObject([{ cadence: "biweekly", nextDate: "2027-01-01", amountCents: 50_000 }]);
     expect(counted(["2026-12-04", "2026-12-18"], "2026-12-31")).toMatchObject([{ cadence: "biweekly", nextDate: "2027-01-01" }]);

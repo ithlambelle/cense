@@ -253,6 +253,8 @@ export function probableStreams(groups: readonly IncomeGroup[], detected: Readon
     if (!(amountCents > 0)) return [];
     const schedule = scheduleFrom(last.date, cadence, known);
     if (schedule.nextDate < addDays(today, -PROBABLE_LATE_DAYS)) return [];
-    return [{ key: group.key!, name: group.name, familySupport: false, amountCents, typicalCents: amountCents, ...schedule }];
+    // A frequency the student picked that no second paycheck has shown yet:
+    // the look-ahead counts none of its paydays (Dec 8).
+    return [{ key: group.key!, name: group.name, familySupport: false, amountCents, typicalCents: amountCents, ...schedule, ...(pair ? {} : { unconfirmed: true as const }) }];
   });
 }

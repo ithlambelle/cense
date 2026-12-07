@@ -379,7 +379,28 @@ describe("this month's spending money is set on the 1st", () => {
   // A campus job pays $500 every two weeks from Dec 4; the student says Yes
   // on Dec 18. Before, the month's pace stayed the pay found on the 1st, so
   // the number was $0 until February.
-  describe("pay counted since the 1st (audit, Dec 8)", () => {
+  // Audit follow-up, Dec 8 (simC r1146, r1180): a monthly job answered "Every
+// two weeks" after its first paycheck. The look-ahead expected pay 14 days
+// later, the student spent toward it, the pay never came, and rent took
+// them below $0. A frequency the student picked is counted in the pace, but
+// the look-ahead expects none of its paydays until a second paycheck shows
+// the schedule.
+describe("a frequency the student picked, not yet seen", () => {
+  const cafe = (unconfirmed: boolean): IncomeStream => ({ key: "c", name: "Campus Cafe", familySupport: false, amountCents: 109_200, cadence: "biweekly", nextDate: "2026-05-28", ...(unconfirmed ? { unconfirmed: true as const } : {}) });
+  const may14 = (unconfirmed: boolean) => plan({ today: "2026-05-14", accounts: [cash(68_400)], bills: [due("rent", 50_400, 1)], income: [cafe(unconfirmed)], payments: [] });
+
+  it("the pace counts it; the look-ahead counts only the cash on hand", () => {
+    // Pace: 2 × 1,092 − 504 = $1,680 a month ÷ 30.4 = 5,526¢. Cash only:
+    // ($684 − $504 rent on Jun 1) ÷ 35 days = 18,000 ÷ 35 = 514.3 → 514¢.
+    // Counting May 28's $1,092 it was 4,542¢, spent toward pay that never came.
+    const result = may14(true);
+    expect(result).toMatchObject({ paceDailyCents: 5_526, dailyCents: 514, limitedBy: "safety", windowDays: 35, lookAhead: { payInCents: 0, billsCents: 50_400, leftCents: 18_000 }, protecting: { kind: "on_hand" } });
+    expect(planHeadline(result)).toBe("Counting only money you have now");
+    expect(may14(false)).toMatchObject({ dailyCents: 4_542, lookAhead: { payInCents: 109_200 } });
+  });
+});
+
+describe("pay counted since the 1st (audit, Dec 8)", () => {
     const mom: IncomeStream = { key: "mom", name: "Family support", familySupport: true, amountCents: 25_000, cadence: "monthly", nextDate: "2027-01-01" };
     const cafe = (countedFrom?: string): IncomeStream => ({ key: "cafe", name: "Campus Cafe", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2027-01-01", ...(countedFrom ? { countedFrom } : {}) });
     const student = (today: string, spentThisMonthCents: number, countedFrom?: string) =>

@@ -160,7 +160,7 @@ function check(input: PlanInput, label: string) {
   // The least the student is sure of counts only with no paycheck on a schedule, and as given.
   if (plan.leastMonthlyCents !== null && (plan.streams.length > 0 || plan.leastMonthlyCents !== input.leastMonthlyCents || plan.leastMonthlyCents < 0)) bad("least counted wrongly");
   if (plan.incomeMonthlyCents !== plan.streams.reduce((sum, stream) => sum + stream.monthlyCents, 0) + (plan.leastMonthlyCents ?? 0)) bad("income does not add up");
-  if (plan.protecting?.kind === "on_hand" && plan.leastMonthlyCents === null) bad("on hand without the least answer");
+  if (plan.protecting?.kind === "on_hand" && plan.leastMonthlyCents === null && !input.income.some((stream) => stream.unconfirmed)) bad("on hand without the least answer or an unconfirmed schedule");
   // Left each month takes every bill every few months at its share of a month.
   if (plan.leftMonthlyCents !== plan.incomeMonthlyCents - plan.billsMonthlyCents - plan.foundBillsMonthlyCents - plan.longBillsMonthlyCents - plan.savingsMonthlyCents) bad("left each month does not add up");
   if (plan.longBills.reduce((sum, bill) => sum + bill.monthlyCents, 0) !== plan.longBillsMonthlyCents) bad("long bills do not add up");
