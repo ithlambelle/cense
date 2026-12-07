@@ -141,18 +141,17 @@ function check(input: PlanInput, label: string) {
     for (const [k, v] of Object.entries(ro)) if (k !== "paceSetOn" && !Number.isSafeInteger(v)) bad(`rollover.${k} not an integer`);
   }
   // The bill cushion (Dec 7): only with a pace, never more than half of it a
-  // day, filled by its month end at its daily amount.
+  // day, never more than the shortfall ÷ the days left in this month, and
+  // ready the day it fills at its daily amount.
   const cu = plan.cushion;
   if (cu) {
     if (plan.paceDailyCents === null) bad("cushion without income");
     // Half the pace the month is priced at (step 8).
     else if (cu.dailyCents < 1 || cu.dailyCents > Math.floor(0.5 * ((ro?.paceDailyCents ?? plan.paceDailyCents) + 1))) bad("cushion a day out of range");
     if (cu.neededCents < 100) bad("cushion under $1");
-    if (cu.readyBy !== null) {
-      const days = Math.round((Date.parse(cu.readyBy) - Date.parse(input.today)) / 86_400_000) + 1;
-      if (days < 1 || addDays(cu.readyBy, 1).slice(8) !== "01") bad("cushion date not a month end on or after today");
-      if (cu.dailyCents * days < cu.neededCents) bad("cushion not filled by its date");
-    }
+    const monthDaysLeft = new Date(Date.UTC(Number(input.today.slice(0, 4)), Number(input.today.slice(5, 7)), 0)).getUTCDate() - Number(input.today.slice(8)) + 1;
+    if (cu.dailyCents > Math.ceil(cu.neededCents / monthDaysLeft)) bad("cushion a day more than the shortfall over the month's days left");
+    if (cu.readyBy !== null && cu.readyBy !== addDays(input.today, Math.ceil(cu.neededCents / cu.dailyCents) - 1)) bad("cushion date not the day it fills");
     for (const v of [cu.neededCents, cu.dailyCents]) if (!Number.isSafeInteger(v)) bad("cushion not integer");
   }
   // Left each month takes every bill every few months at its share of a month.
@@ -195,6 +194,60 @@ it("5,000 random and odd students never break the rules", () => {
     check({ ...input, ...(monthIncome === undefined ? {} : { monthIncome }), ...(longBills === undefined ? {} : { longBills }) }, `random#${i}`);
   }
   expect(issues.slice(0, 5)).toEqual([]);
+});
+
+// More cash never lowers the number (review of phase 1, Dec 7: $150 gave
+// $18.50 a day and $200 gave $15.57, because the cushion's month end jumped
+// from Jan 31 to Dec 31). Random students, odd ones and plausible ones (pay,
+// rent and bills of a real size, so the cushion and bills every few months
+// are common), each with one more counted account whose cash is swept up.
+describe("more cash never lowers the number", () => {
+  const plausible = (r: R): PlanInput => {
+    const today = randomToday(r);
+    const pay = pick(r, [20_000, 35_000, 50_000, 80_000, 125_000]);
+    const cadence = pick(r, ["weekly", "biweekly", "monthly", "semimonthly"] as const);
+    const base = { name: "Job", familySupport: false, amountCents: pay, nextDate: addDays(today, int(r, 0, 30)) };
+    const stream: IncomeStream =
+      cadence === "monthly" ? { ...base, cadence, paydayDay: pick(r, [1, 15, 28, "last"] as Payday[]) } : cadence === "semimonthly" ? { ...base, cadence, paydayDays: [15, "last"] } : { ...base, cadence };
+    return {
+      today,
+      accounts: chance(r, 0.4) ? [{ kind: "card", counted: null, balanceCents: int(r, 0, 60_000) }] : [],
+      bills: [
+        { bill: "rent", coveredBy: "me", monthlyCents: pick(r, [30_000, 60_000, 90_000]), dueDay: pick(r, [1, 5, 28]) },
+        { bill: "phone", coveredBy: "me", monthlyCents: 4_000, dueDay: int(r, 1, 28) },
+      ],
+      savingsMonthlyCents: pick(r, [0, 5_000, 10_000]),
+      income: [stream],
+      ...(chance(r, 0.5) ? { monthIncome: [stream] } : {}),
+      ...(chance(r, 0.6) ? { longBills: Array.from({ length: int(r, 1, 2) }, () => randomLongBill(r, today)) } : {}),
+      spentThisMonthCents: pick(r, [null, 0, 5_000, 40_000]),
+    };
+  };
+  const sweep = (input: PlanInput, label: string, problems: string[], cushions: { count: number }) => {
+    let last = -1;
+    let lastCash = 0;
+    for (let cents = 0; cents <= 300_000; cents += 2_500) {
+      const plan = planSafeToSpend({ ...input, accounts: [...input.accounts, { kind: "cash", counted: true, balanceCents: cents }] });
+      if (plan.cushion) cushions.count += 1;
+      if (plan.dailyCents < last) problems.push(`${label}: $${lastCash / 100} gave ${last}¢, $${cents / 100} gave ${plan.dailyCents}¢ | ${JSON.stringify(input)}`);
+      [last, lastCash] = [plan.dailyCents, cents];
+    }
+  };
+
+  it("for 800 random and 800 plausible students, across the cushion and bills every few months", { timeout: 30_000 }, () => {
+    const problems: string[] = [];
+    const cushions = { count: 0 };
+    const r = rng(20261209);
+    const p = rng(20261210);
+    for (let i = 0; i < 800; i += 1) {
+      const input = randomInput(r);
+      sweep({ ...input, ...(chance(r, 0.5) ? { longBills: [randomLongBill(r, input.today)] } : {}) }, `random#${i}`, problems, cushions);
+      sweep(plausible(p), `plausible#${i}`, problems, cushions);
+    }
+    expect(problems.slice(0, 3)).toEqual([]);
+    // The sweep really crosses the cushion, not only students with none.
+    expect(cushions.count).toBeGreaterThan(3_000);
+  });
 });
 
 // Day-by-day lives: paychecks land on a true schedule written here (not the

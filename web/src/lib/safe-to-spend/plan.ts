@@ -71,15 +71,20 @@
 //    carry the student through the look-ahead at the pace (the walk's slack
 //    is below $0), the shortfall is the cushion to build. It is set aside a
 //    little each day, like the savings goal, from the month's spending money:
-//    aggressively, by the end of this month, but never more than half the
-//    pace a day (CUSHION_MAX_SHARE), so the number never collapses; when this
-//    month is too short for that, by the first month end that keeps it under
-//    half. A fixed date, not "the shortfall ÷ 30.4" each day: that would set
-//    aside 1/30.4 of what is left every day, so the cushion would never be
-//    done and its date would move a day later every day. The slack is worked
-//    out from the real cash each day, so money not spent closes the gap on its
-//    own, and a cushion built is never spent by the rollover (step 6). The
-//    look-ahead still caps the number.
+//    aggressively, the shortfall ÷ the days left in this month, but never more
+//    than half the pace a day (CUSHION_MAX_SHARE), so the number never
+//    collapses. It is ready on the day it fills at that rate (readyBy), which
+//    is after this month's end when the half-pace cap binds. Not "the
+//    shortfall ÷ 30.4" each day: that would set aside 1/30.4 of what is left
+//    every day, so the cushion would never be done and its date would move a
+//    day later every day. Not a fixed month end either (the first rule, Dec
+//    7): its date jumped from Jan 31 to Dec 31 when a student had more cash,
+//    so $200 gave $15.57 a day where $150 gave $18.50. With this rule more
+//    cash is a smaller cushion, a smaller or equal amount a day and a higher
+//    or equal number, always. The slack is worked out from the real cash
+//    each day, so money not spent closes the gap on its own, and a cushion
+//    built is never spent by the rollover (step 6). The look-ahead still caps
+//    the number.
 // 8. This month's spending money is set on the 1st (Dec 7). The pay estimate
 //    moves when a paycheck lands (the second lowest of the last 62 days is a
 //    different paycheck after each one), and the rollover in step 6 priced the
@@ -401,7 +406,7 @@ export type Rollover = {
 
 // The bill cushion being built: the cash short of carrying the student
 // through the look-ahead at the pace, set aside dailyCents a day until
-// readyBy (a month end; null past a year at half the pace).
+// readyBy, the day it fills at that rate (null past a year at half the pace).
 export type Cushion = { neededCents: number; dailyCents: number; readyBy: string | null };
 
 export type SafeToSpendPlan = {
@@ -876,22 +881,19 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const safetyDailyCents = floorCents(Math.max(0, safest));
   const heldInWindowCents = datedInWindow + Math.ceil(setAside - 1e-9);
 
-  // 4. The bill cushion (step 7 above): built by the first month end that
-  // keeps it at or under half the pace a day.
+  // 4. The bill cushion (step 7 above): the shortfall ÷ the days left in this
+  // month, at most half the pace a day, ready the day it fills at that rate.
+  // Both parts only fall as cash rises, so more cash never lowers the number.
   let cushion: Cushion | null = null;
   if (monthPaceExact !== null && slack < 0) {
     const neededCents = Math.ceil(-slack - 1e-6);
     const capCents = floorCents(CUSHION_MAX_SHARE * monthPaceExact);
     if (neededCents >= CUSHION_MIN_CENTS && capCents >= 1) {
-      const minDays = Math.ceil(neededCents / capCents);
-      if (minDays > CUSHION_MAX_DAYS) {
-        cushion = { neededCents, dailyCents: capCents, readyBy: null };
-      } else {
-        const [readyYear, readyMonth] = ymd(addDays(today, minDays - 1));
-        const readyBy = dayInMonth(readyYear, readyMonth, 31);
-        const days = Math.round((Date.parse(`${readyBy}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) + 1;
-        cushion = { neededCents, dailyCents: Math.ceil(neededCents / days), readyBy };
-      }
+      const [cushionYear, cushionMonth, cushionDay] = ymd(today);
+      const monthDaysLeft = Number(dayInMonth(cushionYear, cushionMonth, 31).slice(8)) - cushionDay + 1;
+      const dailyCents = Math.min(capCents, Math.ceil(neededCents / monthDaysLeft));
+      const days = Math.ceil(neededCents / dailyCents);
+      cushion = { neededCents, dailyCents, readyBy: days > CUSHION_MAX_DAYS ? null : addDays(today, days - 1) };
     }
   }
   const cushionDailyCents = cushion?.dailyCents ?? 0;

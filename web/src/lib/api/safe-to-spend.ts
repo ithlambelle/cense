@@ -250,7 +250,7 @@ export const safeToSpendPlanSchema = z
       .nullable(),
     // The bill cushion being built (Ben, Dec 7): the cash short of carrying
     // the student through the look-ahead at the pace, set aside dailyCents a
-    // day until readyBy, a month end (null past a year). Null when none is needed.
+    // day until readyBy, the day it fills at that rate (null past a year). Null when none is needed.
     cushion: z
       .strictObject({
         neededCents: z.int(),

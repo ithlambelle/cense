@@ -145,12 +145,27 @@ describe("a bill every few months in safe to spend", () => {
   });
 
   it("when it is what holds the number down, the line names it, not the savings goal", () => {
-    // $150, a $50 goal, Geico found today (1,578.95¢ a day to Jan 13). The goal
-    // is 164.47¢ a day. Tightest Jan 7 (32 days, the day before Jan 8's pay):
-    // (15,000 + 2 × 50,000 − 32 × (1,578.95 + 164.47)) ÷ 32 = 59,210.5 ÷ 32 = 1,850.3 → 1,850¢.
-    const result = avery([geico("2026-12-07")], { accounts: [{ kind: "cash", counted: true, balanceCents: 15_000 }], savingsMonthlyCents: 5_000 });
-    expect(result).toMatchObject({ limitedBy: "safety", dailyCents: 1_850, lookAhead: { through: "2027-01-07", days: 32, payInCents: 100_000, leftCents: 59_210 } });
+    // $550, a $50 goal, Geico found today (1,578.95¢ a day to Jan 13, then its
+    // next cycle's 164.47¢). The goal is 164.47¢ a day. Tightest Jan 21 (46
+    // days, the day before Jan 22's pay), three paychecks in: set aside 38 ×
+    // 1,578.95 + 8 × 164.47 + 46 × 164.47 = 68,881.6¢, so (55,000 + 150,000 −
+    // 68,881.6) ÷ 46 = 2,959.1 → 2,959¢, a cent under the pace (90,000 ÷ 30.4
+    // = 2,960.5 → 2,960¢).
+    const result = avery([geico("2026-12-07")], { accounts: [{ kind: "cash", counted: true, balanceCents: 55_000 }], savingsMonthlyCents: 5_000 });
+    expect(result).toMatchObject({ limitedBy: "safety", dailyCents: 2_959, cushion: null, lookAhead: { through: "2027-01-21", days: 46, payInCents: 150_000, leftCents: 136_118 } });
     expect(planHeadline(result)).toBe("Keeping $600 for Geico on Jan 13");
+  });
+
+  it("more cash never lowers the number (review of phase 2, Dec 7: $150 gave $18.50, $200 gave $15.57)", () => {
+    // $150: at the pace (2,960.5¢) the cash is lowest Jan 21 at −$400.66, a
+    // cushion: 40,066 ÷ 25 days left in December = 1,602.6, over half the
+    // pace (1,480¢), so 1,480¢ a day, ready Jan 3 (27.1 → 28 days). 2,960 −
+    // 1,480 = 1,480¢. The fixed month end gave Jan 31 here and $18.50.
+    const low = avery([geico("2026-12-07")], { accounts: [{ kind: "cash", counted: true, balanceCents: 15_000 }], savingsMonthlyCents: 5_000 });
+    expect(low).toMatchObject({ dailyCents: 1_480, limitedBy: "pace", cushion: { neededCents: 40_066, dailyCents: 1_480, readyBy: "2027-01-03" } });
+    // $200: 35,066 ÷ 25 = 1,402.6 → 1,403¢, ready Dec 31. 2,960 − 1,403 = 1,557¢.
+    const more = avery([geico("2026-12-07")], { accounts: [{ kind: "cash", counted: true, balanceCents: 20_000 }], savingsMonthlyCents: 5_000 });
+    expect(more).toMatchObject({ dailyCents: 1_557, limitedBy: "pace", cushion: { neededCents: 35_066, dailyCents: 1_403, readyBy: "2026-12-31" } });
   });
 
   it("a bill every 3 months: a third of it a month", () => {

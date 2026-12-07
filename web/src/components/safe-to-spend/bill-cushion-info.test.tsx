@@ -23,8 +23,9 @@ const NAME = "What’s a bill cushion?";
 const BANK = "11111111-1111-4111-8111-111111111111";
 // Casey (plan.test.ts): $1,000 on the 1st, rent $700 on the 1st, phone $40 on
 // the 10th, $900 on Oct 31 before rent. Pace (1,000 − 740) ÷ 30.4 = 855.26¢;
-// at the pace the cash is lowest Dec 31 at −$110.27, so a $110.27 cushion,
-// built by Nov 30 (31 days): 11,027 ÷ 31 = 355.7 → $3.56 a day.
+// at the pace the cash is lowest Dec 31 at −$110.27, so a $110.27 cushion.
+// One day is left in October, so half the pace, $4.27 a day, ready Nov 25
+// (11,027 ÷ 427 = 25.8 → 26 days).
 const BILLS: BillAnswer[] = [
   { bill: "rent", coveredBy: "me", monthlyCents: 70000, dueDay: 1 },
   { bill: "phone", coveredBy: "me", monthlyCents: 4000, dueDay: 10 },
@@ -65,12 +66,12 @@ function home(plan = casey()): SafeToSpend {
 describe("the bill cushion line and its explainer", () => {
   it("the line says why, and the explainer is three short lines from the plan's fields", () => {
     const plan = casey();
-    expect(plan.cushion).toEqual({ neededCents: 11027, dailyCents: 356, readyBy: "2026-11-30" });
-    expect(cushionLine(plan)).toBe("Building a $110 bill cushion by Nov 30, so bills never wait on payday");
-    // $110.27 shown as $110 (never more generous than the math); $3.56 a day; Nov 30.
+    expect(plan.cushion).toEqual({ neededCents: 11027, dailyCents: 427, readyBy: "2026-11-25" });
+    expect(cushionLine(plan)).toBe("Building a $110 bill cushion by Nov 25, so bills never wait on payday");
+    // $110.27 shown as $110 (never more generous than the math); $4.27 a day; Nov 25.
     expect(cushionExplainer(plan)).toEqual([
       "A $110 cushion is a little extra kept in your account, so bills due before payday are paid on time.",
-      "We set aside $3.56 a day until Nov 30. Then your full pace comes back.",
+      "We set aside $4.27 a day until Nov 25. Then your full pace comes back.",
       "So you’re never waiting on a paycheck to pay rent or other bills.",
     ]);
   });
@@ -93,7 +94,7 @@ describe("the bill cushion line and its explainer", () => {
   it("on Home, the line under the number has a real button named for screen readers", () => {
     render(<SafeToSpendHome safeToSpend={home()} />);
     const card = screen.getByRole("region", { name: "Safe to spend" });
-    expect(card.textContent).toContain("Building a $110 bill cushion by Nov 30, so bills never wait on payday");
+    expect(card.textContent).toContain("Building a $110 bill cushion by Nov 25, so bills never wait on payday");
     const button = within(card).getByRole("button", { name: NAME });
     expect(button.tagName).toBe("BUTTON");
     expect(button.getAttribute("type")).toBe("button");
@@ -141,13 +142,13 @@ describe("the bill cushion line and its explainer", () => {
 
   it("when the look-ahead is the number, the cushion is a note with the button", () => {
     // Casey on Nov 2 with $160 after rent (plan.test.ts): the look-ahead's
-    // $4.13 is the number, and the $133 cushion by Dec 31 is a note.
+    // $4.13 is the number, and the $133 cushion, ready Dec 3, is a note.
     const plan = casey({ today: "2026-11-02", accounts: [{ kind: "cash", counted: true, balanceCents: 16000 }], payments: [{ postedOn: "2026-11-01", amountCents: 70000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_RENT" }] });
     expect(plan.limitedBy).toBe("safety");
     render(<HowItAddsUp sum={SUM} plan={plan} cardCount={0} bills={BILLS} today="2026-11-02" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     const notes = screen.getByRole("list", { name: "About this number" });
-    const note = within(notes).getByText(/Building a \$133 bill cushion by Dec 31, so bills never wait on payday/);
+    const note = within(notes).getByText(/Building a \$133 bill cushion by Dec 3, so bills never wait on payday/);
     expect(within(note).getByRole("button", { name: NAME })).toBeTruthy();
   });
 });
