@@ -126,7 +126,8 @@ async function planInputs(
     spentThisMonthCents: month.ok ? spentThisMonth(monthTransactions(month.value), bills, read.foundBills, longBills) : null,
     monthIncome,
     longBills,
-    leastMonthlyCents: answered.questions?.leastMonthlyCents ?? null,
+    // Only while money with no schedule still comes in, at most its average now (Dec 8).
+    leastMonthlyCents: answered.leastCountedCents,
     questions: answered.questions,
   };
 }

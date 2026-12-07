@@ -8,7 +8,8 @@
 // - "New job? How often are you paid?" after 1: the five choices, each the
 //   app's Choice card.
 // - With neither, money in but no set payday and no answer yet: "No set
-//   payday?", a link to the least-you-make question.
+//   payday?", a link to the least-you-make question; the same card asks to
+//   update the answer once the average has fallen below it (Dec 8).
 // An answer is saved at once (PUT /safe-to-spend/paychecks) and the page reads
 // safe to spend again, so the number and the card change together. Analytics
 // (Ben: monitor the "No" answers) carry the question, the answer, the place
@@ -23,7 +24,7 @@ import { ErrorMessage } from "@/components/ui/error-message";
 import { SENSITIVE, track } from "@/lib/analytics";
 import { savePaycheckAnswer, type SafeToSpendData } from "@/lib/api-client/safe-to-spend";
 import { safeToSpendIncomePath, signInPath, ROUTES } from "@/lib/routes";
-import { FREQUENCY_LABELS, INCOME_COPY, paycheckLine } from "@/lib/safe-to-spend/copy";
+import { averageBelowLine, FREQUENCY_LABELS, INCOME_COPY, paycheckLine } from "@/lib/safe-to-spend/copy";
 import { FREQUENCY_ANSWERS, type PaycheckAnswer } from "@/lib/safe-to-spend/income-questions";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { cn } from "@/lib/utils";
@@ -36,6 +37,17 @@ export function IncomeQuestion({ income, place }: { income: Income; place: Place
   if (income.paycheckQuestion) return <PaycheckQuestion key={income.paycheckQuestion.key} question={income.paycheckQuestion} place={place} />;
   if (income.irregular && income.leastMonthlyCents === null) {
     return <QuietCard title={INCOME_COPY.promptTitle} body={INCOME_COPY.promptBody} action={{ href: safeToSpendIncomePath("home"), label: INCOME_COPY.promptAction }} />;
+  }
+  // The average fell below the answer (Dec 8): the average is what counts
+  // now, and the student is asked to update the answer.
+  if (income.irregular && income.leastMonthlyCents !== null && income.irregular.averageMonthlyCents < income.leastMonthlyCents) {
+    return (
+      <QuietCard
+        title={INCOME_COPY.promptTitle}
+        body={<span className={SENSITIVE}>{averageBelowLine(income.irregular.averageMonthlyCents)}</span>}
+        action={{ href: safeToSpendIncomePath("home"), label: INCOME_COPY.promptUpdate }}
+      />
+    );
   }
   return null;
 }

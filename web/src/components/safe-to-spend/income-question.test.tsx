@@ -90,6 +90,15 @@ describe("no set payday", () => {
     expect(within(card).getByRole("link", { name: "Answer" }).getAttribute("href")).toBe("/safe-to-spend/income");
   });
 
+  it("the average fell below the answer: the same card asks to update it (audit, Dec 8)", () => {
+    // Answered $980; the last 3 months now average $743.33, so $743.33 is what counts.
+    render(<IncomeQuestion income={income(null, { averageMonthlyCents: 74_333, lowestMonthlyCents: 0, months: 3 }, 98_000)} place="home" />);
+    const card = screen.getByRole("region", { name: "No set payday?" });
+    const line = within(card).getByText("Your average is now $743.33 a month. Update the least you make?");
+    expect(line.className).toContain("ph-sensitive");
+    expect(within(card).getByRole("link", { name: "Update" }).getAttribute("href")).toBe("/safe-to-spend/income");
+  });
+
   it("at most one question: a paycheck question first; nothing once answered or with nothing to ask", () => {
     const { container, rerender } = render(<IncomeQuestion income={income(CONFIRM, irregular)} place="home" />);
     expect(screen.getAllByRole("region")).toHaveLength(1);

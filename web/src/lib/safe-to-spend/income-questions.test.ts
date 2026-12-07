@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { incomeGroups, payrollCue, type RecurringTransaction } from "@/lib/budget/recurring";
+import { addDays } from "@/lib/reminders/schedule";
 
 import { planHeadline, planNotes } from "./copy";
 import { irregularIncome, pairSchedule, paycheckQuestion, probableStreams, type IncomeAnswers, type PaycheckAnswer } from "./income-questions";
@@ -116,6 +117,30 @@ describe("irregular income: the least you're sure you'll make", () => {
     expect(plan({ today, income: [job], leastMonthlyCents: 98_000 })).toMatchObject({ leastMonthlyCents: null, incomeMonthlyCents: 100_000 });
   });
 
+  // Audit, Dec 8 (probe3): payouts Aug 5 to Nov 30 (September $1,060,
+  // October $980, November $1,250), then the student stops driving. Before,
+  // the $980 answer counted forever: $442.85 a day on Mar 30 from $15,500.
+  it("the answer counts only while money with no schedule still comes in, at most its average now", () => {
+    const rows: RecurringTransaction[] = [];
+    for (let date = "2026-08-01"; date <= "2027-03-31"; date = addDays(date, 1)) rows.push(row(date, 600, "Cafe", { category: "FOOD_AND_DRINK", category_detailed: "FOOD_AND_DRINK_COFFEE" }));
+    const payouts: [string, number][] = [["2026-08-05", 30_000], ["2026-08-19", 40_000], ["2026-09-03", 30_000], ["2026-09-14", 41_000], ["2026-09-26", 35_000], ["2026-10-02", 22_000], ["2026-10-15", 39_000], ["2026-10-27", 37_000], ["2026-11-04", 51_000], ["2026-11-19", 44_000], ["2026-11-30", 30_000]];
+    for (const [date, cents] of payouts) rows.push(dash(date, cents));
+    const counted = (date: string) => {
+      const recent = rows.filter((r) => r.posted_on <= date && r.posted_on >= addDays(date, -124));
+      return answeredIncome(recent, date, incomeFromTransactions(recent, date), answers(98_000));
+    };
+    // Dec 7: (1,060 + 980 + 1,250) ÷ 3 = $1,096.67 on average, over $980: $980 counts.
+    expect(counted("2026-12-07")).toMatchObject({ leastCountedCents: 98_000, questions: { leastMonthlyCents: 98_000, irregular: { averageMonthlyCents: 109_666 } } });
+    // Jan 15: (980 + 1,250 + 0) ÷ 3 = $743.33, under $980: the average counts.
+    expect(counted("2027-01-15")).toMatchObject({ leastCountedCents: 74_333, questions: { leastMonthlyCents: 98_000 } });
+    // Mar 30: nothing since November: no money in with no schedule, nothing counts.
+    const march = counted("2027-03-30");
+    expect(march).toMatchObject({ leastCountedCents: null, questions: { irregular: null, leastMonthlyCents: 98_000 } });
+    const result = plan({ today: "2027-03-30", accounts: [{ kind: "cash", counted: true, balanceCents: 1_550_000 }], leastMonthlyCents: march.leastCountedCents });
+    expect(result).toMatchObject({ dailyCents: 0, limitedBy: "no_income" });
+    expect(planHeadline(result)).toBe("We couldn’t find your paycheck");
+  });
+
   it("no answer: $0 and \"We couldn't find your paycheck\", as before", () => {
     const result = plan({ today, accounts: [{ kind: "cash", counted: true, balanceCents: 100_000 }], leastMonthlyCents: null });
     expect(result).toMatchObject({ dailyCents: 0, limitedBy: "no_income", incomeStatus: "not_found" });
@@ -201,7 +226,7 @@ describe("Is this your paycheck? after 2 paychecks", () => {
 
   it("with the answers not readable (the migration not applied): the reading as before, nothing asked", () => {
     const read = incomeFromTransactions(sam, today);
-    expect(answeredIncome(sam, today, read, null)).toEqual({ income: [], rejected: new Set(), questions: null });
+    expect(answeredIncome(sam, today, read, null)).toEqual({ income: [], rejected: new Set(), questions: null, leastCountedCents: null });
   });
 });
 

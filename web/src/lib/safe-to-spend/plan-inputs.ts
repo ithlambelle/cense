@@ -86,30 +86,42 @@ export type IncomeQuestions = {
 // questions to ask. `answers` null: the answers could not be read (the
 // migration is not applied yet), so the reading is used as it is and nothing
 // is asked. The rows are the same ones incomeFromTransactions read.
+//
+// leastCountedCents is what the planner counts of "the least you're sure
+// you'll make in a month" (audit, Dec 8: an answer saved once counted
+// forever, so a student who stopped driving in November was still budgeted
+// $980 a month in March). It counts only while money with no schedule is
+// still found (irregular), and never above its average now: a slower season
+// lowers it at once, and the "No set payday?" card asks the student to update
+// the answer (questions keeps the saved answer, for the form). With no money
+// in left, nothing: $0, and the usual next step.
 export function answeredIncome(
   rows: readonly RecurringTransaction[],
   today: string,
   read: Pick<IncomeRead, "income"> & { incomeRead: IncomeRead["incomeRead"] | "failed" },
   answers: IncomeAnswers | null,
   countedAccounts: ReadonlySet<string> | null = null,
-): { income: IncomeStream[]; rejected: ReadonlySet<string>; questions: IncomeQuestions | null } {
-  if (answers === null) return { income: read.income, rejected: new Set(), questions: null };
+): { income: IncomeStream[]; rejected: ReadonlySet<string>; questions: IncomeQuestions | null; leastCountedCents: number | null } {
+  if (answers === null) return { income: read.income, rejected: new Set(), questions: null, leastCountedCents: null };
   const rejected = new Set([...answers.paychecks].filter(([, answer]) => answer === "no").map(([key]) => key));
-  if (read.incomeRead !== "ok") return { income: read.income, rejected, questions: { irregular: null, leastMonthlyCents: answers.leastMonthlyCents, paycheckQuestion: null } };
+  // Income not read: nothing is counted (the planner ignores it too).
+  if (read.incomeRead !== "ok") return { income: read.income, rejected, questions: { irregular: null, leastMonthlyCents: answers.leastMonthlyCents, paycheckQuestion: null }, leastCountedCents: null };
   const posted = rows.filter((row) => !row.pending);
   const oldest = posted.reduce<string | null>((min, row) => (min === null || row.posted_on < min ? row.posted_on : min), null);
   const counts = (accountId: string) => countedAccounts === null || countedAccounts.has(accountId);
   const groups = incomeGroups(rows.filter((row) => !(row.amount_cents < 0 && NOT_PAY.has(row.category_detailed ?? ""))), today).filter((group) => counts(group.accountId));
   const detected = new Set(read.income.flatMap((stream) => (stream.key ? [stream.key] : [])));
   const income = [...read.income.filter((stream) => !(stream.key && rejected.has(stream.key))), ...probableStreams(groups, detected, answers.paychecks, today)];
+  const irregular = income.length === 0 ? irregularIncome(groups.filter((group) => !(group.key && rejected.has(group.key))), today, oldest) : null;
   return {
     income,
     rejected,
     questions: {
-      irregular: income.length === 0 ? irregularIncome(groups.filter((group) => !(group.key && rejected.has(group.key))), today, oldest) : null,
+      irregular,
       leastMonthlyCents: answers.leastMonthlyCents,
       paycheckQuestion: paycheckQuestion(groups, detected, answers.paychecks, today),
     },
+    leastCountedCents: irregular !== null && answers.leastMonthlyCents !== null ? Math.min(answers.leastMonthlyCents, irregular.averageMonthlyCents) : null,
   };
 }
 

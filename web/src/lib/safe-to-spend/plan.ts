@@ -133,6 +133,9 @@
 //    number never spends money that has not come in. When cash is what holds
 //    the number down and no bill is, the line says so: "Counting only money
 //    you have now". No answer: $0, as in step 5, with a next step to answer.
+//    The server passes the answer only while money with no schedule is still
+//    found, and never above its 3-month average now (plan-inputs.ts,
+//    leastCountedCents; audit, Dec 8: an answer saved once counted forever).
 //    A new job's first paychecks are counted once the student says so ("Is
 //    this your paycheck?" after 2, "How often are you paid?" after 1), as
 //    streams like any other (income-questions.ts, probableStreams); a payer

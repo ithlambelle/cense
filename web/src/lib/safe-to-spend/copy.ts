@@ -364,6 +364,8 @@ export const INCOME_COPY = {
   promptTitle: "No set payday?",
   promptBody: "Tell us the least you’re sure you’ll make in a month.",
   promptAction: "Answer",
+  // The same card once the average falls below the saved answer (Dec 8).
+  promptUpdate: "Update",
   confirmTitle: "Is this your paycheck?",
   frequencyTitle: "New job? How often are you paid?",
   yes: "Yes",
@@ -387,6 +389,12 @@ export function irregularMonthsLine(months: number): string {
 // The helper when the answer is above the average (Ben, Dec 7: cap it there).
 export function aboveAverageLine(averageCents: number): string {
   return `That’s more than your average. Enter ${moneyAmount(averageCents)} or less.`;
+}
+
+// "No set payday?" once the 3-month average is below the saved answer
+// (Dec 8): the average is what counts until the student updates it.
+export function averageBelowLine(averageCents: number): string {
+  return `Your average is now ${moneyAmount(averageCents)} a month. Update the least you make?`;
 }
 
 // "Campus Cafe, $500 every two weeks" (Is this your paycheck?), or "Campus
