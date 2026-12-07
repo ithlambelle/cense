@@ -203,6 +203,11 @@ export function detectRecurringTransactions(
         if (!transferParty && detail !== "TRANSFER_OUT_ACCOUNT_TRANSFER" && merchant &&
           !GENERIC_PAYEE.test(merchant) && !GENERIC_APP_OR_TRANSFER.test(merchant)) transferParty = merchant;
         if (!transferParty) continue;
+        // Money sent to a bank or other financial institution ("ONLINE TRANSFER
+        // TO ALLY SAVINGS") is the student's own money moving to an account
+        // Cense cannot see, never a bill: safe to spend would take it on top of
+        // the savings goal. The same test the income side uses (audit of #191).
+        if (namesInstitution(transferParty)) continue;
       }
     } else if ((kind === "income") !== (row.category === "INCOME") ||
       (row.category === "LOAN_PAYMENTS" && !studentLoan)) {

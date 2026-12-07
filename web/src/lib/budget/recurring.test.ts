@@ -210,6 +210,21 @@ describe("recurring transaction suggestions", () => {
     ]);
   });
 
+  // Audit of #191: "TO ALLY SAVINGS" each month was found as a $100 bill and
+  // taken on top of the savings goal. Sent to a bank, it is the student's own money.
+  it("never suggests money sent to the student's own bank or savings as a bill, and keeps a person", () => {
+    const dates = ["2026-08-20", "2026-09-20", "2026-10-20", "2026-11-20"];
+    const out = { category: "TRANSFER_OUT", category_detailed: "TRANSFER_OUT_ACCOUNT_TRANSFER", merchant_name: null, amount_cents: 10000 };
+    const to = (description: string) => series(dates, out).map((row, index) => ({ ...row, transaction_id: `${description}-${index}`, description }));
+    expect(detectRecurringTransactions([
+      ...to("ONLINE TRANSFER TO ALLY SAVINGS"),
+      ...to("TRANSFER TO MARCUS BY GOLDMAN"),
+      ...to("ONLINE TRANSFER TO CAPITAL ONE 360"),
+    ], "2026-12-03")).toEqual([]);
+    // A landlord named Chase Miller is a person: still a bill.
+    expect(detectRecurringTransactions(to("ZELLE PAYMENT TO CHASE MILLER"), "2026-12-03")).toMatchObject([{ kind: "bill", cadence: "monthly", amountCents: 10000 }]);
+  });
+
   it("keeps distinct unnamed income amounts apart and leaves deposits unlabeled as family support", () => {
     const dates = ["2026-09-03", "2026-10-03", "2026-11-03"];
     const wages = { merchant_name: null, category: "INCOME", category_detailed: "INCOME_WAGES" };
