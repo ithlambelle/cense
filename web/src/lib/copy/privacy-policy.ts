@@ -11,7 +11,7 @@ export const PRIVACY_EMAIL = "privacy@censefinance.com";
 export const PLAID_PRIVACY_URL = "https://plaid.com/legal/#end-user-privacy-policy";
 
 // Set to the day this version goes live.
-export const POLICY_UPDATED = "December 5, 2026";
+export const POLICY_UPDATED = "December 6, 2026";
 
 export type Segment = string | { text: string; href: string };
 export type Rich = readonly Segment[];
@@ -166,7 +166,7 @@ export const POLICY_SECTIONS: readonly PolicySection[] = [
       { kind: "p", text: ["You can link one or more banks through Plaid. You sign in to your bank on Plaid’s screen or your bank’s own, so Cense never sees your bank login, and Cense cannot move money."] },
       { kind: "p", lead: "What we keep.", text: ["An encrypted connection token for each bank; your bank’s name; each account’s name, last 4 digits, type and balance, and whether it counts in safe to spend; your answers about bills, the amount you set aside and any budget amounts you type; a linked card’s statement and due days; and your transactions, starting with up to 2 years of history when you link: date, amount, category, merchant, pending or not, the bank’s description, the other party’s name and the payment app when the bank gives them (for example “Zelle from Jordan Lee”), and the city and state."] },
       { kind: "p", lead: "How we use it.", text: ["Only to show what’s safe to spend, your spending and the transactions behind it, and the bills and income coming up, including finding your paychecks; to fill in your answers about bills, which you can change; and to fill in a linked card’s statement and due days. The description and the other party’s name tell money from family apart from moves between your own accounts. We never share, sell or use it for ads, and we never send it to an AI model."] },
-      { kind: "p", lead: "How updates work.", text: ["Cense reads Plaid’s copy of your accounts when you link a bank, when you open Home and the numbers are more than an hour old, and when you tap Refresh now. When Plaid tells us your bank has something new, we check that the notice really came from Plaid and ask you to refresh. Cense has no tool for anyone on our team to start an update for you."] },
+      { kind: "p", lead: "How updates work.", text: ["Cense reads Plaid’s copy of your accounts when you link a bank, when you open Home and the numbers are more than an hour old, and when you tap Refresh now. When Plaid tells us your bank has something new, we check that the notice really came from Plaid and ask you to refresh. Our team does not start updates on its own. If your connection gets stuck or you ask us for help, someone on our team may start one for your account, and we record each time."] },
       { kind: "p", lead: "What Plaid keeps.", text: [
         "Plaid may keep your bank login and the data it collects from your bank, under ",
         { text: "Plaid’s End User Privacy Policy", href: PLAID_PRIVACY_URL },
