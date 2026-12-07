@@ -42,7 +42,25 @@ function student(rpc: (name: string, args?: Record<string, unknown>) => { data: 
     };
     return chain;
   };
-  return { studentId: "s1", email: null, supabase: { from: query, rpc: async (name: string, args?: Record<string, unknown>) => rpc(name, args) } } as unknown as Student;
+  // An rpc answers as PostgREST does: the rows in the range asked for, never
+  // more than max_rows (1,000) a request, whatever the list's length.
+  const call = (name: string, args?: Record<string, unknown>) => {
+    let range: [number, number] = [0, 999];
+    const builder = {
+      order: () => builder,
+      range: (from: number, to: number) => {
+        range = [from, to];
+        return builder;
+      },
+      then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => {
+        const result = rpc(name, args);
+        const data = Array.isArray(result.data) ? result.data.slice(range[0], Math.min(range[1] + 1, range[0] + 1000)) : result.data;
+        return Promise.resolve({ ...result, data }).then(resolve, reject);
+      },
+    };
+    return builder;
+  };
+  return { studentId: "s1", email: null, supabase: { from: query, rpc: call } } as unknown as Student;
 }
 
 describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
@@ -74,6 +92,38 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
     }));
     // 124 days, plus the days since the 1st (0 on the 1st, 30 on the 31st).
     expect(asked).toEqual([124 + Number(todayDate().slice(8)) - 1]);
+  });
+
+  // Review of phase 2, Dec 7: the API answers 1,000 rows a request without
+  // saying it cut the list, so a heavy student's older pay was lost.
+  it("reads every page: 2,500 rows, the pay among the oldest, reach the planner", async () => {
+    const today = todayDate();
+    // 2,497 card swipes in the last 5 days (a heavy student, or a bank that
+    // splits every payment), then three paychecks 6 to 34 days ago: newest
+    // first, as the function orders them, the paychecks are rows 2,498 to 2,500.
+    const coffees = Array.from({ length: 2_497 }, (_, n) => ({
+      transaction_id: `c${String(n).padStart(4, "0")}`, account_id: "chk", posted_on: addDays(today, -(n % 5)), amount_cents: 450, pending: false,
+      category: "FOOD_AND_DRINK", category_detailed: "FOOD_AND_DRINK_COFFEE", merchant_name: "Cafe", description: null,
+    }));
+    const pay = [-6, -20, -34].map((offset, index) => ({
+      transaction_id: `p${index}`, account_id: "chk", posted_on: addDays(today, offset), amount_cents: -50_000, pending: false,
+      category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: "Campus Cafe", description: null,
+    }));
+    const rows = [...coffees, ...pay];
+    expect(rows).toHaveLength(2_500);
+    const ranges: unknown[] = [];
+    const loaded = await loadSafeToSpend(student((name, args) => {
+      if (name !== "my_recent_transactions") return { data: [], error: null };
+      ranges.push(args?.p_days);
+      return { data: rows, error: null };
+    }));
+    // Three requests (1,000, 1,000, 500): the short page ends the read.
+    expect(ranges).toHaveLength(3);
+    expect(loaded.ok && loaded.value?.plan).toMatchObject({ incomeStatus: "found", streams: [{ name: "Campus Cafe", cadence: "biweekly", amountCents: 50_000 }] });
+    // The first page alone (the read before) was 5 days of swipes: too little
+    // history, so "still reading your bank" for as long as the student swipes that much.
+    const firstPageOnly = await loadSafeToSpend(student((name) => (name === "my_recent_transactions" ? { data: rows.slice(0, 1000), error: null } : { data: [], error: null })));
+    expect(firstPageOnly.ok && firstPageOnly.value?.plan?.incomeStatus).toBe("reading");
   });
 
   it("an empty read right after linking is still reading, not no income", async () => {

@@ -22,16 +22,13 @@ import { findLongCycleBills, LONG_READ_DAYS, longBillsFromJson } from "@/lib/saf
 import type { LongBill } from "@/lib/safe-to-spend/plan";
 import { createServiceClient } from "@/lib/supabase/service";
 
+import { recentTransactions } from "./pages";
+
 // A table the Data API does not know (not applied yet): PostgREST's own code,
 // or Postgres's when it reaches the database.
 const TABLE_MISSING = new Set(["PGRST205", "42P01"]);
 const FUNCTION_MISSING = "PGRST202";
 export const LONG_BILLS_EVERY_HOURS = 20;
-// my_recent_transactions answers at most this many rows a request (the API's
-// max_rows, supabase/config.toml), and 5,000 in all: read in pages.
-const PAGE_ROWS = 1000;
-const MAX_PAGES = 5;
-
 type Saved = { bills: LongBill[]; checkedAt: string | null };
 
 // The student's saved bills every few months, with their own session (row
@@ -43,21 +40,11 @@ export async function readLongBills(student: Student): Promise<{ ok: true; value
   return { ok: true, value: { bills: longBillsFromJson(row?.bills), checkedAt: row?.checked_at ?? null } };
 }
 
-// Up to 2 years of the student's own rows, newest first, in pages.
+// Up to 2 years of the student's own rows, newest first, in pages of 1,000
+// (recentTransactions; the function itself answers 5,000 at most).
 async function twoYears(student: Student): Promise<RecurringTransaction[] | null> {
-  const rows: RecurringTransaction[] = [];
-  for (let page = 0; page < MAX_PAGES; page += 1) {
-    const { data, error } = await student.supabase
-      .rpc("my_recent_transactions", { p_days: LONG_READ_DAYS })
-      .order("posted_on", { ascending: false })
-      .order("transaction_id")
-      .range(page * PAGE_ROWS, page * PAGE_ROWS + PAGE_ROWS - 1);
-    if (error) return null;
-    const got = (data ?? []) as (Omit<RecurringTransaction, "amount_cents"> & { amount_cents: number | string })[];
-    rows.push(...got.map((row) => ({ ...row, amount_cents: Number(row.amount_cents) })));
-    if (got.length < PAGE_ROWS) break;
-  }
-  return rows;
+  const read = await recentTransactions(student, LONG_READ_DAYS);
+  return read.ok ? read.value : null;
 }
 
 type Saver = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string } | null }> };

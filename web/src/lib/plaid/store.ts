@@ -14,16 +14,16 @@ import {
   type BillCoverageRow,
   type SafeToSpend,
 } from "@/lib/api/safe-to-spend";
-import type { RecurringTransaction } from "@/lib/budget/recurring";
 import { addDays } from "@/lib/reminders/schedule";
 import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
 import { safeToSpendModel } from "@/lib/safe-to-spend/model";
 import { spentThisMonth, type FoundBill, type IncomeStream, type LongBill, type Payment } from "@/lib/safe-to-spend/plan";
-import { countedAccountIds, incomeFromTransactions, monthIncomeFromTransactions, monthTransactions, type MyTransactionRow } from "@/lib/safe-to-spend/plan-inputs";
+import { countedAccountIds, incomeFromTransactions, monthIncomeFromTransactions, monthTransactions } from "@/lib/safe-to-spend/plan-inputs";
 import { createServiceClient } from "@/lib/supabase/service";
 
 import type { PlaidConfig } from "./config";
 import { readLongBills } from "./long-bills";
+import { monthTransactionRows, recentTransactions } from "./pages";
 import { openToken, sealToken } from "./token-box";
 
 // Every read and write of a student's bank link, with their own session
@@ -86,20 +86,20 @@ async function planInputs(
 ): Promise<{ income: IncomeStream[]; foundBills: FoundBill[]; payments: Payment[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null; monthIncome: IncomeStream[]; longBills: LongBill[] }> {
   const [rows, month, long] = await Promise.all([
     recentTransactions(student, V2_READ_DAYS + Number(today.slice(8)) - 1),
-    student.supabase.rpc("my_transactions", { p_month: `${today.slice(0, 7)}-01` }),
+    monthTransactionRows(student, `${today.slice(0, 7)}-01`),
     readLongBills(student),
   ]);
   // Not applied yet (missing) or not read: no bills every few months, as before.
   if (!long.ok && !long.missing) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "long_bills" }));
   const longBills = long.ok ? long.value.bills : [];
   if (!rows.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "transactions" }));
-  if (month.error) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "month" }));
+  if (!month.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "month" }));
   // Today's reading sees the last V2_READ_DAYS only, as before.
   const recent = rows.ok ? rows.value.filter((row) => row.posted_on >= addDays(today, -V2_READ_DAYS)) : [];
   const income = rows.ok ? incomeFromTransactions(recent, today, countedAccounts) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
   return {
     ...income,
-    spentThisMonthCents: month.error ? null : spentThisMonth(monthTransactions((month.data ?? []) as MyTransactionRow[]), bills, income.foundBills, longBills),
+    spentThisMonthCents: month.ok ? spentThisMonth(monthTransactions(month.value), bills, income.foundBills, longBills) : null,
     monthIncome: rows.ok ? monthIncomeFromTransactions(rows.value, today, V2_READ_DAYS, countedAccounts) : [],
     longBills,
   };
@@ -291,12 +291,5 @@ export async function initializeAnswers(
   return error ? { ok: false, error } : { ok: true, value: data === true };
 }
 
-// The student's own transactions from the last p_days, in the detector's shape
-// (my_recent_transactions(), 20261121120000). bigint amounts may arrive as
-// strings, so each goes through Number().
-export async function recentTransactions(student: Student, days: number): Promise<StoreResult<RecurringTransaction[]>> {
-  const { data, error } = await student.supabase.rpc("my_recent_transactions", { p_days: days });
-  if (error) return { ok: false, error };
-  const rows = (data ?? []) as (Omit<RecurringTransaction, "amount_cents"> & { amount_cents: number | string })[];
-  return { ok: true, value: rows.map((row) => ({ ...row, amount_cents: Number(row.amount_cents) })) };
-}
+// The transaction reads live beside their pager (pages.ts); findings.ts reads them from here.
+export { recentTransactions } from "./pages";
