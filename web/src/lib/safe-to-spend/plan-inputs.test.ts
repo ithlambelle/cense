@@ -8,7 +8,7 @@ import type { RecurringTransaction } from "@/lib/budget/recurring";
 import { addDays } from "@/lib/reminders/schedule";
 
 import { planSafeToSpend } from "./plan";
-import { incomeFromTransactions, MIN_HISTORY_DAYS, monthTransactions, recentPayments } from "./plan-inputs";
+import { countedAccountIds, incomeFromTransactions, MIN_HISTORY_DAYS, monthTransactions, recentPayments } from "./plan-inputs";
 
 let id = 0;
 const row = (posted_on: string, amount_cents: number, overrides: Partial<RecurringTransaction> = {}): RecurringTransaction => ({
@@ -174,6 +174,31 @@ describe("weekend-shifted paydays keep their real day", () => {
     // Aug 15 (Sat) paid Fri Aug 14, Oct 31 (Sat) paid Fri Oct 30. Before: the 14th and the last day.
     const rows = ["2026-08-14", "2026-08-31", "2026-09-15", "2026-09-30", "2026-10-15", "2026-10-30", "2026-11-13", "2026-11-30"].map((d) => row(d, -50_000));
     expect(incomeFromTransactions(rows, "2026-12-12").income).toMatchObject([{ cadence: "semimonthly", paydayDays: [15, "last"], nextDate: "2026-12-15" }]);
+  });
+});
+
+// Audit of Dec 6, finding 7: a direct deposit split $400 to checking and $100
+// to savings counted $500 a paycheck, though only checking counts.
+describe("pay counts only in accounts that count toward safe to spend", () => {
+  const fridays = Array.from({ length: 8 }, (_, k) => addDays("2026-08-14", 14 * k));
+  const rows = [...fridays.map((d) => row(d, -40_000)), ...fridays.map((d) => row(d, -10_000, { account_id: "savings" }))];
+
+  it("leaves out the savings part of a split direct deposit", () => {
+    // Before: two streams, 2 × ($400 + $100) = $1,000 a month. After: $400 only, $800 a month.
+    expect(incomeFromTransactions(rows, "2026-12-03").income.map((s) => s.amountCents).sort()).toEqual([10_000, 40_000]);
+    expect(incomeFromTransactions(rows, "2026-12-03", new Set(["checking"])).income).toMatchObject([{ amountCents: 40_000 }]);
+    // A pending deposit into savings never moves the checking stream on.
+    const pendingSavings = row("2026-12-03", -10_000, { account_id: "savings", pending: true });
+    expect(incomeFromTransactions([...rows, pendingSavings], "2026-12-03", new Set(["checking"])).income[0].nextDate).toBe("2026-12-04");
+  });
+
+  it("reads the counted accounts' ids, or none when an account's id is unknown", () => {
+    const checking = { kind: "cash" as const, counted: true, accountId: "checking" };
+    const savings = { kind: "other" as const, counted: false, accountId: "savings" };
+    const card = { kind: "card" as const, counted: null, accountId: null };
+    expect(countedAccountIds([checking, savings, card])).toEqual(new Set(["checking"]));
+    // An account saved before ids were kept: which one the pay lands in is unknown, so all pay counts.
+    expect(countedAccountIds([checking, { ...savings, accountId: null }])).toBeNull();
   });
 });
 

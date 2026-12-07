@@ -5,6 +5,7 @@ import "server-only";
 
 import { detectRecurringTransactions, type RecurringTransaction } from "@/lib/budget/recurring";
 
+import { isCounted, type BalanceRow } from "./compute";
 import { foundBillsFrom, incomeStreams, withPendingPaychecks, type FoundBill, type IncomeStream, type MonthTransaction, type Payment } from "./plan";
 
 // Less history than this (right after linking, before Plaid's first full
@@ -39,7 +40,13 @@ export function recentPayments(rows: readonly RecurringTransaction[], today: str
 // the bank has not sent three weeks yet. Pay is read with the detector's
 // lenientIncome, so a late, holiday-shifted, skipped or varying paycheck is
 // still pay; interest and dividends never are.
-export function incomeFromTransactions(rows: readonly RecurringTransaction[], today: string): IncomeRead {
+//
+// countedAccounts: the Plaid account ids that count toward safe to spend
+// (countedAccountIds). Pay into any other account is left out: a direct
+// deposit split between checking and savings counted the savings part as
+// spending money (audit, Dec 6). Bills are read from every account. Left
+// out (null): every account's pay counts.
+export function incomeFromTransactions(rows: readonly RecurringTransaction[], today: string, countedAccounts: ReadonlySet<string> | null = null): IncomeRead {
   const payments = recentPayments(rows, today);
   const posted = rows.filter((row) => !row.pending);
   const oldest = posted.reduce<string | null>((min, row) => (min === null || row.posted_on < min ? row.posted_on : min), null);
@@ -47,9 +54,22 @@ export function incomeFromTransactions(rows: readonly RecurringTransaction[], to
     return { income: [], foundBills: [], payments, incomeRead: "too_new" };
   }
   const read = rows.filter((row) => !(row.amount_cents < 0 && NOT_PAY.has(row.category_detailed ?? "")));
-  const pending = read.filter((row) => row.pending && row.amount_cents < 0 && (row.category === "INCOME" || row.category === "TRANSFER_IN"));
+  const counts = (accountId: string) => countedAccounts === null || countedAccounts.has(accountId);
+  const pending = read.filter((row) => row.pending && row.amount_cents < 0 && (row.category === "INCOME" || row.category === "TRANSFER_IN") && counts(row.account_id));
+  // Every row goes to the detector, so a transfer between the student's own
+  // accounts is still matched and left out; only the pay it finds is filtered.
   const candidates = detectRecurringTransactions(read, today, { lenientIncome: true });
-  return { income: withPendingPaychecks(incomeStreams(candidates), pending), foundBills: foundBillsFrom(candidates), payments, incomeRead: "ok" };
+  const pay = candidates.filter((candidate) => candidate.kind !== "income" || counts(candidate.accountId));
+  return { income: withPendingPaychecks(incomeStreams(pay), pending), foundBills: foundBillsFrom(candidates), payments, incomeRead: "ok" };
+}
+
+// The Plaid account ids of the accounts that count toward safe to spend, or
+// null when an account's id is unknown (a row saved before account ids were
+// kept): then which account a paycheck lands in cannot be told, and all pay
+// counts, as before.
+export function countedAccountIds(accounts: readonly (Pick<BalanceRow, "kind" | "counted"> & { accountId: string | null })[]): ReadonlySet<string> | null {
+  if (accounts.some((account) => account.kind !== "card" && !account.accountId)) return null;
+  return new Set(accounts.filter((account) => isCounted(account) && account.accountId).map((account) => account.accountId!));
 }
 
 // my_transactions() rows (bigint amounts may arrive as strings).

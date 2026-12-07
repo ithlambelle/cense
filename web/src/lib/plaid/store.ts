@@ -18,7 +18,7 @@ import type { RecurringTransaction } from "@/lib/budget/recurring";
 import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
 import { safeToSpendModel } from "@/lib/safe-to-spend/model";
 import { spentThisMonth, type FoundBill, type IncomeStream, type Payment } from "@/lib/safe-to-spend/plan";
-import { incomeFromTransactions, monthTransactions, type MyTransactionRow } from "@/lib/safe-to-spend/plan-inputs";
+import { countedAccountIds, incomeFromTransactions, monthTransactions, type MyTransactionRow } from "@/lib/safe-to-spend/plan-inputs";
 import { createServiceClient } from "@/lib/supabase/service";
 
 import type { PlaidConfig } from "./config";
@@ -55,7 +55,7 @@ export async function loadSafeToSpend(student: Student): Promise<StoreResult<Saf
   const today = todayDate();
   const v1 = safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today);
   if (safeToSpendModel() !== "v2" || !v1.answered) return { ok: true, value: v1 };
-  const v2 = await planInputs(student, today, v1.bills);
+  const v2 = await planInputs(student, today, v1.bills, countedAccountIds(v1.accounts));
   return { ok: true, value: safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today, v2) };
 }
 
@@ -74,6 +74,8 @@ async function planInputs(
   student: Student,
   today: string,
   bills: BillAnswer[],
+  // Only pay into these accounts counts (countedAccountIds); null: all pay.
+  countedAccounts: ReadonlySet<string> | null,
 ): Promise<{ income: IncomeStream[]; foundBills: FoundBill[]; payments: Payment[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null }> {
   const [rows, month] = await Promise.all([
     recentTransactions(student, V2_READ_DAYS),
@@ -81,7 +83,7 @@ async function planInputs(
   ]);
   if (!rows.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "transactions" }));
   if (month.error) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "month" }));
-  const income = rows.ok ? incomeFromTransactions(rows.value, today) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
+  const income = rows.ok ? incomeFromTransactions(rows.value, today, countedAccounts) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
   return {
     ...income,
     spentThisMonthCents: month.error ? null : spentThisMonth(monthTransactions((month.data ?? []) as MyTransactionRow[]), bills, income.foundBills),
