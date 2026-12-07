@@ -1,4 +1,8 @@
+import Wallet from "@gravity-ui/icons/Wallet";
 import Link from "next/link";
+import type { ReactNode } from "react";
+
+import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 
 import { moneyAmount } from "@/lib/money";
 import { ROUTES } from "@/lib/routes";
@@ -41,5 +45,48 @@ export function NoneCounted() {
         {SAFE_TO_SPEND_COPY.noneCountedLink}
       </Link>
     </>
+  );
+}
+
+// The quiet card Home uses for a next step (an icon, a short title and line,
+// one action), with the Preview label when `preview`. Moved here from
+// home-card.tsx (Dec 7) so the income questions use the same card; their
+// answers go in `children` in place of the action link. `titleId` names the
+// answers' group.
+export function QuietCard({
+  title,
+  body,
+  action,
+  preview = false,
+  titleId,
+  children,
+}: {
+  title: string;
+  body: ReactNode;
+  action?: { href: string; label: string };
+  preview?: boolean;
+  titleId?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-3 rounded-card border border-hairline bg-white p-5">
+      <div className="flex items-center gap-3">
+        <Wallet aria-hidden="true" width={22} height={22} className="shrink-0 text-violet" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1 text-indigo-black">
+          <div className="flex items-start justify-between gap-2">
+            <h2 id={titleId} className="font-heading text-h6 font-medium">{title}</h2>
+            {preview ? <PreviewLabel /> : null}
+          </div>
+          <p className="text-body-s">{body}</p>
+        </div>
+      </div>
+      {action ? (
+        <Link href={action.href} className={buttonVariants()}>
+          {action.label}
+          <ButtonChevron />
+        </Link>
+      ) : null}
+      {children}
+    </section>
   );
 }

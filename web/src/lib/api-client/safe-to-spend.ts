@@ -72,6 +72,17 @@ export function saveSafeToSpendAnswers(body: SaveAnswersBody) {
   return runOutcome(apiRequest("put", "/safe-to-spend/answers", { body }));
 }
 
+// "The least you're sure you'll make in a month" (Dec 7).
+export function saveLeastIncome(leastMonthlyCents: number) {
+  return runOutcome(apiRequest("put", "/safe-to-spend/income", { body: { leastMonthlyCents } }));
+}
+
+// An answer about one payer: "Is this your paycheck?", or how often a new job pays (Dec 7).
+export type PaycheckAnswerBody = NonNullable<paths["/safe-to-spend/paychecks"]["put"]["requestBody"]>["content"]["application/json"];
+export function savePaycheckAnswer(body: PaycheckAnswerBody) {
+  return runOutcome(apiRequest("put", "/safe-to-spend/paychecks", { body }));
+}
+
 // An amount a student typed, in whole cents: "650", "$1,200.50", "40.5".
 // Null for anything else, or more than $100,000.
 export function parseAmount(value: string): number | null {

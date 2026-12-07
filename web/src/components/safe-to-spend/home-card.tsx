@@ -1,13 +1,12 @@
-import Wallet from "@gravity-ui/icons/Wallet";
 import Link from "next/link";
 import { BankUpdateNotice } from "./bank-update-notice";
 
 import { PlanHeadline } from "@/components/safe-to-spend/bill-cushion-info";
 import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { RefreshWhenStale } from "@/components/safe-to-spend/refresh-when-stale";
-import { NoneCounted, PreviewLabel } from "@/components/safe-to-spend/parts";
+import { IncomeQuestion } from "@/components/safe-to-spend/income-question";
+import { NoneCounted, QuietCard } from "@/components/safe-to-spend/parts";
 import { UpdatedTime } from "@/components/safe-to-spend/updated-time";
-import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { MoneyHero } from "@/components/your-money/parts";
 import { todayDate, type SafeToSpend } from "@/lib/api/safe-to-spend";
 import { moneyAmount } from "@/lib/money";
@@ -105,39 +104,9 @@ export function SafeToSpendHome({
       />
       <RefreshWhenStale refreshedAt={safeToSpend.refreshedAt} />
     </MoneyHero>
+    {/* One question about income at most (Dec 7): a new paycheck, or the
+        least the student makes when no payday is set. */}
+    {safeToSpend.income ? <IncomeQuestion income={safeToSpend.income} place="home" /> : null}
     </>
-  );
-}
-
-// The quiet card Home uses for a next step (an icon, a short title and line,
-// one action), with the Preview label.
-function QuietCard({
-  title,
-  body,
-  action,
-  preview,
-}: {
-  title: string;
-  body: string;
-  action: { href: string; label: string };
-  preview: boolean;
-}) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-3 rounded-card border border-hairline bg-white p-5">
-      <div className="flex items-center gap-3">
-        <Wallet aria-hidden="true" width={22} height={22} className="shrink-0 text-violet" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1 text-indigo-black">
-          <div className="flex items-start justify-between gap-2">
-            <h2 className="font-heading text-h6 font-medium">{title}</h2>
-            {preview ? <PreviewLabel /> : null}
-          </div>
-          <p className="text-body-s">{body}</p>
-        </div>
-      </div>
-      <Link href={action.href} className={buttonVariants()}>
-        {action.label}
-        <ButtonChevron />
-      </Link>
-    </section>
   );
 }

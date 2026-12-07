@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { BankUpdateNotice } from "@/components/safe-to-spend/bank-update-notice";
 import { PlanHeadline } from "@/components/safe-to-spend/bill-cushion-info";
+import { IncomeQuestion } from "@/components/safe-to-spend/income-question";
 import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -208,6 +209,8 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
         {broken ? null : <HowItAddsUp sum={sum} cardCount={cards.length} bills={current.bills} today={today} openAtZero={false} plan={plan} />}
       </MoneyHero>
       <MoneyTabs active="today" />
+      {/* One question about income at most (Dec 7), as on Home. */}
+      {!broken && data.income ? <IncomeQuestion income={data.income} place="your_money" /> : null}
 
       <section aria-labelledby="from-bank" className="flex flex-col gap-2">
         <GroupHeading id="from-bank">{YOUR_MONEY_COPY.fromBank}</GroupHeading>

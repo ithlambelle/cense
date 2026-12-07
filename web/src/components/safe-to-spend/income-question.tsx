@@ -1,0 +1,104 @@
+"use client";
+
+// Created with Claude Code (2026-12-07). Safe to spend v2.1, phase 3: the one
+// question about income Home and Your money, Today ask, in the quiet card a
+// next step uses (QuietCard), never more than one at a time:
+// - "Is this your paycheck?" after 2 deposits from one payer with a payroll
+//   cue: the payer, the amount and how often; Yes or No.
+// - "New job? How often are you paid?" after 1: the five choices, each the
+//   app's Choice card.
+// - With neither, money in but no set payday and no answer yet: "No set
+//   payday?", a link to the least-you-make question.
+// An answer is saved at once (PUT /safe-to-spend/paychecks) and the page reads
+// safe to spend again, so the number and the card change together. Analytics
+// (Ben: monitor the "No" answers) carry the question, the answer, the place
+// and the payroll cue only, never the payer or an amount.
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useState } from "react";
+
+import { QuietCard } from "@/components/safe-to-spend/parts";
+import { Button } from "@/components/ui/button";
+import { ChoiceCard } from "@/components/ui/choice-card";
+import { ErrorMessage } from "@/components/ui/error-message";
+import { SENSITIVE, track } from "@/lib/analytics";
+import { savePaycheckAnswer, type SafeToSpendData } from "@/lib/api-client/safe-to-spend";
+import { safeToSpendIncomePath, signInPath, ROUTES } from "@/lib/routes";
+import { FREQUENCY_LABELS, INCOME_COPY, paycheckLine } from "@/lib/safe-to-spend/copy";
+import { FREQUENCY_ANSWERS, type PaycheckAnswer } from "@/lib/safe-to-spend/income-questions";
+import { useIsMounted } from "@/lib/use-is-mounted";
+import { cn } from "@/lib/utils";
+
+type Income = NonNullable<SafeToSpendData["income"]>;
+type Question = NonNullable<Income["paycheckQuestion"]>;
+type Place = "home" | "your_money";
+
+export function IncomeQuestion({ income, place }: { income: Income; place: Place }) {
+  if (income.paycheckQuestion) return <PaycheckQuestion key={income.paycheckQuestion.key} question={income.paycheckQuestion} place={place} />;
+  if (income.irregular && income.leastMonthlyCents === null) {
+    return <QuietCard title={INCOME_COPY.promptTitle} body={INCOME_COPY.promptBody} action={{ href: safeToSpendIncomePath("home"), label: INCOME_COPY.promptAction }} />;
+  }
+  return null;
+}
+
+function PaycheckQuestion({ question, place }: { question: Question; place: Place }) {
+  const router = useRouter();
+  const isMounted = useIsMounted();
+  const titleId = useId();
+  const [pending, setPending] = useState<PaycheckAnswer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    track("paycheck_question_viewed", { question: question.kind, place, cue: question.cue });
+  }, [question.kind, question.cue, place]);
+
+  async function answer(choice: PaycheckAnswer) {
+    if (pending) return;
+    setPending(choice);
+    setError(null);
+    const outcome = await savePaycheckAnswer({ key: question.key, answer: choice });
+    if (!isMounted()) return;
+    if (outcome.kind === "ok") {
+      track("paycheck_question_answered", { question: question.kind, answer: choice, place, cue: question.cue });
+      router.refresh();
+      return;
+    }
+    setPending(null);
+    if (outcome.kind === "signed-out") {
+      router.replace(signInPath(place === "home" ? ROUTES.home : ROUTES.safeToSpend));
+      return;
+    }
+    setError(outcome.message);
+  }
+
+  const title = question.kind === "confirm" ? INCOME_COPY.confirmTitle : INCOME_COPY.frequencyTitle;
+  return (
+    // The payer and amount are from the bank: masked in session replay.
+    <QuietCard title={title} titleId={titleId} body={<span className={SENSITIVE}>{paycheckLine(question)}</span>}>
+      {question.kind === "confirm" ? (
+        <div role="group" aria-labelledby={titleId} className="grid grid-cols-2 gap-3">
+          <Button type="button" chevron={false} pending={pending === "yes"} disabled={pending !== null} onClick={() => answer("yes")}>
+            {INCOME_COPY.yes}
+          </Button>
+          <Button type="button" variant="outline" pending={pending === "no"} disabled={pending !== null} onClick={() => answer("no")}>
+            {INCOME_COPY.no}
+          </Button>
+        </div>
+      ) : (
+        <div role="group" aria-labelledby={titleId} className={cn("flex flex-col gap-3")}>
+          {FREQUENCY_ANSWERS.map((choice) => (
+            <ChoiceCard
+              key={choice}
+              state={pending === choice ? "selected" : "default"}
+              aria-pressed={pending === choice}
+              disabled={pending !== null}
+              onClick={() => answer(choice)}
+            >
+              {FREQUENCY_LABELS[choice]}
+            </ChoiceCard>
+          ))}
+        </div>
+      )}
+      {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+    </QuietCard>
+  );
+}

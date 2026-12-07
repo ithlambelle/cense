@@ -153,3 +153,15 @@ describe("the bill cushion line and its explainer", () => {
     expect(within(note).getByRole("button", { name: NAME })).toBeTruthy();
   });
 });
+
+// Dec 7 (phase 3): Home asks one income question at most, under the number.
+describe("Home's income question", () => {
+  it("shows the paycheck question under the number, and nothing when there is none", () => {
+    const question = { kind: "confirm" as const, key: "a".repeat(64), name: "Campus Cafe", amountCents: 48_000, cadence: "biweekly" as const, cue: "bank_line" as const };
+    const { rerender } = render(<SafeToSpendHome safeToSpend={{ ...home(), income: { irregular: null, leastMonthlyCents: null, paycheckQuestion: question } }} />);
+    const regions = screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
+    expect(regions).toEqual(["Safe to spend", "Is this your paycheck?"]);
+    rerender(<SafeToSpendHome safeToSpend={{ ...home(), income: { irregular: null, leastMonthlyCents: null, paycheckQuestion: null } }} />);
+    expect(screen.queryByRole("region", { name: "Is this your paycheck?" })).toBeNull();
+  });
+});

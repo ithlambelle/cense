@@ -2,7 +2,7 @@
 // Created with Claude Code (2026-11-25). Penny reading the bank (step L1),
 // then "Looks right?" (step 3): last month in totals, Looks right saved before
 // Pick a goal, Fix something to the questions.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const replace = vi.fn();
@@ -86,6 +86,23 @@ describe("ReadingView, Looks right?", () => {
     fireEvent.click(await finished());
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/start/goal"));
     expect(markBudgetChecked).toHaveBeenCalledTimes(1);
+  });
+
+  // Dec 7: no set payday, so the least the student makes comes first.
+  it("with money in but no set payday and no answer yet, Looks right asks the least they make, then Pick a goal", async () => {
+    markBudgetChecked.mockResolvedValue({ kind: "ok", data: null });
+    const income = { irregular: { averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3 }, leastMonthlyCents: null, paycheckQuestion: null };
+    readBankFindings.mockResolvedValue({ kind: "ok", data: { findings: FINDINGS, answeredFromBank: true, enoughHistory: true, safeToSpend: { answered: true, income }, lastMonth: BUDGET } });
+    render(<ReadingView />);
+    fireEvent.click(await finished());
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/safe-to-spend/income?from=reading"));
+    cleanup();
+    replace.mockClear();
+    // Already answered: straight to Pick a goal.
+    readBankFindings.mockResolvedValue({ kind: "ok", data: { findings: FINDINGS, answeredFromBank: true, enoughHistory: true, safeToSpend: { answered: true, income: { ...income, leastMonthlyCents: 98_000 } }, lastMonth: BUDGET } });
+    render(<ReadingView />);
+    fireEvent.click(await finished());
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/start/goal"));
   });
 
   it("still goes on to Pick a goal when the check cannot be saved: it is only a note for Home, and it is logged", async () => {
