@@ -224,7 +224,9 @@ export function paycheckQuestion(groups: readonly IncomeGroup[], detected: Reado
 // (its own stream counts), one answered No, and one whose next payday is
 // more than PROBABLE_LATE_DAYS past with no pay (the job may have ended).
 // "Not sure" counts as monthly, the fewest paychecks a month, until a second
-// paycheck shows the schedule (decision for Ben, Dec 7).
+// paycheck shows the schedule (decision for Ben, Dec 7). A frequency the
+// student picked counts until two paychecks fit a schedule, which then wins
+// (Dec 8).
 export function probableStreams(groups: readonly IncomeGroup[], detected: ReadonlySet<string>, answers: IncomeAnswers["paychecks"], today: string): IncomeStream[] {
   return groups.flatMap((group): IncomeStream[] => {
     if (!askable(group, detected)) return [];
@@ -235,8 +237,12 @@ export function probableStreams(groups: readonly IncomeGroup[], detected: Readon
     const pair = recent.length === 2 ? pairSchedule(recent[0].date, last.date) : null;
     let cadence: PayCadence;
     let known: Parameters<typeof scheduleFrom>[2];
-    if (answer === "yes" || answer === "not_sure") {
-      // Yes was said to a pair; "not sure" learns the schedule from a second paycheck.
+    if (answer === "yes" || answer === "not_sure" || pair) {
+      // Yes was said to a pair; "not sure" learns the schedule from a second
+      // paycheck; and once two paychecks fit a schedule, it wins over the
+      // one the student picked (audit, Dec 8: "Every week" for pay every two
+      // weeks counted 4 paychecks a month, $2,000 for $1,000, and the stream
+      // stopped counting 5 days after the week it expected).
       if (!pair && answer === "yes") return [];
       cadence = pair?.cadence ?? "monthly";
       known = pair ?? undefined;

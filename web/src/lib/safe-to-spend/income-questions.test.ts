@@ -315,6 +315,23 @@ describe("New job? How often are you paid? after 1 paycheck", () => {
     expect(probableStreams(groups, new Set(), new Map([[key, "no"]]), today)).toEqual([]);
   });
 
+  // Audit, Dec 8 (probe10): "Every week" was the answer, but the second
+  // paycheck came two weeks after the first. Before: weekly at $500, 4 a
+  // month ($2,000 for $1,000 of pay), then not counted at all from Dec 31
+  // (Dec 25 expected, more than 5 days past).
+  it("once two paychecks fit a schedule, it wins over the one the student picked", () => {
+    const pay = (date: string) => row(date, -50_000, "Campus Cafe", { category_detailed: "INCOME_WAGES", description: "CAMPUS CAFE PAYROLL" });
+    const counted = (seen: string[], on: string) => {
+      const found = incomeGroups(seen.map(pay), on);
+      return probableStreams(found, new Set(), new Map([[found[0].key!, "weekly" as const]]), on);
+    };
+    // One paycheck: the answer is all there is.
+    expect(counted(["2026-12-04"], "2026-12-05")).toMatchObject([{ cadence: "weekly", nextDate: "2026-12-11" }]);
+    // Two weeks apart: every two weeks, next Jan 1, still counted on Dec 31.
+    expect(counted(["2026-12-04", "2026-12-18"], "2026-12-19")).toMatchObject([{ cadence: "biweekly", nextDate: "2027-01-01", amountCents: 50_000 }]);
+    expect(counted(["2026-12-04", "2026-12-18"], "2026-12-31")).toMatchObject([{ cadence: "biweekly", nextDate: "2027-01-01" }]);
+  });
+
   it("a payday more than 5 days past with no pay: not counted (the job may have ended)", () => {
     expect(probableStreams(groups, new Set(), new Map([[key, "weekly"]]), "2026-12-17")).toEqual([]);
     expect(probableStreams(groups, new Set(), new Map([[key, "weekly"]]), "2026-12-16")).toHaveLength(1);
