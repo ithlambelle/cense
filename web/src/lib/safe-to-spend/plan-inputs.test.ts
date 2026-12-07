@@ -34,8 +34,11 @@ describe("incomeFromTransactions", () => {
     expect(incomeFromTransactions([], "2026-12-03")).toEqual({ income: [], foundBills: [], payments: [], incomeRead: "too_new" });
     // Oldest Nov 20: 13 days. A pending row alone never counts as history.
     expect(incomeFromTransactions([row("2026-11-20", 2_000, { category: "FOOD_AND_DRINK" }), row("2026-10-01", -50_000, { pending: true })], "2026-12-03").incomeRead).toBe("too_new");
-    // Oldest Nov 12: 21 days is enough, and no paycheck is no income.
-    expect(incomeFromTransactions([row("2026-11-12", 2_000, { category: "FOOD_AND_DRINK" })], "2026-12-03")).toEqual({ income: [], foundBills: [], payments: [], incomeRead: "ok" });
+    // Oldest Nov 12: 21 days is enough, and no paycheck is no income. The
+    // coffee is a payment within the 40 days the planner reads.
+    expect(incomeFromTransactions([row("2026-11-12", 2_000, { category: "FOOD_AND_DRINK", category_detailed: "FOOD_AND_DRINK_COFFEE" })], "2026-12-03")).toEqual({
+      income: [], foundBills: [], payments: [{ postedOn: "2026-11-12", amountCents: 2_000, category: "FOOD_AND_DRINK", categoryDetailed: "FOOD_AND_DRINK_COFFEE" }], incomeRead: "ok",
+    });
   });
 });
 
@@ -303,18 +306,21 @@ describe("loans and utilities that vary are found bills", () => {
 });
 
 describe("recentPayments", () => {
-  // 17 days: rent sent up to 10 days before a due date that is up to 7 days past.
-  it("is money out posted in the last 17 days, today included", () => {
+  // 40 days (audit, Dec 8): a bill every few months paid up to 10 days before
+  // a due date that is up to 30 days past. Before, 17 days (rent's 10 early
+  // and 7 late), so a yearly bill paid on its due date looked unpaid again on
+  // day 18 while it was still held.
+  it("is money out posted in the last 40 days, today included", () => {
     const rows = [
       row("2026-12-04", 50_000, { category: "TRANSFER_OUT", category_detailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" }),
-      row("2026-11-17", 4_000, { category: "RENT_AND_UTILITIES", category_detailed: "RENT_AND_UTILITIES_TELEPHONE" }),
-      row("2026-11-16", 1_000, { category: "FOOD_AND_DRINK", category_detailed: null }), // 18 days ago
+      row("2026-10-25", 4_000, { category: "RENT_AND_UTILITIES", category_detailed: "RENT_AND_UTILITIES_TELEPHONE" }), // 40 days ago
+      row("2026-10-24", 1_000, { category: "FOOD_AND_DRINK", category_detailed: null }), // 41 days ago
       row("2026-12-03", 2_000, { category: "FOOD_AND_DRINK", pending: true }),
       row("2026-12-03", -50_000),
     ];
     expect(recentPayments(rows, "2026-12-04")).toEqual([
       { postedOn: "2026-12-04", amountCents: 50_000, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" },
-      { postedOn: "2026-11-17", amountCents: 4_000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" },
+      { postedOn: "2026-10-25", amountCents: 4_000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" },
     ]);
   });
 });

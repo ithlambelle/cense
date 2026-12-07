@@ -25,14 +25,17 @@
 //   (Best Buy twice, a year apart) only counts when the merchant is a bill
 //   kind (insurance, utilities, services, government, bank fees, medical, a
 //   gym or a streaming service) or every payment to it in 2 years is this one.
-// - Its next due date is the last payment plus the usual gap; one already past
-//   is left out (cancelled, or paid and not posted yet: the next sync finds it).
+// - Its next due date is the last payment plus the usual gap. One already
+//   past with no payment since is kept for LONG_LATE_DAYS (audit, Dec 8: it
+//   was dropped the day after its due date, so a bill paid late was no longer
+//   held when it posted), from what was saved last time when its older
+//   payment has fallen out of the 2 years; after that it is taken as cancelled.
 import "server-only";
 
 import type { RecurringTransaction } from "@/lib/budget/recurring";
 import { addDays } from "@/lib/reminders/schedule";
 
-import { LONG_CADENCE_MONTHS, longAmountShare, type LongBill, type LongCadence } from "./plan";
+import { LONG_CADENCE_MONTHS, LONG_LATE_DAYS, longAmountShare, type LongBill, type LongCadence } from "./plan";
 
 // How far back the server reads: all Cense keeps (Plaid's days_requested).
 export const LONG_READ_DAYS = 730;
@@ -96,7 +99,7 @@ export function findLongCycleBills(rows: readonly RecurringTransaction[], today:
       if (!cadence) continue;
       const lastSeen = dates[dates.length - 1];
       const nextDue = addDays(lastSeen, Math.round(gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length));
-      if (nextDue < today) continue;
+      if (addDays(nextDue, LONG_LATE_DAYS) < today) continue;
       const key = `${cadence}:${merchant}`;
       const same = previous.find((bill) => bill.key === key && bill.lastSeen === lastSeen);
       const known = previous.some((bill) => bill.key === key);
@@ -113,6 +116,19 @@ export function findLongCycleBills(rows: readonly RecurringTransaction[], today:
         categoryDetailed: latest.category_detailed ?? null,
       });
     }
+  }
+  // A bill saved last time that is past its due date, unpaid, and no longer
+  // found is kept until LONG_LATE_DAYS (audit, Dec 8): a yearly bill seen
+  // twice is lost from the 2 years the day after it is due, when its older
+  // payment falls out, though it is still owed. Paid since (a payment to it
+  // within its share after its last one), it is not carried: the reading
+  // above has its next cycle, or it changed.
+  for (const bill of previous) {
+    if (found.some((other) => other.key === bill.key) || !(today > bill.nextDue) || addDays(bill.nextDue, LONG_LATE_DAYS) < today) continue;
+    const merchant = bill.key.slice(bill.key.indexOf(":") + 1);
+    const paid = (byMerchant.get(merchant) ?? []).some((row) =>
+      row.posted_on > bill.lastSeen && Math.abs(row.amount_cents - bill.amountCents) <= bill.amountCents * longAmountShare(row.category, bill.categoryDetailed ?? row.category_detailed ?? null));
+    if (!paid) found.push(bill);
   }
   return found.sort((a, b) => a.nextDue.localeCompare(b.nextDue) || a.key.localeCompare(b.key)).slice(0, MAX_LONG_BILLS);
 }
