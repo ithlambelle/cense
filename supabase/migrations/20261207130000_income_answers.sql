@@ -13,11 +13,13 @@
 --    payer with a payroll cue (yes or no), and "New job? How often are you
 --    paid?" after 1 (weekly, biweekly, semimonthly, monthly or not_sure).
 --    One row a student and payer. payer_key is the detector's own key for the
---    payer, a SHA-256 hash (web/src/lib/budget/recurring.ts): never a name, an
---    amount, a date or a bank line. No never asks about that payer again and
---    is never counted, until the student undoes it (Profile, "Paychecks you
---    answered", delete_paycheck_answer). bank_id is the bank the payer's pay
---    lands in (bank_items.id, the app's own id for a linked bank, never
+--    payer, an HMAC-SHA256 of the payer's identity with a server secret
+--    derived from PLAID_TOKEN_KEY (web/src/lib/budget/recurring.ts, payerKey;
+--    Dec 8: a plain SHA-256 could be confirmed by hashing guesses): never a
+--    name, an amount, a date or a bank line. No never asks about that payer
+--    again and is never counted, until the student undoes it (Profile,
+--    "Paychecks you answered", delete_paycheck_answer_as). bank_id is the
+--    bank the payer's pay lands in (bank_items.id, the app's own id for a linked bank, never
 --    Plaid's item id or an account number): disconnecting that bank deletes
 --    its answers and no others (audit, Dec 8: one bank's disconnect cleared
 --    every bank's answers). Null when the bank could not be told (an account
@@ -26,11 +28,16 @@
 --    again (new account ids) asks again.
 --
 -- Who reads and writes:
--- - A student reads only their own rows (row level security), and writes
---   only through save_least_income(cents), save_paycheck_answer(key, answer,
---   bank) and delete_paycheck_answer(key), which act on auth.uid() only, as
---   save_safe_to_spend_answers does. Neither save saves anything for a
---   student with no linked bank.
+-- - A student reads only their own rows (row level security), and never
+--   writes them. Only the server does, through save_least_income_as,
+--   save_paycheck_answer_as and delete_paycheck_answer_as: service role
+--   only, called with the id of the student in the verified session, as
+--   save_bank_link_as is (audit, Dec 8: with the student's own session the
+--   API's checks could be skipped by calling the functions directly: the
+--   3-month average cap on the least, and payer keys taken from the current
+--   reading). PUT /safe-to-spend/income, PUT /safe-to-spend/paychecks and
+--   DELETE /safe-to-spend/paychecks/{key} check first, then call them.
+--   Neither save saves anything for a student with no linked bank.
 -- - Both go with the bank data: deleted with bank_links (the last bank
 --   disconnected, or the account deleted). A paycheck answer also goes with
 --   its own bank (bank_id, on delete cascade); the answers about the banks
@@ -81,21 +88,32 @@ create policy "Students can read their own paycheck answers"
   on public.paycheck_answers for select to authenticated
   using ((select auth.uid()) = student_id);
 
--- Saves the caller's "least you're sure you'll make in a month", replacing
--- what was there. False when the caller has no linked bank (nothing saved).
--- An amount outside $0 to $100,000 is refused (22023). Takes the student's
--- bank lock first, so it never races a disconnect.
-create or replace function public.save_least_income(p_least_monthly_cents bigint)
+-- An earlier version of this file (never applied anywhere hosted) let a
+-- signed-in student call the saves directly, and cleared every answer when
+-- any bank went.
+drop trigger if exists bank_items_forget_paycheck_answers on public.bank_items;
+drop function if exists public.forget_paycheck_answers();
+drop function if exists public.save_least_income(bigint);
+drop function if exists public.save_paycheck_answer(text, text);
+drop function if exists public.save_paycheck_answer(text, text, uuid);
+drop function if exists public.delete_paycheck_answer(text);
+
+-- Saves a student's "least you're sure you'll make in a month", replacing
+-- what was there. False when the student has no linked bank (nothing saved).
+-- An amount outside $0 to $100,000 is refused (22023); the cap at their
+-- 3-month average is the server's, checked before the call. Takes the
+-- student's bank lock first, so it never races a disconnect.
+create or replace function public.save_least_income_as(p_student_id uuid, p_least_monthly_cents bigint)
 returns boolean
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_student uuid := auth.uid();
+  v_student uuid := p_student_id;
 begin
   if v_student is null then
-    raise exception 'sign in first' using errcode = '42501';
+    raise exception 'a student is required' using errcode = '22023';
   end if;
   if p_least_monthly_cents is null or p_least_monthly_cents < 0 or p_least_monthly_cents > 10000000 then
     raise exception 'the amount must be $0 to $100,000' using errcode = '22023';
@@ -111,31 +129,26 @@ begin
 end;
 $$;
 
-revoke execute on function public.save_least_income(bigint) from public, anon;
-grant execute on function public.save_least_income(bigint) to authenticated;
+revoke execute on function public.save_least_income_as(uuid, bigint) from public, anon, authenticated;
+grant execute on function public.save_least_income_as(uuid, bigint) to service_role;
 
--- An earlier version of this file (never applied anywhere hosted) had a
--- two-argument save and a trigger clearing every answer when any bank went.
-drop trigger if exists bank_items_forget_paycheck_answers on public.bank_items;
-drop function if exists public.forget_paycheck_answers();
-drop function if exists public.save_paycheck_answer(text, text);
-
--- Saves the caller's answer about one payer, with the bank its pay lands in,
--- replacing an earlier one. False when the caller has no linked bank. A key
--- that is not a SHA-256 hash, an answer not listed, or a bank that is not
--- the caller's is refused (22023); past 200 payers a student, a new one is
--- refused (54000), so no student can fill the table.
-create or replace function public.save_paycheck_answer(p_payer_key text, p_answer text, p_bank_id uuid)
+-- Saves a student's answer about one payer, with the bank its pay lands in,
+-- replacing an earlier one. False when the student has no linked bank. A
+-- key that is not 64 hex characters, an answer not listed, or a bank that
+-- is not the student's is refused (22023); past 200 payers a student, a new
+-- one is refused (54000), so no student can fill the table. The server
+-- passes only the key of the payer it asked about now.
+create or replace function public.save_paycheck_answer_as(p_student_id uuid, p_payer_key text, p_answer text, p_bank_id uuid)
 returns boolean
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_student uuid := auth.uid();
+  v_student uuid := p_student_id;
 begin
   if v_student is null then
-    raise exception 'sign in first' using errcode = '42501';
+    raise exception 'a student is required' using errcode = '22023';
   end if;
   if p_payer_key is null or p_payer_key !~ '^[0-9a-f]{64}$' then
     raise exception 'unknown payer' using errcode = '22023';
@@ -161,25 +174,25 @@ begin
 end;
 $$;
 
-revoke execute on function public.save_paycheck_answer(text, text, uuid) from public, anon;
-grant execute on function public.save_paycheck_answer(text, text, uuid) to authenticated;
+revoke execute on function public.save_paycheck_answer_as(uuid, text, text, uuid) from public, anon, authenticated;
+grant execute on function public.save_paycheck_answer_as(uuid, text, text, uuid) to service_role;
 
--- Undoes the caller's answer about one payer (Profile, "Paychecks you
+-- Undoes a student's answer about one payer (Profile, "Paychecks you
 -- answered"; audit, Dec 8: a No was forever): the payer may be asked about
--- and counted again. True when an answer was deleted. A key that is not a
--- SHA-256 hash is refused (22023).
-create or replace function public.delete_paycheck_answer(p_payer_key text)
+-- and counted again. True when an answer was deleted. A key that is not 64
+-- hex characters is refused (22023).
+create or replace function public.delete_paycheck_answer_as(p_student_id uuid, p_payer_key text)
 returns boolean
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_student uuid := auth.uid();
+  v_student uuid := p_student_id;
   v_deleted integer;
 begin
   if v_student is null then
-    raise exception 'sign in first' using errcode = '42501';
+    raise exception 'a student is required' using errcode = '22023';
   end if;
   if p_payer_key is null or p_payer_key !~ '^[0-9a-f]{64}$' then
     raise exception 'unknown payer' using errcode = '22023';
@@ -191,5 +204,5 @@ begin
 end;
 $$;
 
-revoke execute on function public.delete_paycheck_answer(text) from public, anon;
-grant execute on function public.delete_paycheck_answer(text) to authenticated;
+revoke execute on function public.delete_paycheck_answer_as(uuid, text) from public, anon, authenticated;
+grant execute on function public.delete_paycheck_answer_as(uuid, text) to service_role;

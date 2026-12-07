@@ -1,14 +1,14 @@
 -- Created with Claude Code (2026-12-07). The student's income answers
--- (20261207130000_income_answers.sql): a student reads only their own rows,
--- writes only through the saves (their own rows, only with a linked bank,
--- only well-formed answers about their own banks), can undo an answer about
--- a payer, and the answers go with the bank data: each paycheck answer with
--- its own bank (Dec 8). One transaction, rolled back at the end.
+-- (20261207130000_income_answers.sql): a student reads only their own rows
+-- and writes none; only the server saves and undoes (service role, Dec 8),
+-- only well-formed answers about the student's own banks, only with a
+-- linked bank; and the answers go with the bank data: each paycheck answer
+-- with its own bank (Dec 8). One transaction, rolled back at the end.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(31);
+select plan(33);
 
 -- ana has two banks, ben one, nobank none.
 insert into auth.users (id, email) values
@@ -36,6 +36,34 @@ $$;
 create function pg_temp.key(p_seed text) returns text language sql as $$
   select encode(extensions.digest(p_seed, 'sha256'), 'hex')
 $$;
+-- The server's calls (service role), as web/src/lib/plaid/income-answers.ts makes them.
+create function pg_temp.least(p_student uuid, p_cents bigint) returns boolean language plpgsql as $$
+declare v boolean;
+begin
+  set local role service_role;
+  v := public.save_least_income_as(p_student, p_cents);
+  reset role;
+  return v;
+end
+$$;
+create function pg_temp.answer(p_student uuid, p_key text, p_answer text, p_bank uuid) returns boolean language plpgsql as $$
+declare v boolean;
+begin
+  set local role service_role;
+  v := public.save_paycheck_answer_as(p_student, p_key, p_answer, p_bank);
+  reset role;
+  return v;
+end
+$$;
+create function pg_temp.undo(p_student uuid, p_key text) returns boolean language plpgsql as $$
+declare v boolean;
+begin
+  set local role service_role;
+  v := public.delete_paycheck_answer_as(p_student, p_key);
+  reset role;
+  return v;
+end
+$$;
 
 -- Who may do what.
 select ok((select relrowsecurity from pg_class where oid = 'public.income_answers'::regclass)
@@ -45,51 +73,53 @@ select ok(not has_table_privilege('anon', 'public.income_answers', 'select, inse
 select ok(has_table_privilege('authenticated', 'public.income_answers', 'select')
   and not has_table_privilege('authenticated', 'public.income_answers', 'insert, update, delete')
   and has_table_privilege('authenticated', 'public.paycheck_answers', 'select')
-  and not has_table_privilege('authenticated', 'public.paycheck_answers', 'insert, update, delete'), 'students read the tables and write only through the functions');
-select ok(not has_function_privilege('anon', 'public.save_least_income(bigint)', 'execute')
-  and not has_function_privilege('anon', 'public.save_paycheck_answer(text,text,uuid)', 'execute')
-  and not has_function_privilege('anon', 'public.delete_paycheck_answer(text)', 'execute')
-  and has_function_privilege('authenticated', 'public.save_least_income(bigint)', 'execute')
-  and has_function_privilege('authenticated', 'public.save_paycheck_answer(text,text,uuid)', 'execute')
-  and has_function_privilege('authenticated', 'public.delete_paycheck_answer(text)', 'execute'), 'signed-in students may save and undo, anon may not');
+  and not has_table_privilege('authenticated', 'public.paycheck_answers', 'insert, update, delete'), 'students only read the tables');
+-- Dec 8: a student calling a save directly would skip the API's checks (the
+-- 3-month average cap, payer keys from the current reading).
+select ok(not has_function_privilege('anon', 'public.save_least_income_as(uuid,bigint)', 'execute')
+  and not has_function_privilege('authenticated', 'public.save_least_income_as(uuid,bigint)', 'execute')
+  and not has_function_privilege('authenticated', 'public.save_paycheck_answer_as(uuid,text,text,uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'public.delete_paycheck_answer_as(uuid,text)', 'execute')
+  and has_function_privilege('service_role', 'public.save_least_income_as(uuid,bigint)', 'execute')
+  and has_function_privilege('service_role', 'public.save_paycheck_answer_as(uuid,text,text,uuid)', 'execute')
+  and has_function_privilege('service_role', 'public.delete_paycheck_answer_as(uuid,text)', 'execute'), 'only the server saves and undoes');
 select is((select array_agg(distinct array_to_string(proconfig, ',')) from pg_proc
-  where oid in ('public.save_least_income(bigint)'::regprocedure, 'public.save_paycheck_answer(text,text,uuid)'::regprocedure, 'public.delete_paycheck_answer(text)'::regprocedure)),
+  where oid in ('public.save_least_income_as(uuid,bigint)'::regprocedure, 'public.save_paycheck_answer_as(uuid,text,text,uuid)'::regprocedure, 'public.delete_paycheck_answer_as(uuid,text)'::regprocedure)),
   array['search_path=""'], 'every function has an empty search path');
-select ok(to_regprocedure('public.save_paycheck_answer(text,text)') is null and to_regprocedure('public.forget_paycheck_answers()') is null,
-  'no two-argument save and no clear-everything trigger function');
+select ok(to_regprocedure('public.save_least_income(bigint)') is null and to_regprocedure('public.save_paycheck_answer(text,text)') is null
+  and to_regprocedure('public.save_paycheck_answer(text,text,uuid)') is null and to_regprocedure('public.delete_paycheck_answer(text)') is null
+  and to_regprocedure('public.forget_paycheck_answers()') is null, 'no student-callable save and no clear-everything trigger function');
 
--- ana saves her answers, and saves them again.
-select pg_temp.as_student('f5000000-0000-4000-8000-000000000001');
-select ok(public.save_least_income(98000), 'ana saves the least she makes');
-select ok(public.save_least_income(50000), 'and lowers it');
-select is((select least_monthly_cents from public.income_answers), 50000::bigint, 'the second save replaced the first');
-select ok(public.save_paycheck_answer(pg_temp.key('campus cafe'), 'yes', 'b5000000-0000-4000-8000-000000000001'), 'ana says yes to a payer at Bank One');
-select ok(public.save_paycheck_answer(pg_temp.key('doordash'), 'no', 'b5000000-0000-4000-8000-000000000001'), 'and no to another at Bank One');
-select ok(public.save_paycheck_answer(pg_temp.key('new job'), 'biweekly', 'b5000000-0000-4000-8000-000000000002'), 'and says how often a new job at Bank Two pays');
-select ok(public.save_paycheck_answer(pg_temp.key('old account'), 'no', null), 'an answer whose bank could not be told is saved too');
-select is((select count(*)::int from public.paycheck_answers), 4, 'four answers saved');
-select throws_ok($$select public.save_least_income(-1)$$, '22023', null, 'a negative amount is refused');
-select throws_ok($$select public.save_least_income(10000001)$$, '22023', null, 'over $100,000 is refused');
-select throws_ok($$select public.save_paycheck_answer('Campus Cafe', 'yes', null)$$, '22023', null, 'a payer name in place of a key is refused');
-select throws_ok($$select public.save_paycheck_answer(pg_temp.key('x'), 'maybe', null)$$, '22023', null, 'an answer not listed is refused');
-select throws_ok($$select public.save_paycheck_answer(pg_temp.key('x'), 'yes', 'b5000000-0000-4000-8000-000000000003')$$, '22023', null, 'another student''s bank is refused');
+-- The server saves ana's answers, and saves them again.
+select ok(pg_temp.least('f5000000-0000-4000-8000-000000000001', 98000), 'the least ana makes is saved');
+select ok(pg_temp.least('f5000000-0000-4000-8000-000000000001', 50000), 'and lowered');
+select is((select least_monthly_cents from public.income_answers where student_id = 'f5000000-0000-4000-8000-000000000001'), 50000::bigint, 'the second save replaced the first');
+select ok(pg_temp.answer('f5000000-0000-4000-8000-000000000001', pg_temp.key('campus cafe'), 'yes', 'b5000000-0000-4000-8000-000000000001'), 'yes to a payer at Bank One');
+select ok(pg_temp.answer('f5000000-0000-4000-8000-000000000001', pg_temp.key('doordash'), 'no', 'b5000000-0000-4000-8000-000000000001'), 'no to another at Bank One');
+select ok(pg_temp.answer('f5000000-0000-4000-8000-000000000001', pg_temp.key('new job'), 'biweekly', 'b5000000-0000-4000-8000-000000000002'), 'how often a new job at Bank Two pays');
+select ok(pg_temp.answer('f5000000-0000-4000-8000-000000000001', pg_temp.key('old account'), 'no', null), 'an answer whose bank could not be told is saved too');
+select is((select count(*)::int from public.paycheck_answers where student_id = 'f5000000-0000-4000-8000-000000000001'), 4, 'four answers saved');
+select throws_ok($$select pg_temp.least('f5000000-0000-4000-8000-000000000001', -1)$$, '22023', null, 'a negative amount is refused');
+select throws_ok($$select pg_temp.least('f5000000-0000-4000-8000-000000000001', 10000001)$$, '22023', null, 'over $100,000 is refused');
+select throws_ok($$select pg_temp.answer('f5000000-0000-4000-8000-000000000001', 'Campus Cafe', 'yes', null)$$, '22023', null, 'a payer name in place of a key is refused');
+select throws_ok($$select pg_temp.answer('f5000000-0000-4000-8000-000000000001', pg_temp.key('x'), 'maybe', null)$$, '22023', null, 'an answer not listed is refused');
+select throws_ok($$select pg_temp.answer('f5000000-0000-4000-8000-000000000001', pg_temp.key('x'), 'yes', 'b5000000-0000-4000-8000-000000000003')$$, '22023', null, 'another student''s bank is refused');
+select throws_ok($$select pg_temp.answer(null, pg_temp.key('x'), 'yes', null)$$, '22023', null, 'a student is required');
 -- Undo (Dec 8): the No about DoorDash is gone, so the payer may be asked again.
-select ok(public.delete_paycheck_answer(pg_temp.key('doordash')), 'ana undoes her No');
-select is(public.delete_paycheck_answer(pg_temp.key('doordash')), false, 'undoing it again deletes nothing');
-select throws_ok($$select public.delete_paycheck_answer('DoorDash')$$, '22023', null, 'a payer name in place of a key is refused');
-reset role;
+select ok(pg_temp.undo('f5000000-0000-4000-8000-000000000001', pg_temp.key('doordash')), 'ana''s No is undone');
+select is(pg_temp.undo('f5000000-0000-4000-8000-000000000001', pg_temp.key('doordash')), false, 'undoing it again deletes nothing');
+select is(pg_temp.undo('f5000000-0000-4000-8000-000000000002', pg_temp.key('campus cafe')), false, 'an undo for ben never touches ana''s answer');
+select throws_ok($$select pg_temp.undo('f5000000-0000-4000-8000-000000000001', 'DoorDash')$$, '22023', null, 'a payer name in place of a key is refused');
 
--- ben sees only his own, and cannot undo ana's; a student with no bank saves nothing.
+-- A student reads only their own rows, and cannot call the saves; a student with no bank gets nothing saved.
+select ok(pg_temp.answer('f5000000-0000-4000-8000-000000000002', pg_temp.key('ben job'), 'monthly', 'b5000000-0000-4000-8000-000000000003'), 'ben''s answer is saved');
 select pg_temp.as_student('f5000000-0000-4000-8000-000000000002');
-select ok(public.save_paycheck_answer(pg_temp.key('ben job'), 'monthly', 'b5000000-0000-4000-8000-000000000003'), 'ben saves his own answer');
 select is((select count(*)::int from public.paycheck_answers) + (select count(*)::int from public.income_answers), 1, 'ben sees only his own row');
-select is(public.delete_paycheck_answer(pg_temp.key('campus cafe')), false, 'ben cannot undo ana''s answer');
-select throws_ok($$insert into public.income_answers (student_id, least_monthly_cents) values ('f5000000-0000-4000-8000-000000000002', 1)$$, '42501', null, 'a student cannot write a table directly');
+select throws_ok($$select public.save_least_income_as('f5000000-0000-4000-8000-000000000002', 999999)$$, '42501', null, 'a student cannot call the save, even for themselves');
+select throws_ok($$insert into public.income_answers (student_id, least_monthly_cents) values ('f5000000-0000-4000-8000-000000000002', 1)$$, '42501', null, 'nor write a table directly');
 reset role;
-select pg_temp.as_student('f5000000-0000-4000-8000-000000000003');
-select is(public.save_least_income(1000), false, 'nothing is saved for a student with no linked bank');
-select is(public.save_paycheck_answer(pg_temp.key('x'), 'yes', null), false, 'no paycheck answer either');
-reset role;
+select is(pg_temp.least('f5000000-0000-4000-8000-000000000003', 1000), false, 'nothing is saved for a student with no linked bank');
+select is(pg_temp.answer('f5000000-0000-4000-8000-000000000003', pg_temp.key('x'), 'yes', null), false, 'no paycheck answer either');
 
 -- The bank data: one bank disconnected takes only its own answers (Dec 8:
 -- it took every bank's) and keeps the least she makes; the last bank takes both.

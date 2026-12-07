@@ -1,6 +1,8 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
+
+import { parseTokenKey } from "@/lib/plaid/token-box";
 
 // The subset of the private US-14 transaction projection used by detection.
 export type RecurringTransaction = {
@@ -152,6 +154,32 @@ export function payerFromLine(line: string): string | undefined {
   return rest.replace(/\s/g, "").length >= 3 ? rest : undefined;
 }
 
+// A payer's key (and every candidate's): an HMAC of its identity (the
+// account it lands in or leaves from, money in or out, and the payer's name),
+// never a plain SHA-256 (audit, Dec 8: the key is stored in paycheck_answers,
+// and a plain hash of an account id and a payer's name can be confirmed by
+// hashing guesses). The HMAC's secret is derived from PLAID_TOKEN_KEY, the
+// server's 32-byte key that seals Plaid tokens (token-box.ts), with a fixed
+// label, so there is no new secret to manage and the key never leaves the
+// server: HMAC-SHA256(PLAID_TOKEN_KEY, PAYER_KEY_LABEL). Changing
+// PLAID_TOKEN_KEY already means every student links again; it also makes
+// saved answers unmatched, so they are asked again. Without PLAID_TOKEN_KEY
+// (tests, or safe to spend off: plaidConfig needs it) the label alone is the
+// secret.
+const PAYER_KEY_LABEL = "cense payer key v1";
+let payerSecret: { from: string | undefined; secret: Buffer } | null = null;
+function payerKeySecret(): Buffer {
+  const from = process.env.PLAID_TOKEN_KEY;
+  if (payerSecret && payerSecret.from === from) return payerSecret.secret;
+  const key = parseTokenKey(from);
+  const secret = key ? createHmac("sha256", key).update(PAYER_KEY_LABEL).digest() : Buffer.from(PAYER_KEY_LABEL);
+  payerSecret = { from, secret };
+  return secret;
+}
+export function payerKey(identity: string): string {
+  return createHmac("sha256", payerKeySecret()).update(identity).digest("hex");
+}
+
 function iso(day: number): string {
   return new Date(day * DAY).toISOString().slice(0, 10);
 }
@@ -230,7 +258,7 @@ export function incomeGroups(rows: readonly RecurringTransaction[], asOf: string
   return [...readGroups(rows, today)]
     .filter(([, group]) => group.kind === "income")
     .map(([identity, group]) => ({
-      key: group.unnamed ? null : createHash("sha256").update(identity).digest("hex"),
+      key: group.unnamed ? null : payerKey(identity),
       name: group.observations[group.observations.length - 1].name,
       familySupport: group.familySupport,
       accountId: group.accountId,
@@ -641,7 +669,7 @@ function candidateBase(identity: string, kind: RecurringCandidate["kind"], famil
   if (share !== null && !variable && amounts.some((amount) => Math.abs(amount - typical) > Math.max(50, typical * share))) return;
   const pay = kind === "income" ? payAmounts(observations) : variable ? variableBill(observations) : { amountCents: typical, lowestCents: amounts[0] };
   return {
-    key: createHash("sha256").update(identity).digest("hex"),
+    key: payerKey(identity),
     name: last.name, kind, ...pay, occurrences: observations.length,
     ...(familySupport ? { familySupport: true } as const : {}),
     ...(last.detail ? { categoryDetailed: last.detail } : {}),

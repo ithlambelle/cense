@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("./token-box", () => ({ openToken: vi.fn(), sealToken: vi.fn() }));
+vi.mock("./token-box", () => ({ openToken: vi.fn(), sealToken: vi.fn(), parseTokenKey: () => null }));
 
 import type { Student } from "@/lib/api/auth";
 import { todayDate } from "@/lib/api/safe-to-spend";
