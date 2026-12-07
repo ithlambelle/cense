@@ -165,6 +165,10 @@ html:has([data-slot="bottom-nav-space"]) {
   --animate-fade-up: fade-up 480ms var(--ease-out-soft) backwards;
   --animate-fade-in: fade-in 320ms ease-out backwards;
   --animate-pop: pop 280ms var(--ease-out-soft) backwards;
+  /* A tapped bottom-nav tab while its screen loads (components/ui/bottom-nav.tsx):
+     nothing for 120ms, so a screen that arrives fast never flickers, then the
+     icon's own pill fades in and breathes until the screen arrives. */
+  --animate-nav-pending: nav-pending-in 200ms ease-out 120ms both, nav-pending-breathe 1.2s ease-in-out 320ms infinite alternate;
   /* Duration and delay are set per star (StarConfetti). */
   --animate-confetti: confetti-fall 2600ms cubic-bezier(0.25, 0.6, 0.35, 1) both;
 
@@ -183,6 +187,22 @@ html:has([data-slot="bottom-nav-space"]) {
     from {
       opacity: 0;
       transform: scale(0.4);
+    }
+  }
+  @keyframes nav-pending-in {
+    from {
+      background-color: transparent;
+    }
+    to {
+      background-color: rgb(255 255 255 / 0.12);
+    }
+  }
+  @keyframes nav-pending-breathe {
+    from {
+      background-color: rgb(255 255 255 / 0.12);
+    }
+    to {
+      background-color: rgb(255 255 255 / 0.2);
     }
   }
   @keyframes confetti-fall {
@@ -226,6 +246,10 @@ html:has([data-slot="bottom-nav-space"]) {
   }
   .animate-confetti {
     display: none;
+  }
+  /* The pill still fades in, after the same pause, and holds still. */
+  .animate-nav-pending {
+    animation: nav-pending-in 200ms ease-out 120ms both;
   }
 }
 
