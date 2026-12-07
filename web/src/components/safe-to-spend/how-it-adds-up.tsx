@@ -141,9 +141,12 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
   const lookAhead = plan.limitedBy === "safety" ? plan.lookAhead : null;
   const month = plan.rollover;
   const cushion = plan.cushion;
-  const pay: Line[] = plan.incomeFound
+  // With no paycheck on a schedule, the least the student is sure to make (Dec 7).
+  const pay: Line[] = plan.streams.length > 0
     ? plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) }))
-    : [{ label: PLAN_COPY.pay, sub: incomeLine(plan), value: moneyAmount(0) }];
+    : plan.leastMonthlyCents !== null
+      ? [{ label: PLAN_COPY.pay, sub: PLAN_COPY.leastPay, value: moneyAmount(plan.leastMonthlyCents) }]
+      : [{ label: PLAN_COPY.pay, sub: incomeLine(plan), value: moneyAmount(0) }];
   const found: Line[] = plan.foundBills.length > 0 ? [{ label: PLAN_COPY.foundBills, sub: foundBillsLine(plan), value: minus(plan.foundBillsMonthlyCents) }] : [];
   // Bills every 3, 6 or 12 months, by name, at their share of a month (Dec 7).
   const long: Line[] = plan.longBills.length > 0 ? [{ label: PLAN_COPY.longBills, sub: longBillsLine(plan), value: minus(plan.longBillsMonthlyCents) }] : [];

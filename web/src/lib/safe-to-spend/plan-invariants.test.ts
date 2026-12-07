@@ -154,6 +154,10 @@ function check(input: PlanInput, label: string) {
     if (cu.readyBy !== null && cu.readyBy !== addDays(input.today, Math.ceil(cu.neededCents / cu.dailyCents) - 1)) bad("cushion date not the day it fills");
     for (const v of [cu.neededCents, cu.dailyCents]) if (!Number.isSafeInteger(v)) bad("cushion not integer");
   }
+  // The least the student is sure of counts only with no paycheck on a schedule, and as given.
+  if (plan.leastMonthlyCents !== null && (plan.streams.length > 0 || plan.leastMonthlyCents !== input.leastMonthlyCents || plan.leastMonthlyCents < 0)) bad("least counted wrongly");
+  if (plan.incomeMonthlyCents !== plan.streams.reduce((sum, stream) => sum + stream.monthlyCents, 0) + (plan.leastMonthlyCents ?? 0)) bad("income does not add up");
+  if (plan.protecting?.kind === "on_hand" && plan.leastMonthlyCents === null) bad("on hand without the least answer");
   // Left each month takes every bill every few months at its share of a month.
   if (plan.leftMonthlyCents !== plan.incomeMonthlyCents - plan.billsMonthlyCents - plan.foundBillsMonthlyCents - plan.longBillsMonthlyCents - plan.savingsMonthlyCents) bad("left each month does not add up");
   if (plan.longBills.reduce((sum, bill) => sum + bill.monthlyCents, 0) !== plan.longBillsMonthlyCents) bad("long bills do not add up");
@@ -186,12 +190,15 @@ it("5,000 random and odd students never break the rules", () => {
   // or other streams (a paycheck since moved the estimate).
   const month = rng(20261207);
   const long = rng(20261208);
+  // The least the student is sure to make (Dec 7): none, $0, typical, huge, or broken.
+  const least = rng(20261211);
   for (let i = 0; i < 5_000; i += 1) {
     const input = randomInput(r);
     const which = int(month, 0, 2);
     const monthIncome = which === 0 ? undefined : which === 1 ? input.income : Array.from({ length: int(month, 0, 3) }, () => randomStream(month, input.today));
     const longBills = chance(long, 0.5) ? undefined : Array.from({ length: int(long, 0, 3) }, () => randomLongBill(long, input.today));
-    check({ ...input, ...(monthIncome === undefined ? {} : { monthIncome }), ...(longBills === undefined ? {} : { longBills }) }, `random#${i}`);
+    const leastMonthlyCents = pick(least, [undefined, undefined, null, 0, 98_000, 50_000, 10_000_000, -5, Number.NaN]);
+    check({ ...input, ...(monthIncome === undefined ? {} : { monthIncome }), ...(longBills === undefined ? {} : { longBills }), ...(leastMonthlyCents === undefined ? {} : { leastMonthlyCents }) }, `random#${i}`);
   }
   expect(issues.slice(0, 5)).toEqual([]);
 });
@@ -217,8 +224,8 @@ describe("more cash never lowers the number", () => {
         { bill: "phone", coveredBy: "me", monthlyCents: 4_000, dueDay: int(r, 1, 28) },
       ],
       savingsMonthlyCents: pick(r, [0, 5_000, 10_000]),
-      income: [stream],
-      ...(chance(r, 0.5) ? { monthIncome: [stream] } : {}),
+      // A quarter have no set payday and answered the least they make (Dec 7).
+      ...(chance(r, 0.25) ? { income: [], leastMonthlyCents: pay * 2 } : { income: [stream], ...(chance(r, 0.5) ? { monthIncome: [stream] } : {}) }),
       ...(chance(r, 0.6) ? { longBills: Array.from({ length: int(r, 1, 2) }, () => randomLongBill(r, today)) } : {}),
       spentThisMonthCents: pick(r, [null, 0, 5_000, 40_000]),
     };

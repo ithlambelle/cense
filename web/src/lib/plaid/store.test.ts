@@ -28,9 +28,12 @@ const TABLES: Record<string, unknown> = {
 // long_cycle_bills (Dec 7): what the table read answers, when a test sets it.
 // Left unset: no row.
 let longBills: { data: unknown; error: { code: string; message: string } | null } = { data: null, error: null };
+// income_answers and paycheck_answers (Dec 7): what each read answers. Left unset: no rows.
+let incomeAnswers: { data: unknown; error: { code: string; message: string } | null } = { data: null, error: null };
+let paycheckAnswers: { data: unknown; error: { code: string; message: string } | null } = { data: [], error: null };
 function student(rpc: (name: string, args?: Record<string, unknown>) => { data: unknown; error: { message: string } | null }): Student {
   const query = (table: string) => {
-    const result = table === "long_cycle_bills" ? longBills : { data: TABLES[table], error: null };
+    const result = table === "long_cycle_bills" ? longBills : table === "income_answers" ? incomeAnswers : table === "paycheck_answers" ? paycheckAnswers : { data: TABLES[table], error: null };
     // Awaitable after .eq() too: bill_coverage is read with no .order(), and
     // without this rent never reached the planner (audit of #191).
     const chain: Record<string, unknown> = {
@@ -68,6 +71,8 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     longBills = { data: null, error: null };
+    incomeAnswers = { data: null, error: null };
+    paycheckAnswers = { data: [], error: null };
   });
 
   it("a failed transactions read is income unknown with $0, not today's model", async () => {
@@ -166,6 +171,43 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
       longBills = { data: { bills: [{ key: "annual:geico", name: "Geico", amountCents: 60_000, cadence: "annual", nextDue: next, lastSeen: addDays(next, -365), since: addDays(next, -364), categoryDetailed: "GENERAL_SERVICES_INSURANCE" }], checked_at: new Date().toISOString() }, error: null };
       const loaded = await loadSafeToSpend(student(rpc));
       expect(loaded.ok && loaded.value?.plan).toMatchObject({ longBillsMonthlyCents: 5_000, longBills: [{ name: "Geico", monthlyCents: 5_000 }] });
+    });
+  });
+
+  // Dec 7, phase 3: the student's income answers.
+  describe("income answers", () => {
+    const today = todayDate();
+    // Money in on no schedule over 4 months (a gig), and an old row so the
+    // history covers the last 3 full months.
+    const gig = [-130, -100, -95, -70, -64, -40, -33, -12, -9].map((offset, index) => ({
+      transaction_id: `g${index}`, account_id: "chk", posted_on: addDays(today, offset), amount_cents: -30_000 - index * 1_000, pending: false,
+      category: "INCOME", category_detailed: "INCOME_OTHER_INCOME", merchant_name: "DoorDash", description: "DOORDASH PAYOUT",
+    }));
+    const rpc = (name: string) => (name === "my_recent_transactions" ? { data: gig, error: null } : { data: [], error: null });
+
+    it("the tables not applied yet: nothing asked, the number as before, no warning", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      incomeAnswers = { data: null, error: { code: "PGRST205", message: "Could not find the table 'public.income_answers' in the schema cache" } };
+      paycheckAnswers = { data: null, error: { code: "PGRST205", message: "Could not find the table 'public.paycheck_answers' in the schema cache" } };
+      const loaded = await loadSafeToSpend(student(rpc));
+      expect(loaded.ok && loaded.value?.income).toBeUndefined();
+      expect(loaded.ok && loaded.value?.plan).toMatchObject({ incomeStatus: "not_found", dailyCents: 0, leastMonthlyCents: null });
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("no answer yet: the average and lowest to ask with, and $0", async () => {
+      const loaded = await loadSafeToSpend(student(rpc));
+      expect(loaded.ok && loaded.value?.income).toMatchObject({ irregular: { months: 3 }, leastMonthlyCents: null, paycheckQuestion: null });
+      expect(loaded.ok && loaded.value?.dailyCents).toBe(0);
+    });
+
+    it("answered: the planner counts it as the month's income", async () => {
+      incomeAnswers = { data: { least_monthly_cents: "60800" }, error: null };
+      const loaded = await loadSafeToSpend(student(rpc));
+      // $608 a month, rent $600: (60,800 − 60,000) ÷ 30.4 = 26.3 → 26¢ a day.
+      expect(loaded.ok && loaded.value?.plan).toMatchObject({ incomeStatus: "found", leastMonthlyCents: 60_800, incomeMonthlyCents: 60_800, paceDailyCents: 26 });
+      expect(loaded.ok && loaded.value?.income?.leastMonthlyCents).toBe(60_800);
     });
   });
 

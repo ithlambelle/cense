@@ -42,6 +42,8 @@ import {
   linkTokenSchema,
   safeToSpendSchema,
   bankFindingsSchema,
+  saveLeastIncomeSchema,
+  savePaycheckAnswerSchema,
   saveSafeToSpendAnswersSchema,
 } from "../src/lib/api/safe-to-spend";
 import {
@@ -493,6 +495,22 @@ registry.registerPath({
   security: [{ studentSession: [] }],
   request: { body: body(saveSafeToSpendAnswersSchema) },
   responses: { 200: ok(safeToSpendContract), 400: failure("Invalid answers"), 404: failure("No bank linked"), ...safeToSpendResponses },
+});
+registry.registerPath({
+  method: "put", path: "/safe-to-spend/income", operationId: "saveLeastIncome",
+  summary: "Save the least the student is sure to make in a month, for income with no schedule",
+  description: "Safe to spend v2.1 (Dec 7): counted as the month's income when no paycheck on a schedule is found. Never above the student's 3-month average, worked out on the server (409 above_average). 409 no_irregular_income when there is no income with no schedule to answer about; 503 income_answers_unavailable until 20261207130000_income_answers.sql is applied.",
+  security: [{ studentSession: [] }],
+  request: { body: body(saveLeastIncomeSchema) },
+  responses: { 200: ok(safeToSpendContract), 400: failure("Invalid amount"), 404: failure("No bank linked"), 409: failure("Above the average, or nothing to answer about"), ...safeToSpendResponses },
+});
+registry.registerPath({
+  method: "put", path: "/safe-to-spend/paychecks", operationId: "savePaycheckAnswer",
+  summary: "Answer the question about one payer: is this your paycheck, or how often a new job pays",
+  description: "Safe to spend v2.1 (Dec 7): only the question asked now (income.paycheckQuestion) may be answered, with yes or no for confirm and a frequency for frequency (409 not_asked otherwise). Yes counts the payer's pay from its next payday; no never asks about the payer again and never counts it. 503 income_answers_unavailable until 20261207130000_income_answers.sql is applied.",
+  security: [{ studentSession: [] }],
+  request: { body: body(savePaycheckAnswerSchema) },
+  responses: { 200: ok(safeToSpendContract), 400: failure("Invalid answer"), 404: failure("No bank linked"), 409: failure("Not the question asked now"), ...safeToSpendResponses },
 });
 
 // Your money, This month (US-12): totals from the student's stored

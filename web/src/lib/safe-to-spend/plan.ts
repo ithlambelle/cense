@@ -119,6 +119,21 @@
 //    it is no longer set aside; it stays in the pace up to LONG_LATE_DAYS
 //    while the payment posts and the next sync finds the next one. A bill the
 //    student answered for (tuition every semester) is never counted twice.
+// 10. Income with no schedule (Ben, Dec 7, section 3 of the v2.1 proposal):
+//    gig payouts, tips, family money now and then, cash deposits. The student
+//    answers "What's the least you're sure you'll make in a month?"
+//    (income-questions.ts: prefilled with their lowest of the last 3 full
+//    months, never above the average), and when no paycheck on a schedule is
+//    counted, that answer is the month's income for the pace, spread over the
+//    month, never on paydays: the look-ahead counts only the cash already
+//    received and nothing scheduled (its window is LOOKAHEAD_DAYS), so the
+//    number never spends money that has not come in. When cash is what holds
+//    the number down and no bill is, the line says so: "Counting only money
+//    you have now". No answer: $0, as in step 5, with a next step to answer.
+//    A new job's first paychecks are counted once the student says so ("Is
+//    this your paycheck?" after 2, "How often are you paid?" after 1), as
+//    streams like any other (income-questions.ts, probableStreams); a payer
+//    they said No to is never counted (plan-inputs.ts).
 //
 // Money is cents; the walk keeps fractions (a $50 goal is 164.47¢ a day) and
 // the daily numbers are rounded down to the cent at the end.
@@ -167,6 +182,9 @@ export const PAYCHECKS_PER_MONTH: Record<PayCadence, number> = { weekly: 4, biwe
 // (RecurringCandidate, kind "income") reads. nextDate is its next expected
 // payday (it can be a day or two past when a paycheck is late).
 export type IncomeStream = {
+  // The detector's key for the payer (a hash), so an answer about them
+  // ("Is this your paycheck?", No) finds the stream. Left out: none.
+  key?: string;
   name: string;
   familySupport: boolean;
   amountCents: number;
@@ -234,6 +252,7 @@ export function incomeStreams(candidates: readonly RecurringCandidate[]): Income
     if (candidate.kind !== "income") return [];
     const amountCents = PAYCHECK_AMOUNT === "lowest" ? candidate.lowestCents : candidate.amountCents;
     const base = {
+      key: candidate.key,
       name: candidate.name,
       familySupport: candidate.familySupport === true,
       amountCents,
@@ -330,6 +349,9 @@ export type PlanInput = {
   // Bills every 3, 6 or 12 months, as saved after the last sync (step 9).
   // Left out: none (the table is not there yet, or none were found).
   longBills?: LongBill[];
+  // "The least you're sure you'll make in a month" (step 10), counted only
+  // when no paycheck on a schedule is. Left out or null: not answered.
+  leastMonthlyCents?: number | null;
 };
 
 export type PlanStream = {
@@ -354,7 +376,9 @@ export type Protecting =
   | { kind: "cards"; amountCents: number }
   | { kind: "overdrawn"; amountCents: number }
   | { kind: "savings"; amountCents: number }
-  | { kind: "undated"; bill: Bill; amountCents: number };
+  | { kind: "undated"; bill: Bill; amountCents: number }
+  // Income with no schedule (step 10): no pay is counted before it lands.
+  | { kind: "on_hand" };
 
 // found: a paycheck on a schedule. not_found: the bank was read and none was
 // found. read_failed: the transactions could not be read. reading: the bank
@@ -421,6 +445,9 @@ export type SafeToSpendPlan = {
   incomeFound: boolean;
   incomeStatus: IncomeStatus;
   streams: PlanStream[];
+  // "The least you're sure you'll make in a month" when it is the income the
+  // pace counts (step 10); null when a paycheck on a schedule is, or with no answer.
+  leastMonthlyCents: number | null;
   incomeMonthlyCents: number;
   billsMonthlyCents: number;
   // Monthly payments found in the bank that no answer covers, each with its
@@ -746,9 +773,13 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       };
     });
   const scheduled = income.filter((stream) => Number.isSafeInteger(stream.amountCents) && stream.amountCents > 0);
-  const incomeFound = streams.length > 0;
+  // Step 10: the least the student is sure to make, only when no paycheck on
+  // a schedule is counted (it is all their income, never added to a paycheck).
+  const least = input.leastMonthlyCents;
+  const leastMonthlyCents = incomeRead === "ok" && streams.length === 0 && typeof least === "number" && Number.isSafeInteger(least) && least >= 0 ? least : null;
+  const incomeFound = streams.length > 0 || leastMonthlyCents !== null;
   const incomeStatus: IncomeStatus = incomeRead === "failed" ? "read_failed" : incomeRead === "too_new" ? "reading" : incomeFound ? "found" : "not_found";
-  const incomeMonthlyCents = streams.reduce((sum, stream) => sum + stream.monthlyCents, 0);
+  const incomeMonthlyCents = streams.reduce((sum, stream) => sum + stream.monthlyCents, 0) + (leastMonthlyCents ?? 0);
 
   // 2. Pace. Found bills count only once the bank was read (as income does).
   // An answered bill that a bigger transfer near its due date shows is
@@ -797,7 +828,8 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   // 3. The window: at least LOOKAHEAD_DAYS, then on to the main income's payday.
   const minEnd = addDays(today, LOOKAHEAD_DAYS - 1);
   let windowEnd = minEnd;
-  if (incomeFound) {
+  // With only the least the student is sure of (step 10), no payday: the window is LOOKAHEAD_DAYS.
+  if (streams.length > 0) {
     // The main income: the most money a month; a tie goes to the sooner payday.
     const order = streams.map((stream, index) => ({ stream, index }));
     order.sort((a, b) => b.stream.monthlyCents - a.stream.monthlyCents || a.stream.nextPayday.localeCompare(b.stream.nextPayday));
@@ -995,12 +1027,16 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       protecting = { kind: "payday", date: payday };
     } else if ((short || monthPaceExact === null) && cardCents > 0) {
       protecting = { kind: "cards", amountCents: cardCents };
+    } else if (short && leastMonthlyCents !== null) {
+      // Income with no schedule (step 10): cash is all the look-ahead counts.
+      protecting = { kind: "on_hand" };
     } else if (monthPaceExact !== null && !short && safest >= monthPaceExact) {
       // The cash covers the pace; only money rolled over from earlier this
       // month is more than the look-ahead allows each day. It lasts until the
       // next money in, never "for your savings goal".
       const nextIn = [...moneyIn.keys()].filter((date) => date > tightestDate).sort()[0];
       if (nextIn) protecting = { kind: "payday", date: nextIn };
+      else if (leastMonthlyCents !== null) protecting = { kind: "on_hand" };
     } else if (longOn(today) > 0 && longOn(today) >= perDay) {
       // Bills every few months take more each day than the goal and bills with
       // no date: name the one taking the most, "Keeping $600 for Geico on Jan 13".
@@ -1015,6 +1051,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       // until the next money in, never "From your pay" under a lowered number.
       const nextIn = [...moneyIn.keys()].filter((date) => date > tightestDate).sort()[0];
       if (nextIn) protecting = { kind: "payday", date: nextIn };
+      else if (leastMonthlyCents !== null) protecting = { kind: "on_hand" };
     }
   }
 
@@ -1026,6 +1063,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     incomeFound,
     incomeStatus,
     streams,
+    leastMonthlyCents,
     incomeMonthlyCents,
     billsMonthlyCents,
     foundBills: found.map(({ name, amountCents, nextDate }) => ({ name, amountCents, nextDate })),

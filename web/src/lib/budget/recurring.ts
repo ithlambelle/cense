@@ -172,18 +172,58 @@ function plusMonths(day: number, months: number): number {
   return anchor.getTime() / DAY;
 }
 
-// Call once per student with posted USD rows. This produces suggestions, not
-// confirmed bills. Requiring three observations deliberately leaves annual
-// and other poorly evidenced streams unclassified in a 180-day window.
-export function detectRecurringTransactions(
-  rows: readonly RecurringTransaction[],
-  asOf: string,
-  options: DetectOptions = {},
-): RecurringCandidate[] {
+// A payroll cue (Ben, Dec 7: ask "Is this your paycheck?" after 2 paychecks
+// only with one): the bank line says payroll or direct deposit, or Plaid
+// files it as wages. Plaid's own words for it vary by bank: "PAYROLL",
+// "DIR DEP", "DIRECT DEP" (and DIRECT DEPOSIT), "PPD" (the ACH code employers
+// pay with). INCOME_SALARY is not in Plaid's taxonomy today; kept in case.
+// Which cue a row has, so analytics can say which one led to a "No" (Ben:
+// "if we get a bunch of no answers, we need to edit"); null for none.
+const PAYROLL_LINE = /\b(?:payroll|dir\.? ?dep|direct ?dep|ppd)/i;
+const PAYROLL_CATEGORIES = new Set(["INCOME_WAGES", "INCOME_SALARY"]);
+export type PayrollCue = "bank_line" | "category" | "both";
+export function payrollCue(row: Pick<RecurringTransaction, "merchant_name" | "description" | "category_detailed">): PayrollCue | null {
+  const category = PAYROLL_CATEGORIES.has(row.category_detailed ?? "");
+  const line = PAYROLL_LINE.test(`${row.merchant_name ?? ""} ${row.description ?? ""}`);
+  return category && line ? "both" : category ? "category" : line ? "bank_line" : null;
+}
+
+type Observation = { day: number; amount: number; name: string; detail: string | null; cue: PayrollCue | null };
+type Group = { kind: RecurringCandidate["kind"]; familySupport: boolean; unnamed: boolean; accountId: string; observations: Observation[] };
+
+// Money in from one payer the detector reads as income (the same rows it
+// would find pay in: never the student's own money moving, a cash-out,
+// interest it is not handed, or a bank), each deposit with its date and
+// whether its bank line has a payroll cue. key is the detector's own key for
+// the payer (a stream it later finds from them has the same key), null for
+// money in with no name (grouped by amount, never asked about by name).
+// For safe to spend v2.1 (Dec 7): monthly totals for irregular income, and
+// "Is this your paycheck?" after 2 paychecks.
+export type IncomeGroup = {
+  key: string | null;
+  name: string;
+  familySupport: boolean;
+  accountId: string;
+  deposits: { date: string; amountCents: number; cue: PayrollCue | null }[];
+};
+
+export function incomeGroups(rows: readonly RecurringTransaction[], asOf: string): IncomeGroup[] {
   const today = dayOf(asOf);
   if (today === null) throw new RangeError("Expected a valid YYYY-MM-DD date");
-  type Observation = { day: number; amount: number; name: string; detail: string | null };
-  type Group = { kind: RecurringCandidate["kind"]; familySupport: boolean; unnamed: boolean; accountId: string; observations: Observation[] };
+  return [...readGroups(rows, today)]
+    .filter(([, group]) => group.kind === "income")
+    .map(([identity, group]) => ({
+      key: group.unnamed ? null : createHash("sha256").update(identity).digest("hex"),
+      name: group.observations[group.observations.length - 1].name,
+      familySupport: group.familySupport,
+      accountId: group.accountId,
+      deposits: [...group.observations].sort((a, b) => a.day - b.day).map(({ day, amount, cue }) => ({ date: iso(day), amountCents: amount, cue })),
+    }));
+}
+
+// Every row read once into its group: the detector's whole reading of who
+// paid whom, before any schedule is looked for.
+function readGroups(rows: readonly RecurringTransaction[], today: number): Map<string, Group> {
   const groups = new Map<string, Group>();
   const transfers = new Map<number, Map<number, Set<string>>>();
   for (const row of rows) {
@@ -267,10 +307,24 @@ export function detectRecurringTransactions(
     const unnamed = !knownSource;
     const identity = JSON.stringify([row.account_id, kind, source, ...(unnamed || familySupport ? [unnamed, familySupport] : [])]);
     const group = groups.get(identity) ?? { kind, familySupport, unnamed, accountId: row.account_id, observations: [] };
-    group.observations.push({ day, amount, name, detail: detail ?? null });
+    group.observations.push({ day, amount, name, detail: detail ?? null, cue: kind === "income" ? payrollCue(row) : null });
     groups.set(identity, group);
   }
 
+  return groups;
+}
+
+// Call once per student with posted USD rows. This produces suggestions, not
+// confirmed bills. Requiring three observations deliberately leaves annual
+// and other poorly evidenced streams unclassified in a 180-day window.
+export function detectRecurringTransactions(
+  rows: readonly RecurringTransaction[],
+  asOf: string,
+  options: DetectOptions = {},
+): RecurringCandidate[] {
+  const today = dayOf(asOf);
+  if (today === null) throw new RangeError("Expected a valid YYYY-MM-DD date");
+  const groups = readGroups(rows, today);
   const candidates: RecurringCandidate[] = [];
   for (const [identity, { kind, familySupport, unnamed, accountId, observations }] of groups) {
     const bands: Observation[][] = [];
@@ -400,7 +454,7 @@ function nextMonthlyPayday(last: number, paydayDay: Payday): number {
   return payday(month + 1, paydayDay);
 }
 
-type Observed = { day: number; amount: number; name: string; detail: string | null };
+type Observed = Observation;
 
 function median(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b);

@@ -942,9 +942,10 @@ describe("incomeStreams", () => {
         { key: "c", accountId: "chk", name: "Netflix", kind: "bill", amountCents: 1_500, lowestCents: 1_500, nextDate: "2026-12-20", occurrences: 3, cadence: "monthly" },
       ]),
     ).toEqual([
-      // Counted at the lowest; the typical (median) paycheck rides along for matching a pending deposit.
-      { name: "Payroll", familySupport: false, amountCents: 58_000, typicalCents: 60_000, nextDate: "2026-12-15", cadence: "semimonthly", paydayDays: [1, 15] },
-      { name: "Family support", familySupport: true, amountCents: 30_000, typicalCents: 30_000, nextDate: "2027-01-01", cadence: "monthly" },
+      // Counted at the lowest; the typical (median) paycheck rides along for
+      // matching a pending deposit, and the key for the student's answers (Dec 7).
+      { key: "a", name: "Payroll", familySupport: false, amountCents: 58_000, typicalCents: 60_000, nextDate: "2026-12-15", cadence: "semimonthly", paydayDays: [1, 15] },
+      { key: "b", name: "Family support", familySupport: true, amountCents: 30_000, typicalCents: 30_000, nextDate: "2027-01-01", cadence: "monthly" },
     ]);
   });
 });

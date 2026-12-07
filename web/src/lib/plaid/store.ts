@@ -18,10 +18,11 @@ import { addDays } from "@/lib/reminders/schedule";
 import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
 import { safeToSpendModel } from "@/lib/safe-to-spend/model";
 import { spentThisMonth, type FoundBill, type IncomeStream, type LongBill, type Payment } from "@/lib/safe-to-spend/plan";
-import { countedAccountIds, incomeFromTransactions, monthIncomeFromTransactions, monthTransactions } from "@/lib/safe-to-spend/plan-inputs";
+import { answeredIncome, countedAccountIds, incomeFromTransactions, monthIncomeFromTransactions, monthTransactions, type IncomeQuestions } from "@/lib/safe-to-spend/plan-inputs";
 import { createServiceClient } from "@/lib/supabase/service";
 
 import type { PlaidConfig } from "./config";
+import { readIncomeAnswers } from "./income-answers";
 import { readLongBills } from "./long-bills";
 import { monthTransactionRows, recentTransactions } from "./pages";
 import { openToken, sealToken } from "./token-box";
@@ -57,8 +58,9 @@ export async function loadSafeToSpend(student: Student): Promise<StoreResult<Saf
   const today = todayDate();
   const v1 = safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today);
   if (safeToSpendModel() !== "v2" || !v1.answered) return { ok: true, value: v1 };
-  const v2 = await planInputs(student, today, v1.bills, countedAccountIds(v1.accounts));
-  return { ok: true, value: safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today, v2) };
+  const { questions, ...v2 } = await planInputs(student, today, v1.bills, countedAccountIds(v1.accounts));
+  const value = safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today, v2);
+  return { ok: true, value: questions ? { ...value, income: questions } : value };
 }
 
 // How far back v2 reads for pay schedules: the detector needs three sightings
@@ -73,7 +75,10 @@ const V2_READ_DAYS = 124;
 // transactions, their payments from the last few days (a bill already paid),
 // spending since the 1st by This month's rule (my_transactions()), and the
 // bills every few months saved after the last sync (one small row,
-// long_cycle_bills; Dec 7: 2 years are never read here). A failed
+// long_cycle_bills; Dec 7: 2 years are never read here), and the student's
+// income answers (income_answers and paycheck_answers, Dec 7: a payer they
+// said No to is never counted, one they said Yes to is, and with no paycheck
+// on a schedule the least they are sure to make is the income). A failed
 // transactions read is income unknown ("We couldn't read your latest pay"),
 // never a fall back to today's model, which counts savings. A failed
 // spending read only leaves out the rollover: the number is the pace.
@@ -83,12 +88,25 @@ async function planInputs(
   bills: BillAnswer[],
   // Only pay into these accounts counts (countedAccountIds); null: all pay.
   countedAccounts: ReadonlySet<string> | null,
-): Promise<{ income: IncomeStream[]; foundBills: FoundBill[]; payments: Payment[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null; monthIncome: IncomeStream[]; longBills: LongBill[] }> {
-  const [rows, month, long] = await Promise.all([
+): Promise<{
+  income: IncomeStream[];
+  foundBills: FoundBill[];
+  payments: Payment[];
+  incomeRead: "ok" | "failed" | "too_new";
+  spentThisMonthCents: number | null;
+  monthIncome: IncomeStream[];
+  longBills: LongBill[];
+  leastMonthlyCents: number | null;
+  questions: IncomeQuestions | null;
+}> {
+  const [rows, month, long, answers] = await Promise.all([
     recentTransactions(student, V2_READ_DAYS + Number(today.slice(8)) - 1),
     monthTransactionRows(student, `${today.slice(0, 7)}-01`),
     readLongBills(student),
+    readIncomeAnswers(student),
   ]);
+  // Not applied yet (missing): no answers and nothing asked, as before.
+  if (!answers.ok && !answers.missing) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "income_answers" }));
   // Not applied yet (missing) or not read: no bills every few months, as before.
   if (!long.ok && !long.missing) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "long_bills" }));
   const longBills = long.ok ? long.value.bills : [];
@@ -96,12 +114,17 @@ async function planInputs(
   if (!month.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "month" }));
   // Today's reading sees the last V2_READ_DAYS only, as before.
   const recent = rows.ok ? rows.value.filter((row) => row.posted_on >= addDays(today, -V2_READ_DAYS)) : [];
-  const income = rows.ok ? incomeFromTransactions(recent, today, countedAccounts) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
+  const read = rows.ok ? incomeFromTransactions(recent, today, countedAccounts) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
+  const answered = answeredIncome(recent, today, read, answers.ok ? answers.value : null, countedAccounts);
   return {
-    ...income,
-    spentThisMonthCents: month.ok ? spentThisMonth(monthTransactions(month.value), bills, income.foundBills, longBills) : null,
-    monthIncome: rows.ok ? monthIncomeFromTransactions(rows.value, today, V2_READ_DAYS, countedAccounts) : [],
+    ...read,
+    income: answered.income,
+    spentThisMonthCents: month.ok ? spentThisMonth(monthTransactions(month.value), bills, read.foundBills, longBills) : null,
+    // A payer the student said No to never sets this month's pace either.
+    monthIncome: rows.ok ? monthIncomeFromTransactions(rows.value, today, V2_READ_DAYS, countedAccounts).filter((stream) => !(stream.key && answered.rejected.has(stream.key))) : [],
     longBills,
+    leastMonthlyCents: answered.questions?.leastMonthlyCents ?? null,
+    questions: answered.questions,
   };
 }
 

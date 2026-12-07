@@ -116,6 +116,12 @@ export const PLAN_COPY = {
   leftEachMonth: "Left each month",
   pace: "Your pace",
   coveringCards: "Covering your card balance",
+  // Income with no schedule (Dec 7): no pay is counted before it lands.
+  onHand: "Counting only money you have now",
+  // The pay row for "the least you're sure you'll make in a month" (Dec 7).
+  leastPay: "The least you’re sure you’ll make",
+  // Ben's copy (Dec 7): underestimating is fine, it just means extra money.
+  leastNote: "If you make more, it’s extra.",
   // Monthly payments found in the bank that no answer covers.
   foundBills: "Bills we found",
   // Bills every 3, 6 or 12 months found in 2 years of history (Dec 7).
@@ -277,6 +283,8 @@ export function protectingLine(plan: SafeToSpendPlan): string | null {
       return `Keeping ${moneyAmount(kept.amountCents)} for ${kept.name === GENERIC_FOUND ? "a payment" : kept.name} ${kept.date < plan.today ? "due" : "on"} ${shortDate(kept.date)}`;
     case "payday":
       return kept.date <= plan.today ? "Making your cash last until today’s pay comes in" : `Making your cash last until money comes in on ${shortDate(kept.date)}`;
+    case "on_hand":
+      return PLAN_COPY.onHand;
     default:
       // A bill already late is still owed: "Keeping $650 for rent due Dec 1".
       return `Keeping ${moneyAmount(kept.amountCents)} for ${BILL_COPY[kept.bill].label.toLowerCase()} ${kept.date < plan.today ? "due" : "on"} ${shortDate(kept.date)}`;
@@ -313,7 +321,10 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   if (overdrawn(plan) && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
   // Overdrawn with bills over pay: the headline says the first, a note the second.
   if (overdrawn(plan) && overIncome(plan)) notes.push(PLAN_COPY.overIncome);
-  if (plan.incomeFound) notes.push(PLAN_COPY.lowPay);
+  // A paycheck on a schedule is counted low; the least the student is sure
+  // of is their own number, so its note is Ben's line instead (Dec 7).
+  if (plan.streams.length > 0) notes.push(PLAN_COPY.lowPay);
+  else if (plan.leastMonthlyCents !== null) notes.push(PLAN_COPY.leastNote);
   // The cushion line, unless the headline already says it.
   const cushion = cushionLine(plan);
   if (cushion !== null && planHeadline(plan) !== cushion) notes.push(cushion);
@@ -326,4 +337,49 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   const rolled = overIncome(plan) ? null : rolloverLine(plan);
   if (rolled) notes.push(rolled);
   return notes.slice(0, 3);
+}
+
+// Income that is honest about uncertainty (Dec 7, phase 3). Ruthless
+// brevity: every screen line is here, and the question and its helper are
+// Ben's words.
+export const INCOME_COPY = {
+  leastTitle: "What’s the least you’re sure you’ll make in a month?",
+  leastExtra: "If you make more, it’s extra.",
+  average: "Average a month",
+  lowest: "Lowest month",
+  leastLabel: "Least a month",
+  // Home, with money in but no set payday and no answer yet.
+  promptTitle: "No set payday?",
+  promptBody: "Tell us the least you’re sure you’ll make in a month.",
+  promptAction: "Answer",
+  confirmTitle: "Is this your paycheck?",
+  frequencyTitle: "New job? How often are you paid?",
+  yes: "Yes",
+  no: "No",
+} as const;
+
+// How often a new job pays, as the student picks it.
+export const FREQUENCY_LABELS: Record<"weekly" | "biweekly" | "semimonthly" | "monthly" | "not_sure", string> = {
+  weekly: "Every week",
+  biweekly: "Every two weeks",
+  semimonthly: "Twice a month",
+  monthly: "Once a month",
+  not_sure: "Not sure",
+};
+
+// "Last 3 months", the months the average and lowest are over.
+export function irregularMonthsLine(months: number): string {
+  return months === 1 ? "Last month" : `Last ${months} months`;
+}
+
+// The helper when the answer is above the average (Ben, Dec 7: cap it there).
+export function aboveAverageLine(averageCents: number): string {
+  return `That’s more than your average. Enter ${moneyAmount(averageCents)} or less.`;
+}
+
+// "Campus Cafe, $500 every two weeks" (Is this your paycheck?), or "Campus
+// Cafe, $500 on Dec 4" (New job?).
+export function paycheckLine(question: { kind: "confirm"; name: string; amountCents: number; cadence: PayCadence } | { kind: "frequency"; name: string; amountCents: number; date: string }): string {
+  const amount = moneyAmount(question.amountCents);
+  return question.kind === "confirm" ? `${question.name}, ${amount} ${CADENCE_WORDS[question.cadence]}` : `${question.name}, ${amount} on ${shortDate(question.date)}`;
 }

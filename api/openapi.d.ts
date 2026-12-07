@@ -850,6 +850,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/safe-to-spend/income": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the least the student is sure to make in a month, for income with no schedule
+         * @description Safe to spend v2.1 (Dec 7): counted as the month's income when no paycheck on a schedule is found. Never above the student's 3-month average, worked out on the server (409 above_average). 409 no_irregular_income when there is no income with no schedule to answer about; 503 income_answers_unavailable until 20261207130000_income_answers.sql is applied.
+         */
+        put: operations["saveLeastIncome"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/safe-to-spend/paychecks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Answer the question about one payer: is this your paycheck, or how often a new job pays
+         * @description Safe to spend v2.1 (Dec 7): only the question asked now (income.paycheckQuestion) may be answered, with yes or no for confirm and a frequency for frequency (409 not_asked otherwise). Yes counts the payer's pay from its next payday; no never asks about the payer again and never counts it. 503 income_answers_unavailable until 20261207130000_income_answers.sql is applied.
+         */
+        put: operations["savePaycheckAnswer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/budget": {
         parameters: {
             query?: never;
@@ -1195,6 +1235,7 @@ export interface components {
             days: 30;
             dailyCents: number;
             plan?: components["schemas"]["SafeToSpendPlan"];
+            income?: components["schemas"]["IncomeQuestions"];
         };
         Bank: {
             /** Format: uuid */
@@ -1243,6 +1284,7 @@ export interface components {
                 /** Format: date */
                 nextPayday: string;
             }[];
+            leastMonthlyCents: number | null;
             incomeMonthlyCents: number;
             billsMonthlyCents: number;
             foundBills: {
@@ -1313,6 +1355,9 @@ export interface components {
                 /** @enum {string} */
                 bill: "rent" | "phone" | "tuition" | "groceries" | "car";
                 amountCents: number;
+            } | {
+                /** @enum {string} */
+                kind: "on_hand";
             } | null;
             lookAhead: {
                 /** Format: date */
@@ -1344,6 +1389,35 @@ export interface components {
                 dailyCents: number;
                 /** Format: date */
                 readyBy: string | null;
+            } | null;
+        };
+        IncomeQuestions: {
+            irregular: {
+                averageMonthlyCents: number;
+                lowestMonthlyCents: number;
+                months: number;
+            } | null;
+            leastMonthlyCents: number | null;
+            paycheckQuestion: {
+                /** @enum {string} */
+                kind: "confirm";
+                key: string;
+                name: string;
+                amountCents: number;
+                /** @enum {string} */
+                cadence: "weekly" | "biweekly" | "semimonthly" | "monthly";
+                /** @enum {string} */
+                cue: "bank_line" | "category" | "both";
+            } | {
+                /** @enum {string} */
+                kind: "frequency";
+                key: string;
+                name: string;
+                amountCents: number;
+                /** Format: date */
+                date: string;
+                /** @enum {string} */
+                cue: "bank_line" | "category" | "both";
             } | null;
         };
         LinkToken: {
@@ -4664,6 +4738,150 @@ export interface operations {
             };
             /** @description No bank linked */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    saveLeastIncome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    leastMonthlyCents: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+            /** @description Invalid amount */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No bank linked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Above the average, or nothing to answer about */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    savePaycheckAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    key: string;
+                    /** @enum {string} */
+                    answer: "yes" | "no" | "weekly" | "biweekly" | "semimonthly" | "monthly" | "not_sure";
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+            /** @description Invalid answer */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No bank linked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not the question asked now */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

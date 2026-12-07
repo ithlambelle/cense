@@ -909,6 +909,8 @@ components:
           type: integer
         plan:
           $ref: "#/components/schemas/SafeToSpendPlan"
+        income:
+          $ref: "#/components/schemas/IncomeQuestions"
       required:
         - institutionName
         - status
@@ -1065,6 +1067,11 @@ components:
               - monthlyCents
               - nextPayday
             additionalProperties: false
+        leastMonthlyCents:
+          type:
+            - integer
+            - "null"
+          minimum: 0
         incomeMonthlyCents:
           type: integer
         billsMonthlyCents:
@@ -1261,6 +1268,15 @@ components:
                 - bill
                 - amountCents
               additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - on_hand
+              required:
+                - kind
+              additionalProperties: false
             - type: "null"
         lookAhead:
           type:
@@ -1368,6 +1384,7 @@ components:
         - incomeFound
         - incomeStatus
         - streams
+        - leastMonthlyCents
         - incomeMonthlyCents
         - billsMonthlyCents
         - foundBills
@@ -1391,6 +1408,104 @@ components:
         - spentThisMonthCents
         - rollover
         - cushion
+      additionalProperties: false
+    IncomeQuestions:
+      type: object
+      properties:
+        irregular:
+          type:
+            - object
+            - "null"
+          properties:
+            averageMonthlyCents:
+              type: integer
+              minimum: 0
+            lowestMonthlyCents:
+              type: integer
+              minimum: 0
+            months:
+              type: integer
+              minimum: 1
+              maximum: 3
+          required:
+            - averageMonthlyCents
+            - lowestMonthlyCents
+            - months
+          additionalProperties: false
+        leastMonthlyCents:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+        paycheckQuestion:
+          oneOf:
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - confirm
+                key:
+                  type: string
+                name:
+                  type: string
+                amountCents:
+                  type: integer
+                cadence:
+                  type: string
+                  enum:
+                    - weekly
+                    - biweekly
+                    - semimonthly
+                    - monthly
+                cue:
+                  type: string
+                  enum:
+                    - bank_line
+                    - category
+                    - both
+              required:
+                - kind
+                - key
+                - name
+                - amountCents
+                - cadence
+                - cue
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - frequency
+                key:
+                  type: string
+                name:
+                  type: string
+                amountCents:
+                  type: integer
+                date:
+                  type: string
+                  format: date
+                cue:
+                  type: string
+                  enum:
+                    - bank_line
+                    - category
+                    - both
+              required:
+                - kind
+                - key
+                - name
+                - amountCents
+                - date
+                - cue
+              additionalProperties: false
+            - type: "null"
+      required:
+        - irregular
+        - leastMonthlyCents
+        - paycheckQuestion
       additionalProperties: false
     LinkToken:
       type: object
@@ -4536,6 +4651,142 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "404":
           description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /safe-to-spend/income:
+    put:
+      operationId: saveLeastIncome
+      summary: Save the least the student is sure to make in a month, for income with
+        no schedule
+      description: "Safe to spend v2.1 (Dec 7): counted as the month's income when no
+        paycheck on a schedule is found. Never above the student's 3-month
+        average, worked out on the server (409 above_average). 409
+        no_irregular_income when there is no income with no schedule to answer
+        about; 503 income_answers_unavailable until
+        20261207130000_income_answers.sql is applied."
+      security:
+        - studentSession: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                leastMonthlyCents:
+                  type: integer
+                  minimum: 0
+                  maximum: 10000000
+              required:
+                - leastMonthlyCents
+              additionalProperties: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafeToSpend"
+        "400":
+          description: Invalid amount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Above the average, or nothing to answer about
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /safe-to-spend/paychecks:
+    put:
+      operationId: savePaycheckAnswer
+      summary: "Answer the question about one payer: is this your paycheck, or how
+        often a new job pays"
+      description: "Safe to spend v2.1 (Dec 7): only the question asked now
+        (income.paycheckQuestion) may be answered, with yes or no for confirm
+        and a frequency for frequency (409 not_asked otherwise). Yes counts the
+        payer's pay from its next payday; no never asks about the payer again
+        and never counts it. 503 income_answers_unavailable until
+        20261207130000_income_answers.sql is applied."
+      security:
+        - studentSession: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                key:
+                  type: string
+                  pattern: ^[0-9a-f]{64}$
+                answer:
+                  type: string
+                  enum:
+                    - yes
+                    - no
+                    - weekly
+                    - biweekly
+                    - semimonthly
+                    - monthly
+                    - not_sure
+              required:
+                - key
+                - answer
+              additionalProperties: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafeToSpend"
+        "400":
+          description: Invalid answer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Not the question asked now
           content:
             application/json:
               schema:

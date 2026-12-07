@@ -3,9 +3,10 @@
 // (loadSafeToSpend) and the tests check.
 import "server-only";
 
-import { detectRecurringTransactions, type RecurringTransaction } from "@/lib/budget/recurring";
+import { detectRecurringTransactions, incomeGroups, type RecurringTransaction } from "@/lib/budget/recurring";
 
 import { isCounted, type BalanceRow } from "./compute";
+import { irregularIncome, paycheckQuestion, probableStreams, type IncomeAnswers, type IrregularIncome, type PaycheckQuestion } from "./income-questions";
 import { foundBillsFrom, incomeStreams, withPendingPaychecks, type FoundBill, type IncomeStream, type MonthTransaction, type Payment } from "./plan";
 
 // Less history than this (right after linking, before Plaid's first full
@@ -61,6 +62,52 @@ export function incomeFromTransactions(rows: readonly RecurringTransaction[], to
   const candidates = detectRecurringTransactions(read, today, { lenientIncome: true });
   const pay = candidates.filter((candidate) => candidate.kind !== "income" || counts(candidate.accountId));
   return { income: withPendingPaychecks(incomeStreams(pay), pending), foundBills: foundBillsFrom(candidates), payments, incomeRead: "ok" };
+}
+
+// What the student's income answers add to the reading (safe to spend v2.1,
+// phase 3, income-questions.ts), and the questions to ask.
+export type IncomeQuestions = {
+  // Money in with no schedule over the last full months: asked about only
+  // when no paycheck on a schedule is counted. Null otherwise.
+  irregular: IrregularIncome | null;
+  // The saved answer to "the least you're sure you'll make in a month".
+  leastMonthlyCents: number | null;
+  // The one question to ask about a payer now, or null.
+  paycheckQuestion: PaycheckQuestion | null;
+};
+
+// The income streams with the student's answers applied: a payer they said
+// No to is never counted (today, or in the pay found as of the 1st, which the
+// caller filters with `rejected`), and the probable streams they said Yes to,
+// or told us how often they pay, are counted from their next payday. Also the
+// questions to ask. `answers` null: the answers could not be read (the
+// migration is not applied yet), so the reading is used as it is and nothing
+// is asked. The rows are the same ones incomeFromTransactions read.
+export function answeredIncome(
+  rows: readonly RecurringTransaction[],
+  today: string,
+  read: Pick<IncomeRead, "income"> & { incomeRead: IncomeRead["incomeRead"] | "failed" },
+  answers: IncomeAnswers | null,
+  countedAccounts: ReadonlySet<string> | null = null,
+): { income: IncomeStream[]; rejected: ReadonlySet<string>; questions: IncomeQuestions | null } {
+  if (answers === null) return { income: read.income, rejected: new Set(), questions: null };
+  const rejected = new Set([...answers.paychecks].filter(([, answer]) => answer === "no").map(([key]) => key));
+  if (read.incomeRead !== "ok") return { income: read.income, rejected, questions: { irregular: null, leastMonthlyCents: answers.leastMonthlyCents, paycheckQuestion: null } };
+  const posted = rows.filter((row) => !row.pending);
+  const oldest = posted.reduce<string | null>((min, row) => (min === null || row.posted_on < min ? row.posted_on : min), null);
+  const counts = (accountId: string) => countedAccounts === null || countedAccounts.has(accountId);
+  const groups = incomeGroups(rows.filter((row) => !(row.amount_cents < 0 && NOT_PAY.has(row.category_detailed ?? ""))), today).filter((group) => counts(group.accountId));
+  const detected = new Set(read.income.flatMap((stream) => (stream.key ? [stream.key] : [])));
+  const income = [...read.income.filter((stream) => !(stream.key && rejected.has(stream.key))), ...probableStreams(groups, detected, answers.paychecks, today)];
+  return {
+    income,
+    rejected,
+    questions: {
+      irregular: income.length === 0 ? irregularIncome(groups.filter((group) => !(group.key && rejected.has(group.key))), today, oldest) : null,
+      leastMonthlyCents: answers.leastMonthlyCents,
+      paycheckQuestion: paycheckQuestion(groups, detected, answers.paychecks, today),
+    },
+  };
 }
 
 // The income streams the detector found as of the 1st of today's month

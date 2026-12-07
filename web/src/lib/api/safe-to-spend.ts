@@ -14,6 +14,7 @@ import {
   type Bill,
   type CoveredBy,
 } from "@/lib/safe-to-spend/compute";
+import { PAYCHECK_ANSWERS } from "@/lib/safe-to-spend/income-questions";
 import { planSafeToSpend, type FoundBill, type IncomeStream, type LongBill, type Payment, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 
 extendZodWithOpenApi(z);
@@ -164,6 +165,9 @@ export const safeToSpendPlanSchema = z
         nextPayday: isoDate,
       }),
     ),
+    // "The least you're sure you'll make in a month" (Dec 7) when it is the
+    // income counted: no paycheck on a schedule was found. Null otherwise.
+    leastMonthlyCents: z.int().min(0).nullable(),
     incomeMonthlyCents: z.int(),
     billsMonthlyCents: z.int(),
     // Monthly payments found in the bank that no answer covers (rent sent by
@@ -208,6 +212,8 @@ export const safeToSpendPlanSchema = z
         z.strictObject({ kind: z.literal("overdrawn"), amountCents: z.int() }),
         z.strictObject({ kind: z.literal("savings"), amountCents: z.int() }),
         z.strictObject({ kind: z.literal("undated"), bill: billSchema, amountCents: z.int() }),
+        // Income with no schedule: only money already in counts (Dec 7).
+        z.strictObject({ kind: z.literal("on_hand") }),
       ])
       .nullable(),
     // The look-ahead's working at its tightest day, when it is the number:
@@ -266,6 +272,46 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const planShapeMatches: Same<z.infer<typeof safeToSpendPlanSchema>, SafeToSpendPlan> = true;
 void planShapeMatches;
 
+const payCadenceSchema = z.enum(["weekly", "biweekly", "semimonthly", "monthly"]);
+const payrollCueSchema = z.enum(["bank_line", "category", "both"]);
+
+// Safe to spend v2.1, phase 3 (Dec 7): income that is honest about
+// uncertainty (lib/safe-to-spend/income-questions.ts).
+export const incomeQuestionsSchema = z
+  .strictObject({
+    // Money in with no schedule (gig payouts, tips, family money now and
+    // then): the average and the lowest of the last full months (up to 3),
+    // present only when no paycheck on a schedule is counted.
+    irregular: z
+      .strictObject({ averageMonthlyCents: z.int().min(0), lowestMonthlyCents: z.int().min(0), months: z.int().min(1).max(3) })
+      .nullable(),
+    // The student's saved answer to "What's the least you're sure you'll make
+    // in a month?"; null when not answered.
+    leastMonthlyCents: z.int().min(0).nullable(),
+    // The one question about a payer to ask now: "Is this your paycheck?"
+    // (confirm, after 2 deposits with a payroll cue) or "New job? How often
+    // are you paid?" (frequency, after 1). key is the detector's hash of the
+    // payer; cue says which payroll cue the bank showed. Null: none.
+    paycheckQuestion: z
+      .discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("confirm"), key: z.string(), name: z.string(), amountCents: z.int(), cadence: payCadenceSchema, cue: payrollCueSchema }),
+        z.strictObject({ kind: z.literal("frequency"), key: z.string(), name: z.string(), amountCents: z.int(), date: isoDate, cue: payrollCueSchema }),
+      ])
+      .nullable(),
+  })
+  .openapi("IncomeQuestions");
+
+// "The least you're sure you'll make in a month", never above the student's
+// 3-month average (checked on the server).
+export const saveLeastIncomeSchema = z.strictObject({ leastMonthlyCents: monthlyCentsSchema });
+
+// An answer about one payer: yes or no to "Is this your paycheck?", or how
+// often a new job pays.
+export const savePaycheckAnswerSchema = z.strictObject({
+  key: z.string().regex(/^[0-9a-f]{64}$/),
+  answer: z.enum(PAYCHECK_ANSWERS),
+});
+
 export const safeToSpendSchema = z
   .strictObject({
     // The first bank linked. Each bank's own is in banks.
@@ -294,6 +340,9 @@ export const safeToSpendSchema = z
     // The number shown: v2's (plan.dailyCents) when plan is present.
     dailyCents: z.int(),
     plan: safeToSpendPlanSchema.optional(),
+    // Income questions (Dec 7), with v2 once the answers can be saved
+    // (20261207130000_income_answers.sql applied); left out before.
+    income: incomeQuestionsSchema.optional(),
   })
   .openapi("SafeToSpend");
 
@@ -398,6 +447,7 @@ export function safeToSpendFromRows(
     spentThisMonthCents: number | null;
     monthIncome?: IncomeStream[];
     longBills?: LongBill[];
+    leastMonthlyCents?: number | null;
   },
 ): SafeToSpend {
   const banks = [...bankRows]
