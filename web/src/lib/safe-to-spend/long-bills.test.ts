@@ -145,9 +145,29 @@ describe("a bill every few months in safe to spend", () => {
     // days, so 60,000 ÷ 364 = 164.8 → 165¢ a day today.
     expect(result.longBills).toEqual([{ name: "Geico", cadence: "annual", amountCents: 60_000, nextDue: "2027-03-13", monthlyCents: 5_000, dailyCents: 165 }]);
     // The window, Dec 7 through Jan 22 (47 days: 35, then on to the payday
-    // after), takes it every day: 47 × 164.84 = 7,747.25 → 7,748¢.
+    // after), takes it every day, and holds what was set aside since Mar 15
+    // (267 days before today, Dec 8): (47 + 267) × 164.835 = 51,758.2 → 51,759¢.
     expect(result.windowEnd).toBe("2027-01-22");
-    expect(result.heldInWindowCents - before.heldInWindowCents).toBe(7_748);
+    expect(result.heldInWindowCents - before.heldInWindowCents).toBe(51_759);
+  });
+
+  // Audit follow-up, Dec 8 (simC r1109, r1157): a bill due after the window
+  // was set aside only from today, so what should already have been set aside
+  // since `since` was spendable, and the rollover spent it; once its date
+  // reached the window the number was $0 for weeks and the bill still came
+  // up short.
+  it("what was set aside before today for a bill due after the look-ahead is held, so it is never spent", () => {
+    // Quarterly $900 since Oct 8, due Feb 5: 121 days, 743.8¢ a day. Oct 8
+    // to Dec 6 is 60 days: 44,628.1¢ already owed to it.
+    const quarterly: LongBill = { key: "quarterly:geico", name: "Geico", amountCents: 90_000, cadence: "quarterly", nextDue: "2027-02-05", lastSeen: "2026-11-06", since: "2026-10-08", categoryDetailed: "GENERAL_SERVICES_INSURANCE" };
+    // $3,000: (60 + 47) × 743.8 = 79,586.8 → 79,587¢ held in the window.
+    expect(avery([quarterly]).heldInWindowCents - avery(undefined).heldInWindowCents).toBe(79_587);
+    // $400 is less than the 44,628¢ owed: $0, and the cash side shows it set
+    // aside: 40,000 − 45,372 (44,628.1 + today's 743.8) = −5,372, rows adding up.
+    const low = avery([quarterly], { accounts: [{ kind: "cash", counted: true, balanceCents: 40_000 }] });
+    expect(low).toMatchObject({ dailyCents: 0, limitedBy: "safety", lookAhead: { days: 1, payInCents: 0, billsCents: 0, setAsideCents: 45_372, leftCents: -5_372 } });
+    // Spending read: the rollover never spends it either.
+    expect(avery([quarterly], { accounts: [{ kind: "cash", counted: true, balanceCents: 40_000 }], spentThisMonthCents: 0 }).dailyCents).toBe(0);
   });
 
   it("once its due date is in the look-ahead, its full amount is taken that day (audit, Dec 8)", () => {

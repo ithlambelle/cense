@@ -120,7 +120,9 @@
 //    setting it aside (`since`: the day after it was last paid, or the day it
 //    was first found) to its due date. That rate is fixed for the cycle: worked
 //    out again each day from today it would rise every day as the date nears.
-//    Once its due date is in the look-ahead, the walk takes its full amount on
+//    What that rate has set aside since `since`, before today, is already
+//    owed to the bill: the walk holds it from its first day, so the rollover
+//    never spends it (Dec 8). Once its due date is in the look-ahead, the walk takes its full amount on
 //    that date, as a dated bill (audit, Dec 8): the money set aside so far is
 //    in the cash, and only taking it whole keeps the rollover from spending
 //    it. Past its due date with no payment seen it is still owed: held today
@@ -979,11 +981,18 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const longOn = (date: string) => longBills.reduce((sum, bill) => sum + longDaily(bill, date), 0);
   const perDay = (undatedMonthly + savingsMonthlyCents) / DAYS_PER_MONTH;
   const start = cashCents - cardCents;
+  // A bill every few months due after the window has been set aside at its
+  // cycle's rate since `since`: that much of the cash is already owed to it
+  // (Dec 8, simC r1109 and r1157: unheld, the rollover spent it, and the
+  // bill came up short when its date reached the window). Held from the
+  // walk's first day, with its daily share after; set aside, like the goal.
+  const accruedLong = longBills.reduce((sum, bill) => sum + (longHeld.has(bill.key) || today > bill.nextDue ? 0 : bill.cycleDaily * Math.max(0, daysFrom(bill.since < today ? bill.since : today, today))), 0);
 
   // The walk: after day d (0 is today), the balance is start + net(d) − (d + 1) × daily.
-  // setAside: everything taken a little each day so far, bills every few months included.
-  let net = 0;
-  let setAside = 0;
+  // setAside: everything taken a little each day so far, bills every few months
+  // included, with what was set aside for them before today (accruedLong).
+  let net = -accruedLong;
+  let setAside = accruedLong;
   const setAsideTo: number[] = [];
   let safest = Infinity;
   let tightest = 0;
