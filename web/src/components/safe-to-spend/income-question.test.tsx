@@ -15,7 +15,7 @@ vi.mock("@/lib/api-client/safe-to-spend", () => ({ savePaycheckAnswer: (...args:
 const track = vi.fn();
 vi.mock("@/lib/analytics", () => ({ SENSITIVE: "ph-sensitive", track: (...args: unknown[]) => track(...args) }));
 
-import { IncomeQuestion } from "./income-question";
+import { firstViewToday, IncomeQuestion } from "./income-question";
 
 const KEY = "a".repeat(64);
 const CONFIRM = { kind: "confirm" as const, key: KEY, name: "Campus Cafe", amountCents: 48_000, cadence: "biweekly" as const, cue: "bank_line" as const };
@@ -64,6 +64,29 @@ describe("Is this your paycheck?", () => {
     render(<IncomeQuestion income={income(CONFIRM)} place="your_money" />);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Yes" })));
     expect(replace).toHaveBeenCalledWith(expect.stringContaining("safe-to-spend"));
+  });
+});
+
+// Audit, Dec 8: the view was sent on every mount, so Home and Your money,
+// every visit, each counted the same question again.
+describe("the view is counted once a question a day", () => {
+  it("on Home, then Your money, then Home again the same day: one view", () => {
+    const question = { ...CONFIRM, key: "c".repeat(64) };
+    const views = () => track.mock.calls.filter(([event]) => event === "paycheck_question_viewed").length;
+    const first = render(<IncomeQuestion income={income(question)} place="home" />);
+    first.unmount();
+    const second = render(<IncomeQuestion income={income(question)} place="your_money" />);
+    second.unmount();
+    render(<IncomeQuestion income={income(question)} place="home" />);
+    expect(views()).toBe(1);
+  });
+
+  it("each question, each day", () => {
+    const day = new Date(2026, 11, 8, 9);
+    expect(firstViewToday("d".repeat(64), day)).toBe(true);
+    expect(firstViewToday("d".repeat(64), new Date(2026, 11, 8, 23))).toBe(false);
+    expect(firstViewToday("e".repeat(64), day)).toBe(true);
+    expect(firstViewToday("d".repeat(64), new Date(2026, 11, 9, 8))).toBe(true);
   });
 });
 

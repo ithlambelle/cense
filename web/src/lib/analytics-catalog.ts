@@ -257,7 +257,7 @@ export const EVENTS = {
   },
   paycheck_question_viewed: {
     question:
-      "Safe to spend v2.1: how often is a student asked about a payer, Is this your paycheck? (confirm, after 2 deposits) or New job? How often are you paid? (frequency, after 1), where, and on which payroll cue? The denominator for the No rate. Never the payer or an amount.",
+      "Safe to spend v2.1: how often is a student asked about a payer, Is this your paycheck? (confirm, after 2 deposits) or New job? How often are you paid? (frequency, after 1), where, and on which payroll cue? The denominator for the No rate: sent once per question a day on a device, wherever it is seen first (Dec 8), never per screen or visit. Never the payer or an amount.",
     owner: "Ben",
     addedIn: 9,
     properties: z.strictObject({ question: paycheckQuestion, place: paycheckPlace, cue: payrollCue }),

@@ -52,6 +52,27 @@ export function IncomeQuestion({ income, place }: { income: Income; place: Place
   return null;
 }
 
+// The No rate's denominator counts a question once a day (audit, Dec 8: it
+// was sent on every mount, Home and Your money each, every visit, so the No
+// rate read far lower than it was). The keys asked about today, on this
+// device; with no storage, once per page load.
+const VIEWED_KEY = "cense.paycheck-question-viewed";
+const viewedThisLoad = new Set<string>();
+export function firstViewToday(key: string, now = new Date()): boolean {
+  const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+  if (viewedThisLoad.has(`${day}:${key}`)) return false;
+  viewedThisLoad.add(`${day}:${key}`);
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(VIEWED_KEY) ?? "null") as { day?: unknown; keys?: unknown } | null;
+    const keys = saved && saved.day === day && Array.isArray(saved.keys) ? saved.keys.filter((value): value is string => typeof value === "string") : [];
+    if (keys.includes(key)) return false;
+    window.localStorage.setItem(VIEWED_KEY, JSON.stringify({ day, keys: [...keys, key].slice(-20) }));
+  } catch {
+    // Storage blocked: once per page load.
+  }
+  return true;
+}
+
 function PaycheckQuestion({ question, place }: { question: Question; place: Place }) {
   const router = useRouter();
   const isMounted = useIsMounted();
@@ -60,8 +81,8 @@ function PaycheckQuestion({ question, place }: { question: Question; place: Plac
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    track("paycheck_question_viewed", { question: question.kind, place, cue: question.cue });
-  }, [question.kind, question.cue, place]);
+    if (firstViewToday(question.key)) track("paycheck_question_viewed", { question: question.kind, place, cue: question.cue });
+  }, [question.key, question.kind, question.cue, place]);
 
   async function answer(choice: PaycheckAnswer) {
     if (pending) return;
