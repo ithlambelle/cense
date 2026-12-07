@@ -84,6 +84,12 @@ describe("POST /bank-link", () => {
     expect(console.error).toHaveBeenCalledWith(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: "plaid" }));
   });
 
+  it("logs the database's error code when the first sync's save fails", async () => {
+    transactions.syncStudentTransactions.mockResolvedValue({ kind: "database", code: "42501" });
+    expect((await post({ publicToken: "public-sandbox-good" })).status).toBe(201);
+    expect(console.error).toHaveBeenCalledWith(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: "database", code: "42501" }));
+  });
+
   it("needs a session, then Plaid settings, then a public token", async () => {
     auth.authenticatedStudent.mockResolvedValueOnce(null);
     expect((await post({ publicToken: "x" })).status).toBe(401);

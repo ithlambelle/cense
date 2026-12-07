@@ -63,7 +63,7 @@ export async function POST(): Promise<Response> {
   const synced = await syncStudentTransactions(student, config, { itemId: stored.value.itemId, accessToken: stored.value.accessToken });
   if (synced.kind !== "synced") {
     // The kind only: never an amount, a merchant or an id.
-    console.error(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: synced.kind }));
+    console.error(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: synced.kind, code: synced.kind === "database" ? synced.code : undefined }));
   }
   const filled = await fillCardDueDays(student, config, {
     accessToken: stored.value.accessToken,

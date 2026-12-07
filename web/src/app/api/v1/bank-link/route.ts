@@ -89,7 +89,7 @@ export async function POST(request: Request): Promise<Response> {
   // Your money's This month has the month to show. Best effort, as on
   // refresh: a failed sync never stops the link, and the next refresh retries.
   const synced = await syncStudentTransactions(student, config, { itemId, accessToken });
-  if (synced.kind !== "synced") console.error(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: synced.kind }));
+  if (synced.kind !== "synced") console.error(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: synced.kind, code: synced.kind === "database" ? synced.code : undefined }));
 
   const loaded = await loadSafeToSpend(student);
   if (!loaded.ok) return databaseError("safe_to_spend_read", loaded.error);
