@@ -2,7 +2,7 @@
 // contradicts it (review of #191: "$0 a day" over "From your pay").
 import { describe, expect, it } from "vitest";
 
-import { planHeadline, planNotes } from "./copy";
+import { foundBillsLine, planHeadline, planNotes } from "./copy";
 import { planSafeToSpend, type IncomeStream, type PlanInput } from "./plan";
 
 const job = (nextDate: string): IncomeStream => ({ name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate });
@@ -40,5 +40,31 @@ describe("planHeadline", () => {
 describe("planNotes", () => {
   it("an overdrawn student with no income gets the income line as a note", () => {
     expect(planNotes(plan({ accounts: [cash(-2_000)] }))).toEqual(["We couldn’t find your paycheck"]);
+  });
+});
+
+// Audit of Dec 6, finding 9: the words under a $0 must say why it is $0.
+describe("a $0 pace, an overdraft, and found bills by name", () => {
+  const twice = (monthlyCents: number) => [{ bill: "rent" as const, coveredBy: "me" as const, monthlyCents, dueDay: 1 }];
+  it("20¢ left a month is a $0 pace: bills and savings are more than pay, with no extra-cash note", () => {
+    // $500 every two weeks = $1,000; rent $999.80 leaves 20¢, 0.66¢ a day: $0.
+    const result = plan({ accounts: [cash(500_000)], bills: twice(99_980), income: [job("2026-12-11")] });
+    expect(result).toMatchObject({ leftMonthlyCents: 20, paceDailyCents: 0, dailyCents: 0, limitedBy: "pace" });
+    // Before: "From your pay" and "Your extra $4,999 stays as a cushion".
+    expect(planHeadline(result)).toBe("Bills and savings are more than your pay");
+    expect(planNotes(result)).toEqual(["Counted at your lowest pay, so you’re never short. Extra pay is a bonus."]);
+  });
+  it("overdrawn with bills over pay says both", () => {
+    // −$200 cash; rent $3,000 against $1,000 pay. Before: only "Bills and savings are more than your pay".
+    const result = plan({ accounts: [cash(-20_000)], bills: twice(300_000), income: [job("2026-12-11")] });
+    expect(planHeadline(result)).toBe("Your balance is below $0");
+    expect(planNotes(result)[0]).toBe("Bills and savings are more than your pay");
+  });
+  it("two found bills with one name are named once", () => {
+    const bill = (amountCents: number, nextDate: string) => ({ name: "Recurring payment", amountCents, nextDate, categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" });
+    const result = plan({ accounts: [cash(500_000)], income: [job("2026-12-11")], foundBills: [bill(5_000, "2026-12-10"), bill(8_000, "2026-12-20")] });
+    expect(foundBillsLine(result)).toBe("Recurring payment");
+    const spotify = { name: "Spotify", amountCents: 1_200, nextDate: "2026-12-14", categoryDetailed: "ENTERTAINMENT_MUSIC_AND_AUDIO" };
+    expect(foundBillsLine(plan({ accounts: [cash(500_000)], income: [job("2026-12-11")], foundBills: [bill(5_000, "2026-12-10"), spotify, bill(8_000, "2026-12-20")] }))).toBe("Recurring payment and Spotify");
   });
 });

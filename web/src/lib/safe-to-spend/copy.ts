@@ -145,9 +145,11 @@ export function extraCashNote(cents: number): string {
 // The detector names a payment sent by transfer "Recurring payment".
 const GENERIC_FOUND = "Recurring payment";
 
-// "Recurring payment and Spotify": the found bills by name.
+// "Recurring payment and Spotify": the found bills by name, each name once
+// (two transfers are "Recurring payment", never "Recurring payment and
+// Recurring payment").
 export function foundBillsLine(plan: SafeToSpendPlan): string | null {
-  const names = plan.foundBills.map((bill) => bill.name);
+  const names = [...new Set(plan.foundBills.map((bill) => bill.name))];
   if (names.length === 0) return null;
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
@@ -194,12 +196,19 @@ export function incomeLine(plan: SafeToSpendPlan): string {
   return plan.incomeStatus === "read_failed" ? PLAN_COPY.payUnread : plan.incomeStatus === "reading" ? PLAN_COPY.payReading : PLAN_COPY.noPaycheck;
 }
 
+// A balance below $0, whatever limits the number: with bills over pay the
+// pace is $0 and the look-ahead never names it, yet it is the first thing to say.
+const overdrawn = (plan: SafeToSpendPlan) => plan.protecting?.kind === "overdrawn" || plan.cashCents < 0;
+// The pace is $0 because bills and savings take all the pay, or all but under
+// 30.4¢ a month (audit, Dec 6: 20¢ left said "From your pay" over $0).
+const overIncome = (plan: SafeToSpendPlan) => plan.incomeFound && plan.paceDailyCents === 0;
+
 // Under the number on Home and Your money: why it is what it is, in one line.
 export function planHeadline(plan: SafeToSpendPlan): string {
-  if (plan.protecting?.kind === "overdrawn") return PLAN_COPY.overdrawn;
+  if (overdrawn(plan)) return PLAN_COPY.overdrawn;
   if (plan.limitedBy === "no_income") return incomeLine(plan);
   if (plan.limitedBy === "safety") return protectingLine(plan) ?? PLAN_COPY.fromPay;
-  return plan.leftMonthlyCents !== null && plan.leftMonthlyCents <= 0 ? PLAN_COPY.overIncome : PLAN_COPY.fromPay;
+  return overIncome(plan) || plan.leftMonthlyCents <= 0 ? PLAN_COPY.overIncome : PLAN_COPY.fromPay;
 }
 
 // At most three short notes under How it adds up (ruthless brevity).
@@ -207,9 +216,12 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   const notes: string[] = [];
   // With no income used, the number is $0 and the headline says why; an
   // overdrawn balance takes the headline, so the income line is a note.
-  if (plan.protecting?.kind === "overdrawn" && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
+  if (overdrawn(plan) && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
+  // Overdrawn with bills over pay: the headline says the first, a note the second.
+  if (overdrawn(plan) && overIncome(plan)) notes.push(PLAN_COPY.overIncome);
   if (plan.incomeFound) notes.push(PLAN_COPY.lowestPay);
-  if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS) {
+  // With a $0 pace no cash is spending money, so "extra" cash says nothing.
+  if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS && !overIncome(plan)) {
     notes.push(extraCashNote(plan.beyondCushionCents));
   }
   if (plan.overPaceCents !== null && plan.overPaceCents >= OVER_PACE_MIN_CENTS) {
