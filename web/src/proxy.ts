@@ -57,7 +57,12 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Every page and API route, but not static files and images. /rx is listed
-  // first so a PostHog path ending in .png or .svg still has its headers cut.
-  matcher: ["/rx", "/rx/:path*", "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico)$).*)"],
+  // Every page and API route, even one ending in .png, and PostHog's /rx
+  // paths: lib/api/auth.ts relies on the session check here. Skipped: Next's
+  // files, and images at the root or in a public/ image folder (listed; a new
+  // folder's images each get a session check until it is added). /cards is
+  // also a route, but a card id never ends like an image, so the card page
+  // answers 404 before reading the session. next.config.ts PROXY_SKIPPED is
+  // the complement and must change with this.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|(?:(?:brand|cards|decor|icons|mascot|nav)/.*|[^/]+)\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico)$).*)"],
 };

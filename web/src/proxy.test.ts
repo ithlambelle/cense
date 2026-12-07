@@ -1,8 +1,14 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+
+import { unstable_doesMiddlewareMatch, unstable_getResponseFromNextConfig } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
 const updateSession = vi.hoisted(() => vi.fn(async () => new Response("session")));
 vi.mock("@/lib/supabase/proxy", () => ({ updateSession }));
+
+import nextConfig from "../next.config";
 
 import { config, proxy } from "./proxy";
 
@@ -27,8 +33,10 @@ describe("proxy", () => {
     expect(response.headers.get("x-middleware-request-x-forwarded-for")).toBeNull();
   });
 
-  it("matches analytics paths that end in an image extension", () => {
-    expect(config.matcher.slice(0, 2)).toEqual(["/rx", "/rx/:path*"]);
+  it("matches analytics paths, including ones that end in an image extension", () => {
+    for (const url of ["/rx", "/rx/e/", "/rx/static/array.js", "/rx/static/x.png", "/rx/x.svg"]) {
+      expect(unstable_doesMiddlewareMatch({ config, url }), url).toBe(true);
+    }
   });
 
   it("filters headers on the exact analytics root too", async () => {
@@ -87,5 +95,36 @@ describe("proxy", () => {
     vi.unstubAllEnvs();
     expect(response.headers.get("content-security-policy")).not.toContain("script-src");
     expect(response.headers.get("content-security-policy-report-only")).toContain("'strict-dynamic'");
+  });
+});
+
+// Pages and API routes find the student with a local token check
+// (lib/api/auth.ts), which relies on this proxy having asked Supabase Auth
+// first. So the matcher may skip only Next's files and public/'s images, never
+// a route whose address happens to end like an image (load speed, Dec 8).
+describe("which requests the proxy checks", () => {
+  const CHECKED = ["/", "/home", "/cards", "/cards/apple-card", "/api/v1/me", "/api/v1/applications/abc.png", "/learn/x.svg", "/cards/x.png.json", "/updates/a.jpg"];
+  const SKIPPED = ["/_next/static/chunks/a.js", "/favicon.ico", "/no-such-image.png", "/nav/stars.svg", "/cards/apple-card.png", "/mascot/astro-pig/rigs-mascot/md/a.png", "/brand/logo.svg", "/decor/a.svg", "/icons/a.svg"];
+  const checks = (url: string) => unstable_doesMiddlewareMatch({ config, url });
+  // next.config.ts sends its own frame-ancestors policy only where the proxy does not run.
+  const configPolicy = async (url: string) =>
+    (await unstable_getResponseFromNextConfig({ url: `https://censefinance.com${url}`, nextConfig })).headers.get("content-security-policy");
+
+  it("checks every page and API route, even one whose address ends like an image", () => {
+    for (const url of CHECKED) expect(checks(url), url).toBe(true);
+  });
+
+  it("skips Next's own files and the images at the root and in public/", () => {
+    for (const url of ["/_next/image?url=%2Fnav%2Fhome.svg&w=64&q=75", ...SKIPPED]) expect(checks(url), url).toBe(false);
+  });
+
+  it("lists every public/ folder, so a new folder's images are not left out by mistake", () => {
+    const folders = readdirSync(join(process.cwd(), "public"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    expect(folders.filter((folder) => checks(`/${folder}/probe.png`))).toEqual([]);
+  });
+
+  it("matches next.config.ts, which sets the policy only where the proxy does not run", async () => {
+    for (const url of CHECKED) expect(await configPolicy(url), url).toBeNull();
+    for (const url of SKIPPED) expect(await configPolicy(url), url).toBe("frame-ancestors 'none'");
   });
 });

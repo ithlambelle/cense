@@ -31,7 +31,10 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
   });
 
   // Nothing may run between creating the client and this call, or a refresh
-  // can be lost. getUser() checks the token with Supabase Auth.
-  await supabase.auth.getUser();
+  // can be lost. getUser() checks the token with Supabase Auth and clears a
+  // signed-out session, but leaves a deleted account's (user_not_found). Pages
+  // only check the token locally (lib/api/auth.ts), so that one is cleared here.
+  const { error } = await supabase.auth.getUser();
+  if (error?.code === "user_not_found") await supabase.auth.signOut({ scope: "local" });
   return response;
 }
