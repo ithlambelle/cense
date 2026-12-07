@@ -80,10 +80,40 @@ describe("rolloverLine", () => {
     // 9,867 − 30,000 = −20,133¢: $201 over.
     expect(rolloverLine(job4(30_000))).toBe("Lowered by $201 you spent over pace this month");
     expect(planNotes(job4(30_000))).toContain("Lowered by $201 you spent over pace this month");
+    // Still $25.69 a day ((101,959 − 30,000) ÷ 28), 78% of the pace: the headline stays "From your pay".
+    expect(planHeadline(job4(30_000))).toBe("From your pay");
     // 9,867 − 9,500 = 367¢: under $5, no line.
     expect(rolloverLine(job4(9_500))).toBeNull();
     // Spending not read: no rollover, no line.
     expect(rolloverLine(plan({ accounts: [cash(500_000)], income: [job("2026-12-11")] }))).toBeNull();
+  });
+});
+
+// Audit, Dec 8 (simA: 41,604 days, head-overspent-from-pay and 3,719 at $0):
+// a number cut by overspending earlier this month said "From your pay".
+describe("the headline names overspending", () => {
+  const job4 = (spentThisMonthCents: number) => plan({ accounts: [cash(500_000)], income: [job("2026-12-11")], spentThisMonthCents });
+  it("under 75% of the month's pace, or $0: the overspending, once, never From your pay", () => {
+    // $600 spent by Dec 4: 9,867 − 60,000 = −50,133¢; (101,959 − 60,000) ÷ 28
+    // = 1,498.5 → $14.98, under 75% of $32.89 ($24.67).
+    const over = job4(60_000);
+    expect(over.dailyCents).toBe(1_498);
+    expect(planHeadline(over)).toBe("Lowered by $501 you spent over pace this month");
+    expect(planNotes(over)).not.toContain("Lowered by $501 you spent over pace this month");
+    // $1,100 spent: more than the month's $1,019.59, so $0.
+    const zero = job4(110_000);
+    expect(zero.dailyCents).toBe(0);
+    expect(planHeadline(zero)).toBe("Lowered by $1,001 you spent over pace this month");
+  });
+  it("on the month's last day, and under a dollar over: the cents", () => {
+    // Dec 31: 3,289 × 30 = 98,670¢ of pace before today; $987 spent is 30¢
+    // over: (101,959 − 98,700) ÷ 1 = $32.59, the pace or more: From your pay.
+    expect(planHeadline(plan({ today: "2026-12-31", accounts: [cash(500_000)], income: [job("2027-01-08")], spentThisMonthCents: 98_700 }))).toBe("From your pay");
+    // A $1.00 pace ((100,000 − 96,960) ÷ 30.4): 30 × 100 = 3,000¢ before
+    // Dec 31 and $30.50 spent leaves (3,100 − 3,050) ÷ 1 = 50¢, half the pace.
+    const small = plan({ today: "2026-12-31", accounts: [cash(500_000)], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 96_960, dueDay: 1 }], income: [job("2027-01-08")], spentThisMonthCents: 3_050 });
+    expect(small).toMatchObject({ paceDailyCents: 100, dailyCents: 50 });
+    expect(planHeadline(small)).toBe("Lowered by $0.50 you spent over pace this month");
   });
 });
 

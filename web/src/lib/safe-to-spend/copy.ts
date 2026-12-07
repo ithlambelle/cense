@@ -219,7 +219,25 @@ export function leftForDays(days: number): string {
 export function rolloverLine(plan: SafeToSpendPlan): string | null {
   const rolled = plan.rollover?.rolledCents ?? 0;
   if (plan.limitedBy !== "pace" || Math.abs(rolled) < ROLLOVER_NOTE_MIN_CENTS) return null;
-  return rolled > 0 ? `Includes ${dollarsDown(rolled)} you didn’t spend this month` : `Lowered by ${dollarsDown(-rolled)} you spent over pace this month`;
+  return rolled > 0 ? `Includes ${dollarsDown(rolled)} you didn’t spend this month` : overspentLine(-rolled);
+}
+
+// "Lowered by $57 you spent over pace this month" (under $1: the cents).
+const overspentLine = (cents: number) => `Lowered by ${cents < 100 ? moneyAmount(cents) : dollarsDown(cents)} you spent over pace this month`;
+
+// Below this share of the month's pace, spending over it earlier this month
+// is what the headline names, not "From your pay" (audit, Dec 8: $4.97 a day
+// against a $13.48 pace, or $0, said "From your pay"). Open to tuning.
+export const OVERSPENT_HEADLINE_SHARE = 0.75;
+
+// The headline when spending over the pace earlier this month holds the
+// number down: a $0 number, or one under OVERSPENT_HEADLINE_SHARE of the
+// month's pace. Null otherwise.
+function overspentHeadline(plan: SafeToSpendPlan): string | null {
+  const month = plan.rollover;
+  if (plan.limitedBy !== "pace" || month === null || month.rolledCents >= 0) return null;
+  if (plan.dailyCents > 0 && plan.dailyCents >= OVERSPENT_HEADLINE_SHARE * month.paceDailyCents) return null;
+  return overspentLine(-month.rolledCents);
 }
 
 // "Your cash through Dec 18": the look-ahead's heading, to its tightest day.
@@ -321,8 +339,9 @@ export function planHeadline(plan: SafeToSpendPlan): string {
   if (plan.limitedBy === "no_income") return incomeLine(plan);
   if (plan.limitedBy === "safety") return protectingLine(plan) ?? PLAN_COPY.fromPay;
   if (overIncome(plan) || plan.leftMonthlyCents <= 0) return PLAN_COPY.overIncome;
-  // The cushion is what holds the number under the pace: say so, not "From your pay".
-  return cushionLine(plan) ?? PLAN_COPY.fromPay;
+  // Spending over the pace or the cushion is what holds the number under
+  // the pace: say so, never "From your pay" (Dec 8: not over a $0 either).
+  return overspentHeadline(plan) ?? cushionLine(plan) ?? PLAN_COPY.fromPay;
 }
 
 // At most three short notes under How it adds up (ruthless brevity).
@@ -347,7 +366,7 @@ export function planNotes(plan: SafeToSpendPlan): string[] {
   // Replaces "$X over pace this month" (Ben, Dec 7): the rollover already
   // takes overspending off the days left, so the line says what it did.
   const rolled = overIncome(plan) ? null : rolloverLine(plan);
-  if (rolled) notes.push(rolled);
+  if (rolled && rolled !== planHeadline(plan)) notes.push(rolled);
   return notes.slice(0, 3);
 }
 
