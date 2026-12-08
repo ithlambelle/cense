@@ -78,8 +78,8 @@ describe("rolloverLine", () => {
     // 9,867 − 0 = 9,867¢ not spent: $98.
     expect(rolloverLine(job4(0))).toBe("Includes $98 you didn’t spend this month");
     // 9,867 − 30,000 = −20,133¢: $201 over.
-    expect(rolloverLine(job4(30_000))).toBe("Lowered by $201 you spent over pace this month");
-    expect(planNotes(job4(30_000))).toContain("Lowered by $201 you spent over pace this month");
+    expect(rolloverLine(job4(30_000))).toBe("Lowered by $201 you overspent this month");
+    expect(planNotes(job4(30_000))).toContain("Lowered by $201 you overspent this month");
     // Still $25.69 a day ((101,959 − 30,000) ÷ 28), 78% of the pace: the headline stays "From your pay".
     expect(planHeadline(job4(30_000))).toBe("From your pay");
     // 9,867 − 9,500 = 367¢: under $5, no line.
@@ -102,12 +102,12 @@ describe("overspending earlier this month", () => {
     const over = job4(60_000);
     expect(over.dailyCents).toBe(1_498);
     expect(planHeadline(over)).toBe("From your pay");
-    expect(planNotes(over)).toContain("Lowered by $501 you spent over pace this month");
+    expect(planNotes(over)).toContain("Lowered by $501 you overspent this month");
     // $1,100 spent: more than the month's $1,019.59, so $0.
     const zero = job4(110_000);
     expect(zero.dailyCents).toBe(0);
     expect(planHeadline(zero)).toBe("This month’s spending money is used up");
-    expect(planNotes(zero)).toContain("Lowered by $1,001 you spent over pace this month");
+    expect(planNotes(zero)).toContain("Lowered by $1,001 you overspent this month");
   });
   it("$0 because the pay found on the 1st did not cover the bills: says so, never From your pay", () => {
     // Pay found as of Dec 1: $250 a month, rent $300: this month's pace $0.
@@ -162,7 +162,7 @@ describe("spendingMoneyLine", () => {
   it("names the 1st only when the month's pace differs from today's", () => {
     expect(spendingMoneyLine(986, 31)).toBe("$9.86 a day × 31 days");
     expect(spendingMoneyLine(986, 31, "2026-12-01", 986)).toBe("$9.86 a day × 31 days");
-    expect(spendingMoneyLine(986, 31, "2026-12-01", 328)).toBe("$9.86 a day × 31 days, your pace on Dec 1");
+    expect(spendingMoneyLine(986, 31, "2026-12-01", 328)).toBe("$9.86 a day × 31 days, your daily amount on Dec 1");
   });
 
   it("names the day new pay raised the pace, and what the days before had (Dec 8)", () => {
