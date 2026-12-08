@@ -8,7 +8,7 @@ import type { RecurringTransaction } from "@/lib/budget/recurring";
 import { addDays } from "@/lib/reminders/schedule";
 
 import { planSafeToSpend } from "./plan";
-import { countedAccountIds, incomeFromTransactions, MIN_HISTORY_DAYS, monthTransactions, recentPayments } from "./plan-inputs";
+import { countedAccountIds, incomeFromTransactions, MIN_HISTORY_DAYS, monthIncomeFromTransactions, monthTransactions, recentPayments, withCountedFrom } from "./plan-inputs";
 
 let id = 0;
 const row = (posted_on: string, amount_cents: number, overrides: Partial<RecurringTransaction> = {}): RecurringTransaction => ({
@@ -34,8 +34,43 @@ describe("incomeFromTransactions", () => {
     expect(incomeFromTransactions([], "2026-12-03")).toEqual({ income: [], foundBills: [], payments: [], incomeRead: "too_new" });
     // Oldest Nov 20: 13 days. A pending row alone never counts as history.
     expect(incomeFromTransactions([row("2026-11-20", 2_000, { category: "FOOD_AND_DRINK" }), row("2026-10-01", -50_000, { pending: true })], "2026-12-03").incomeRead).toBe("too_new");
-    // Oldest Nov 12: 21 days is enough, and no paycheck is no income.
-    expect(incomeFromTransactions([row("2026-11-12", 2_000, { category: "FOOD_AND_DRINK" })], "2026-12-03")).toEqual({ income: [], foundBills: [], payments: [], incomeRead: "ok" });
+    // Oldest Nov 12: 21 days is enough, and no paycheck is no income. The
+    // coffee is a payment within the 40 days the planner reads.
+    expect(incomeFromTransactions([row("2026-11-12", 2_000, { category: "FOOD_AND_DRINK", category_detailed: "FOOD_AND_DRINK_COFFEE" })], "2026-12-03")).toEqual({
+      income: [], foundBills: [], payments: [{ postedOn: "2026-11-12", amountCents: 2_000, category: "FOOD_AND_DRINK", categoryDetailed: "FOOD_AND_DRINK_COFFEE" }], incomeRead: "ok",
+    });
+  });
+});
+
+// Ben, Dec 7 (plan.ts step 8): this month's pace comes from the pay found as
+// of the 1st, read from the same rows every day of the month.
+describe("monthIncomeFromTransactions", () => {
+  // Every two weeks from Sep 11: $400, $400, $300, $450, $420, $500, then Dec 4's $260.
+  const amounts = [40_000, 40_000, 30_000, 45_000, 42_000, 50_000, 26_000];
+  const pays = amounts.map((amount, k) => row(addDays("2026-09-11", 14 * k), -amount));
+
+  it("a low paycheck on Dec 4 moves today's estimate, never the 1st's", () => {
+    // As of Dec 1: the 62 days before Nov 20 (Sep 19 on) hold $400, $300, $450,
+    // $420 and $500; five, so the second lowest: $400.
+    expect(monthIncomeFromTransactions(pays, "2026-12-03", 124)).toMatchObject([{ cadence: "biweekly", amountCents: 40_000 }]);
+    // Dec 5, after Dec 4's $260: today's reading (Oct 3 on: $300, $450, $420,
+    // $500, $260) counts the second lowest, $300; the 1st's is still $400.
+    expect(incomeFromTransactions(pays, "2026-12-05").income).toMatchObject([{ amountCents: 30_000 }]);
+    expect(monthIncomeFromTransactions(pays, "2026-12-05", 124)).toMatchObject([{ amountCents: 40_000 }]);
+    // And on the last day of the month, the same.
+    expect(monthIncomeFromTransactions(pays, "2026-12-31", 124)).toMatchObject([{ amountCents: 40_000 }]);
+  });
+
+  it("reads only the days before the 1st: rows older than the window, pending rows and this month's are left out", () => {
+    // 124 days before Dec 1 is Jul 30: a paycheck on Jul 29 is outside.
+    const old = [row("2026-07-29", -10_000), ...pays, row("2026-11-30", -90_000, { pending: true })];
+    expect(monthIncomeFromTransactions(old, "2026-12-20", 124)).toEqual(monthIncomeFromTransactions(pays, "2026-12-20", 124));
+  });
+
+  it("no pay as of the 1st (a new job this month, or too little history then): empty", () => {
+    const newJob = ["2026-12-04", "2026-12-18"].map((date) => row(date, -50_000));
+    expect(monthIncomeFromTransactions([row("2026-10-01", 2_000, { category: "FOOD_AND_DRINK" }), ...newJob], "2026-12-20", 124)).toEqual([]);
+    expect(monthIncomeFromTransactions(newJob, "2026-12-20", 124)).toEqual([]);
   });
 });
 
@@ -61,10 +96,13 @@ describe("pay that is a little irregular is still pay", () => {
     expect(incomeFromTransactions(pays, "2026-12-08").income).toEqual([]);
   });
 
-  it("hourly pay that varies ($260 to $510 every two weeks) is a paycheck, counted at the lowest", () => {
+  it("hourly pay that varies ($260 to $510 every two weeks) is a paycheck, counted at the second lowest", () => {
     const amounts = [42_000, 26_000, 51_000, 38_000, 30_000, 45_000];
     const pays = amounts.map((amount, k) => row(addDays("2026-09-04", 14 * k), -amount));
-    expect(incomeFromTransactions(pays, "2026-11-20").income).toMatchObject([{ cadence: "biweekly", amountCents: 26_000 }]);
+    // Recent: the 62 days before Nov 13 (Sep 12 on), 5 paychecks: 260, 510,
+    // 380, 300, 450. Median $380, none under half. 5 is at least 4, so the
+    // second lowest: $300 (Ben, Dec 7; before: the lowest, $260).
+    expect(incomeFromTransactions(pays, "2026-11-20").income).toMatchObject([{ cadence: "biweekly", amountCents: 30_000 }]);
   });
 
   it("one skipped paycheck (a week off) keeps the every-two-weeks schedule; two in a row do not", () => {
@@ -115,16 +153,39 @@ describe("one unusual deposit never hides a paycheck", () => {
     const rows = pay.map(([date, cents]) => row(date, -cents, { merchant_name: "CAMPUS PAYROLL - Payroll Deposit" }));
     // Recent: the 62 days before Dec 3 (Oct 8 to Dec 3), 9 paychecks. Their
     // median is $203.30; Oct 8's $95 is under half of it (46.7%), so it is left
-    // out. The lowest of the other 8 is Dec 3's $131.10 (before: $239.40, from
-    // three paychecks only, higher than 10 of the last 14).
+    // out. The other 8, lowest first: 131.10, 180.74, 198.79, 203.30, 230.37,
+    // 239.40, 239.40, 275.50; their median is $216.84. 8 is at least 4, so the
+    // second lowest: Nov 5's $180.74 (Ben, Dec 7). Dec 3's $131.10 is 60% of
+    // the median, one short week, not a cut. Before Dec 7: the lowest, $131.10;
+    // before Dec 6: $239.40, from three paychecks only.
     expect(incomeFromTransactions(rows, "2026-12-06").income).toMatchObject([
-      { cadence: "weekly", amountCents: 13_110, nextDate: "2026-12-10" },
+      { cadence: "weekly", amountCents: 18_074, nextDate: "2026-12-10" },
     ]);
   });
 
   it("a raise for the last two paychecks keeps the stream, counted at the recent low", () => {
     // $500 × 6 then $800 × 2. Recent (Sep 19 to Nov 20): 500, 500, 500, 800, 800: lowest $500.
     expect(read(fridays.map((d, k) => row(d, k >= 6 ? -80_000 : -50_000)))).toMatchObject([{ ...job, amountCents: 50_000 }]);
+  });
+
+  // Ben, Dec 7: the second lowest of at least four recent paychecks, else the
+  // lowest, never above the median; a sharp drop at the latest still counts.
+  it("counts the second lowest of four or more recent paychecks, the lowest of fewer", () => {
+    // Four every two weeks, Oct 9 to Nov 20 (all within 62 days): 450, 520, 480, 500.
+    // Lowest first 450, 480, 500, 520: the second lowest, $480 (median $490).
+    const four = [45_000, 52_000, 48_000, 50_000].map((cents, k) => row(addDays("2026-10-09", 14 * k), -cents));
+    expect(read(four)).toMatchObject([{ cadence: "biweekly", amountCents: 48_000 }]);
+    // Monthly pay: only Oct 1, Nov 2 and Dec 1 are in the 62 days to Dec 1 (3, under 4), so the lowest, $1,150.
+    const monthly = [["2026-09-01", 125_000], ["2026-10-01", 120_000], ["2026-11-02", 115_000], ["2026-12-01", 130_000]] as const;
+    expect(incomeFromTransactions(monthly.map(([d, cents]) => row(d, -cents)), "2026-12-03").income).toMatchObject([{ cadence: "monthly", amountCents: 115_000 }]);
+  });
+
+  it("a latest paycheck under half the median is counted at once, not passed over as one odd week", () => {
+    // $500 × 7 then $200 on Nov 20. Recent (Sep 19 on): 500, 500, 500, 500, 200.
+    // Median $500; $200 is under half, a sharp drop: counted at once, $200 (the second lowest would be $500).
+    expect(read(fridays.map((d, k) => row(d, k === 7 ? -20_000 : -50_000)))).toMatchObject([{ ...job, amountCents: 20_000 }]);
+    // $260 is over half ($250): one short paycheck, so the second lowest, $500.
+    expect(read(fridays.map((d, k) => row(d, k === 7 ? -26_000 : -50_000)))).toMatchObject([{ ...job, amountCents: 50_000 }]);
   });
 
   it("a cut for the last two paychecks is counted at once, even under half the old paycheck", () => {
@@ -244,19 +305,56 @@ describe("loans and utilities that vary are found bills", () => {
   });
 });
 
+// Audit, Dec 8: pay not found as of the 1st counts in this month's pace from
+// the day it was counted (plan.ts, step 8), never before.
+describe("withCountedFrom", () => {
+  // A campus job every two weeks from Nov 20: the detector finds it with its
+  // third paycheck, Dec 18. As of Dec 1 it had seen one.
+  const cafe = ["2026-11-20", "2026-12-04", "2026-12-18"].map((date) => row(date, -50_000));
+  const rent = ["2026-09-02", "2026-10-02", "2026-11-02", "2026-12-02"].map((date) => row(date, 30_000, { category: "RENT_AND_UTILITIES", category_detailed: "RENT_AND_UTILITIES_RENT", merchant_name: "Brighton Ave" }));
+  const rows = [...cafe, ...rent];
+
+  it("a payer the detector first found mid-month: from the paycheck that made it a schedule", () => {
+    const today = "2026-12-20";
+    const read = incomeFromTransactions(rows, today);
+    const month = monthIncomeFromTransactions(rows, today, 124);
+    expect(month).toEqual([]);
+    expect(withCountedFrom(read.income, month, rows, today)).toMatchObject([{ name: "Campus Cafe", countedFrom: "2026-12-18" }]);
+  });
+
+  it("a payer the student answered about: from the day they answered", () => {
+    const today = "2026-12-20";
+    const read = incomeFromTransactions(rows, today);
+    const key = read.income[0].key!;
+    expect(withCountedFrom(read.income, [], rows, today, new Map([[key, "2026-12-10"]]))[0].countedFrom).toBe("2026-12-10");
+  });
+
+  it("pay found as of the 1st is left as it is", () => {
+    const today = "2027-01-05";
+    const later = [...rows, row("2027-01-01", -50_000)];
+    const read = incomeFromTransactions(later, today);
+    const month = monthIncomeFromTransactions(later, today, 124);
+    expect(month).toHaveLength(1);
+    expect(withCountedFrom(read.income, month, later, today)[0].countedFrom).toBeUndefined();
+  });
+});
+
 describe("recentPayments", () => {
-  // 17 days: rent sent up to 10 days before a due date that is up to 7 days past.
-  it("is money out posted in the last 17 days, today included", () => {
+  // 40 days (audit, Dec 8): a bill every few months paid up to 10 days before
+  // a due date that is up to 30 days past. Before, 17 days (rent's 10 early
+  // and 7 late), so a yearly bill paid on its due date looked unpaid again on
+  // day 18 while it was still held.
+  it("is money out posted in the last 40 days, today included", () => {
     const rows = [
       row("2026-12-04", 50_000, { category: "TRANSFER_OUT", category_detailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" }),
-      row("2026-11-17", 4_000, { category: "RENT_AND_UTILITIES", category_detailed: "RENT_AND_UTILITIES_TELEPHONE" }),
-      row("2026-11-16", 1_000, { category: "FOOD_AND_DRINK", category_detailed: null }), // 18 days ago
+      row("2026-10-25", 4_000, { category: "RENT_AND_UTILITIES", category_detailed: "RENT_AND_UTILITIES_TELEPHONE" }), // 40 days ago
+      row("2026-10-24", 1_000, { category: "FOOD_AND_DRINK", category_detailed: null }), // 41 days ago
       row("2026-12-03", 2_000, { category: "FOOD_AND_DRINK", pending: true }),
       row("2026-12-03", -50_000),
     ];
     expect(recentPayments(rows, "2026-12-04")).toEqual([
       { postedOn: "2026-12-04", amountCents: 50_000, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" },
-      { postedOn: "2026-11-17", amountCents: 4_000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" },
+      { postedOn: "2026-10-25", amountCents: 4_000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" },
     ]);
   });
 });
@@ -289,12 +387,44 @@ describe("pay named only by the bank's line", () => {
       ["2026-11-19", 23_940], ["2026-11-24", 27_550], ["2026-12-03", 13_110],
     ];
     const rows = pay.map(([date, cents]) => row(date, -cents, line(null, "Bostonuniversity - Payroll Deposit DEPOSIT")));
-    expect(incomeFromTransactions(rows, "2026-12-06").income).toMatchObject([{ cadence: "weekly", amountCents: 13_110, nextDate: "2026-12-10" }]);
+    // As above: the second lowest of the 8 regular recent paychecks, $180.74 (before Dec 7: $131.10).
+    expect(incomeFromTransactions(rows, "2026-12-06").income).toMatchObject([{ cadence: "weekly", amountCents: 18_074, nextDate: "2026-12-10" }]);
   });
 
   it("two employers named only by their lines are two streams", () => {
     const a = fridays.map((d) => row(d, -50_000, line(null, "CAMPUS DINING PAYROLL")));
     const b = fridays.map((d) => row(addDays(d, 3), -30_000, line(null, "BOOKSTORE INC DIR DEP")));
     expect(incomeFromTransactions([...a, ...b], "2026-12-06").income).toHaveLength(2);
+  });
+});
+
+// Ben, Dec 7: learn when each student's pay lands (early-pay banks post 1 to
+// 2 days early) and expect it then; never call a paycheck late.
+describe("when pay lands", () => {
+  // Every other Friday from Aug 14 (8 paychecks, next Dec 4).
+  const fridays = Array.from({ length: 8 }, (_, k) => addDays("2026-08-14", 14 * k));
+
+  it("a bank that posts two days early for the last four paychecks: pay is expected two days early", () => {
+    // Oct 9, Oct 23, Nov 6 and Nov 20 posted the Wednesday before (−2 each).
+    const rows = fridays.map((d, k) => row(k >= 4 ? addDays(d, -2) : d, -50_000));
+    const income = incomeFromTransactions(rows, "2026-12-01").income;
+    expect(income).toMatchObject([{ cadence: "biweekly", nextDate: "2026-12-04", landsDays: -2 }]);
+    // The walk expects it Wednesday Dec 2, not Friday Dec 4.
+    const result = planSafeToSpend({ today: "2026-12-01", accounts: [{ kind: "cash", counted: true, balanceCents: 10_000 }], bills: [], savingsMonthlyCents: 0, income, spentThisMonthCents: null });
+    expect(result.streams[0].nextPayday).toBe("2026-12-02");
+  });
+
+  it("one of the last four on the day keeps the schedule: pay is never expected before it has been coming", () => {
+    // Oct 9, Oct 23 and Nov 6 two days early; Nov 20 on the Friday: the latest is 0.
+    const rows = fridays.map((d, k) => row(k >= 4 && k < 7 ? addDays(d, -2) : d, -50_000));
+    const [stream] = incomeFromTransactions(rows, "2026-12-01").income;
+    expect(stream).toMatchObject({ nextDate: "2026-12-04" });
+    expect(stream.landsDays).toBeUndefined();
+  });
+
+  it("a pending deposit on the day pay lands is that paycheck", () => {
+    const rows = fridays.map((d, k) => row(k >= 4 ? addDays(d, -2) : d, -50_000));
+    // Pending Wednesday Dec 2 for Friday Dec 4's pay (within 2 days of either): next counted is Dec 18.
+    expect(incomeFromTransactions([...rows, row("2026-12-02", -50_000, { pending: true })], "2026-12-02").income[0].nextDate).toBe("2026-12-18");
   });
 });

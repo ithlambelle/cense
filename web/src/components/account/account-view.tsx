@@ -15,6 +15,7 @@ import type { ProfileUpdates } from "@/lib/profile-updates";
 import { QUIZ_RETAKE, quizProgress } from "@/lib/quiz/progress";
 import type { ResultView } from "@/lib/results/compute";
 import { fromAccount, quizPath, ROUTES, safeToSpendSetupPath, startPlanPath } from "@/lib/routes";
+import { ANSWERED_COPY } from "@/lib/safe-to-spend/copy";
 import { UI_VERSION } from "@/lib/ui-version";
 import { cn } from "@/lib/utils";
 
@@ -63,6 +64,8 @@ export function AccountView({
     // time (Ben, Dec 5). Goals need a linked bank, like the plan's set-aside.
     // Opens Your plan, or Pick a goal when there is no goal yet.
     ...(bankLinked ? [{ href: startPlanPath(true), label: "Goal and plan" }] : []),
+    // What the student said about payers, each with Undo (Dec 8: a No was forever).
+    ...(bankLinked ? [{ href: ROUTES.answeredPaychecks, label: ANSWERED_COPY.title }] : []),
     { href: ROUTES.reminderSettings, label: "Reminder settings" },
     { href: ROUTES.privacy, label: "Security and privacy" },
   ];

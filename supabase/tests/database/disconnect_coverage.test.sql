@@ -31,6 +31,9 @@ insert into disconnect_inventory values
   ('public.account_choices', 'bank', 'count this account in safe to spend; cascades from bank_links, and disconnect deletes a bank''s own'),
   ('public.bill_coverage', 'bank', 'cascades from bank_links'),
   ('public.budget_amounts', 'bank', 'cascades from bank_links'),
+  ('public.long_cycle_bills', 'bank', 'bills every few months read from the transactions; cascades from bank_links, cleared when any one bank goes (20261207120000)'),
+  ('public.income_answers', 'bank', 'the least the student makes a month, asked from the bank''s money in; cascades from bank_links (20261207130000)'),
+  ('public.paycheck_answers', 'bank', 'answers about payers the bank showed; cascades from bank_links, and from its own bank_items row (20261207130000)'),
   ('plaid.account_cleanup', 'kept', 'the queue that finishes a removal at Plaid; it must outlive the link'),
   ('public.card_applications', 'kept', 'the student''s cards; statement and due days filled in from the bank stay (Data Policy section 8)'),
   ('public.profiles', 'kept', 'account settings, not bank data'),
@@ -90,6 +93,15 @@ insert into public.bill_coverage (student_id, bill, covered_by, monthly_cents, d
 insert into public.budget_amounts (student_id, line, amount_cents) values
   ('f0000000-0000-4000-8000-000000000001', 'groceries', 20000),
   ('f0000000-0000-4000-8000-000000000002', 'groceries', 30000);
+insert into public.long_cycle_bills (student_id, bills) values
+  ('f0000000-0000-4000-8000-000000000001', '[{"key": "annual:geico", "name": "Geico"}]'),
+  ('f0000000-0000-4000-8000-000000000002', '[]');
+insert into public.income_answers (student_id, least_monthly_cents) values
+  ('f0000000-0000-4000-8000-000000000001', 98000),
+  ('f0000000-0000-4000-8000-000000000002', 50000);
+insert into public.paycheck_answers (student_id, payer_key, answer) values
+  ('f0000000-0000-4000-8000-000000000001', repeat('a', 64), 'no'),
+  ('f0000000-0000-4000-8000-000000000002', repeat('b', 64), 'yes');
 
 -- How many rows a student has in one table, whatever the table.
 create function pg_temp.rows_for(p_table text, p_student uuid) returns bigint language plpgsql as $$

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
+import { planHeadline } from "@/lib/safe-to-spend/copy";
 import { computeSafeToSpend, type BalanceRow, type BillAnswer } from "@/lib/safe-to-spend/compute";
 import { planSafeToSpend } from "@/lib/safe-to-spend/plan";
 
@@ -209,20 +210,34 @@ describe("How it adds up, v2", () => {
     });
   const notes = () => within(screen.getByRole("list", { name: "About this number" })).getAllByRole("listitem").map((item) => item.textContent);
 
-  it("Maya: pay − bills − savings goal = left each month, ÷ 30.4 days", () => {
+  it("Maya: pay − bills − savings goal = left each month, ÷ 30.4 days; this month's money, minus spent, ÷ days left", () => {
     const plan = maya("2026-12-04", 62000, "2026-12-11");
     render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={MAYA_BILLS} today="2026-12-04" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    // Ben, Dec 7 (rollover within the month): $13.48 × 31 = $417.88 for
+    // December; $300 spent by Dec 4 leaves $117.88 for 28 days: $4.21 a day.
     expect(amounts()).toEqual([
       { label: "Pay$500 every two weeks, counted 2 a month", value: "$1,000" },
       { label: "Bills each monthRent and phone", value: "−$540" },
       { label: "Savings goal", value: "−$50" },
       { label: "Left each month", value: "$410" },
-      { label: "Safe to spendLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
+      { label: "Your paceLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
+      { label: "Your December", value: "Your December" },
+      { label: "Spending money$13.48 a day × 31 days", value: "$417.88" },
+      { label: "Spent so far", value: "−$300" },
+      { label: "Left for 28 days", value: "$117.88" },
+      { label: "Safe to spendLeft ÷ 28 days", value: "$4.21\u00a0a\u00a0day" },
     ]);
-    // Cushion 51,407¢ → $514; over pace 30,000 − 4 × 1,348.68 = 24,605¢ → $246.
-    // The lowest-pay note first (Ben, Dec 4), at most three notes.
-    expect(notes()).toEqual(["Counted at your lowest pay, so you’re never short. Extra pay is a bonus.", "Your extra $514 stays as a cushion, not spending money", "$246 over pace this month"]);
+    // Cushion 51,412¢ → $514. Dec 1 to 3 had 3 × $13.48 = $40.44 of pace, so
+    // $300 is $259.56 over: "Lowered by $259" replaces "$246 over pace this
+    // month". $4.21 is under 75% of the $13.48 pace, so it is the headline
+    // (audit, Dec 8: it said "From your pay"), and not a note again.
+    // The counted-pay note first (Ben, Dec 4), at most three notes.
+    expect(planHeadline(plan)).toBe("Lowered by $259 you spent over pace this month");
+    expect(notes()).toEqual([
+      "Counted based on a low recent paycheck, so you’re rarely short. Extra pay is a bonus.",
+      "Your extra $514 stays as a cushion, not spending money",
+    ]);
   });
 
   it("Maya on Dec 31 with $560: the number keeps rent covered and says so", () => {
@@ -232,14 +247,56 @@ describe("How it adds up, v2", () => {
     // The pace stays in view, so the drop to the number is explained.
     // Then the cash side, to the tightest day (Jan 7, the day before payday):
     // $560 − rent $500 − 8 days × $50 ÷ 30.4 ($13.16) = $46.84, ÷ 8 days = $5.85.
-    expect(amounts().slice(-7)).toEqual([
+    // This month's side first: Dec 1 to 30 had 30 × $13.48 = $404.40 of pace
+    // and $300 was spent, so $104.40 went unspent, but rent on Jan 1 needs it
+    // (the cash is short of the pace through Jan 7), so it is kept for bills,
+    // not rolled over. The cash at the pace is lowest Jan 7 at −$61.00
+    // (56,000 − 50,000 − 8 × (1,348 + 164.47)), a $61 bill cushion over the
+    // 37 days to Feb 5: 6,100 ÷ 37 = 164.9 → $1.65 a day (Dec 8; before, one
+    // day left in December made it half the pace, $6.74), for Dec 31:
+    // $417.88 − $300 − $104.40 − $1.65 = $11.83. The look-ahead under it is
+    // lower, so it is the number.
+    expect(amounts().slice(-13)).toEqual([
       { label: "Your paceLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
+      { label: "Your December", value: "Your December" },
+      { label: "Spending money$13.48 a day × 31 days", value: "$417.88" },
+      { label: "Spent so far", value: "−$300" },
+      { label: "Kept for bills", value: "−$104.40" },
+      { label: "Bill cushion$1.65 a day × 1 day", value: "−$1.65" },
+      { label: "Left for 1 day", value: "$11.83" },
       { label: "Your cash through Jan 7", value: "Your cash through Jan 7" },
       { label: "Everyday cash", value: "$560" },
       { label: "Bills due", value: "−$500" },
       { label: "Set aside day by daySavings goal", value: "−$13.16" },
       { label: "Left through Jan 7", value: "$46.84" },
       { label: "Safe to spendLeft ÷ 8 days", value: "$5.85\u00a0a\u00a0day" },
+    ]);
+  });
+
+  it("a bill cushion: the pace, less the cushion a day, is the number (spending not read)", () => {
+    // Casey (plan.test.ts) on Nov 11: $1,000 on the 1st, rent $700 on the
+    // 1st and phone $40 on the 10th both paid, $170: pace $8.55; the cash at
+    // the pace is $6.05 short on Dec 31, over the 52 days to Jan 1: 12¢ a
+    // day, ready Dec 31. $8.55 − $0.12 = $8.43.
+    const bills: BillAnswer[] = [{ bill: "rent", coveredBy: "me", monthlyCents: 70000, dueDay: 1 }, { bill: "phone", coveredBy: "me", monthlyCents: 4000, dueDay: 10 }, ...NO_BILLS.slice(1)];
+    const plan = planSafeToSpend({
+      today: "2026-11-11",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 17000 }],
+      bills,
+      savingsMonthlyCents: 0,
+      income: [{ name: "Job", familySupport: false, amountCents: 100000, cadence: "monthly", paydayDay: 1, nextDate: "2026-12-01" }],
+      payments: [
+        { postedOn: "2026-11-01", amountCents: 70000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_RENT" },
+        { postedOn: "2026-11-10", amountCents: 4000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" },
+      ],
+      spentThisMonthCents: null,
+    });
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={bills} today="2026-11-11" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    expect(amounts().slice(-3)).toEqual([
+      { label: "Your paceLeft ÷ 30.4 days", value: "$8.55\u00a0a\u00a0day" },
+      { label: "Bill cushionBuilding a $6 bill cushion by Dec 31, so bills never wait on payday", value: "−$0.12\u00a0a\u00a0day" },
+      { label: "Safe to spendYour pace − bill cushion", value: "$8.43\u00a0a\u00a0day" },
     ]);
   });
 
@@ -256,6 +313,28 @@ describe("How it adds up, v2", () => {
       { label: "Safe to spendWe couldn’t find your paycheck", value: "$0\u00a0a\u00a0day" },
     ]);
     expect(screen.queryByRole("list", { name: "About this number" })).toBeNull();
+  });
+
+  it("bills every few months are their own line, by name, at their share of a month (Dec 7)", () => {
+    // $600 a year is $50 a month: $1,000 − $50 = $950 left; $950 ÷ 30.4 = $31.25.
+    const plan = planSafeToSpend({
+      today: "2026-12-07",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 300000 }],
+      bills: NO_BILLS,
+      savingsMonthlyCents: 0,
+      income: [{ name: "Job", familySupport: false, amountCents: 50000, cadence: "biweekly", nextDate: "2026-12-11" }],
+      longBills: [{ key: "annual:geico", name: "Geico", amountCents: 60000, cadence: "annual", nextDue: "2027-01-13", lastSeen: "2026-01-14", since: "2026-01-15", categoryDetailed: "GENERAL_SERVICES_INSURANCE" }],
+      spentThisMonthCents: null,
+    });
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={NO_BILLS} today="2026-12-07" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    expect(amounts().slice(0, 5)).toEqual([
+      { label: "Pay$500 every two weeks, counted 2 a month", value: "$1,000" },
+      { label: "Bills each month", value: "$0" },
+      { label: "Bills every few monthsGeico $600 a year", value: "−$50" },
+      { label: "Savings goal", value: "$0" },
+      { label: "Left each month", value: "$950" },
+    ]);
   });
 
   it("bills found in the bank are their own line, by name", () => {
@@ -287,9 +366,12 @@ describe("How it adds up, v2", () => {
     const data = { ...homeData(), accounts: [{ bankId: BANK, accountId: null, subtype: null, counted: true, name: "Checking", mask: "0000", kind: "cash" }], bills: MAYA_BILLS, dailyCents: plan.dailyCents, plan } as never;
     render(<YourMoneyView tab="today" data={data} budget={null} today="2026-12-04" />);
     const hero = screen.getByRole("region", { name: "Safe to spend today" });
-    expect(hero.textContent).toContain("$13.48");
-    expect(hero.textContent).toContain("From your pay");
-    expect(screen.getByText(/^Left each month · \$13\.48.a.day$/)).toBeTruthy();
+    // $300 spent by Dec 4: ($417.88 − $300) ÷ 28 days = $4.21 (plan.test.ts, rollover).
+    expect(hero.textContent).toContain("$4.21");
+    // Under 75% of the pace because of spending earlier this month: the headline says so (Dec 8).
+    expect(hero.textContent).toContain("Lowered by $259 you spent over pace this month");
+    expect(hero.textContent).not.toContain("From your pay");
+    expect(screen.getByText(/^Left each month · \$4\.21.a.day$/)).toBeTruthy();
     expect(screen.getByText("$410")).toBeTruthy();
     expect(screen.queryByText("Cards, bills and your savings goal are more than your checking.")).toBeNull();
   });

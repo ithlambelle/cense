@@ -1,7 +1,7 @@
 import { moneyAmount } from "@/lib/money";
 
 import type { Bill, CoveredBy } from "./compute";
-import { BEYOND_CUSHION_MIN_CENTS, OVER_PACE_MIN_CENTS, type PayCadence, type PlanStream, type SafeToSpendPlan } from "./plan";
+import { BEYOND_CUSHION_MIN_CENTS, ROLLOVER_NOTE_MIN_CENTS, type LongCadence, type PayCadence, type PlanStream, type Rollover, type SafeToSpendPlan } from "./plan";
 
 // The words of the safe-to-spend screens, from Flow C (Figma 222:2041,
 // 222:2090, 222:2133). Kept short: in-app copy is read on a phone.
@@ -102,16 +102,33 @@ export function shortDate(date: string): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+// The cushion's ready day: "Jan 16", or "Dec 3, 2027" when it is most of a
+// year away, so it never reads as a day that has passed (design review, Dec 8).
+export function readyDate(date: string, today: string): string {
+  const days = (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000;
+  if (days < 300) return shortDate(date);
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
 // Whole dollars, rounded down: a note is never more generous than the math.
 const dollarsDown = (cents: number) => moneyAmount(Math.floor(cents / 100) * 100);
 
 export const PLAN_COPY = {
   noPaycheck: "We couldn’t find your paycheck",
+  // While "Is this your paycheck?" or "New job?" is on screen, "couldn't
+  // find" would contradict the card under it (design review, Dec 8).
+  answerBelow: "Answer below to count your pay",
   // Income unknown: the read failed, or the bank has not sent enough yet.
   payUnread: "We couldn’t read your latest pay",
   payReading: "Still reading your pay",
   overdrawn: "Your balance is below $0",
   overIncome: "Bills and savings are more than your pay",
+  // The least the student is sure of is $0 and there are no bills (Dec 8):
+  // "more than your pay" would not be true.
+  leastZero: "The least you’re sure of is $0",
+  // The cushion's reason for a student with no payday (Dec 8).
+  cushionWhy: "so bills never wait on payday",
+  cushionWhyNoPayday: "so bills are paid on time",
   fromPay: "From your pay",
   pay: "Pay",
   family: "Family money",
@@ -119,15 +136,135 @@ export const PLAN_COPY = {
   leftEachMonth: "Left each month",
   pace: "Your pace",
   coveringCards: "Covering your card balance",
+  // Income with no schedule (Dec 7): no pay is counted before it lands.
+  onHand: "Counting only money you have now",
+  // The pay row for "the least you're sure you'll make in a month" (Dec 7).
+  leastPay: "The least you’re sure you’ll make",
+  // Ben's copy (Dec 7): underestimating is fine, it just means extra money.
+  leastNote: "If you make more, it’s extra.",
   // Monthly payments found in the bank that no answer covers.
   foundBills: "Bills we found",
-  // Ben, Dec 4: "estimate the lowest... and then note that clearly".
-  lowestPay: "Counted at your lowest pay, so you’re never short. Extra pay is a bonus.",
+  // Bills every 3, 6 or 12 months found in 2 years of history (Dec 7).
+  longBills: "Bills every few months",
+  // Ben, Dec 4: "estimate the lowest... and then note that clearly". Since
+  // Dec 7 the counted paycheck is the second lowest of the last two months
+  // (the lowest with fewer than four), so "lowest" and "never" would not be
+  // true. Wording exactly as Ben wrote it (Dec 7).
+  lowPay: "Counted based on a low recent paycheck, so you’re rarely short. Extra pay is a bonus.",
   // The look-ahead's rows (Ben, Dec 6: show why the number is under the pace).
   payIn: "Pay coming in",
   billsDue: "Bills due",
   setAsideDaily: "Set aside day by day",
+  // This month's rows (Ben, Dec 7: rollover within the month).
+  spendingMoney: "Spending money",
+  spentSoFar: "Spent so far",
+  // Money not spent earlier this month that the bills still need.
+  keptForBills: "Kept for bills",
+  // Ben, Dec 7: the first tier of an emergency fund, so bills never wait on payday.
+  billCushion: "Bill cushion",
+  paceLessCushion: "Your pace − bill cushion",
 } as const;
+
+// "Building a $180 bill cushion by Dec 31, so bills never wait on payday",
+// or null when none is needed. Ben, Dec 7: "student won't understand what
+// this cushion means. Education must be built in." So the line says why in
+// plain words, and an "i" beside it opens cushionExplainer (BillCushionInfo).
+export function cushionLine(plan: SafeToSpendPlan): string | null {
+  const cushion = plan.cushion;
+  if (cushion === null) return null;
+  const line = `Building a ${dollarsDown(cushion.neededCents)} bill cushion`;
+  return `${cushion.readyBy === null ? line : `${line} by ${readyDate(cushion.readyBy, plan.today)}`}, ${noPayday(plan) ? PLAN_COPY.cushionWhyNoPayday : PLAN_COPY.cushionWhy}`;
+}
+
+// With no paycheck on a schedule (the least the student is sure of is the
+// income), there is no payday to name (audit, Dec 8).
+const noPayday = (plan: SafeToSpendPlan) => plan.streams.length === 0;
+
+// The info button's name and the explainer's title.
+export const CUSHION_INFO_TITLE = "What’s a bill cushion?";
+
+// The explainer behind the "i": what it is, how it is built, why. Three
+// short lines at most (ruthless brevity), every amount one of the plan's own
+// fields, so it never disagrees with the line beside it. The last line is true
+// for a student with no rent too (Dec 7). Null with no cushion.
+export function cushionExplainer(plan: SafeToSpendPlan): string[] | null {
+  const cushion = plan.cushion;
+  if (cushion === null) return null;
+  const until = cushion.readyBy === null ? "until it’s built" : `until ${readyDate(cushion.readyBy, plan.today)}`;
+  return [
+    noPayday(plan)
+      ? `A ${dollarsDown(cushion.neededCents)} cushion is money kept in your account, so bills are paid on time.`
+      : `A ${dollarsDown(cushion.neededCents)} cushion is money kept in your account, so bills due before payday are paid on time.`,
+    `We set aside ${moneyAmount(cushion.dailyCents)} a day ${until}. Then your full pace comes back.`,
+    noPayday(plan) ? "So you’re never waiting on money to come in to pay your bills." : "So you’re never waiting on a paycheck to pay your bills.",
+  ];
+}
+
+// "$7.20 a day × 25 days": the cushion's part of this month.
+export function cushionDaysLine(dailyCents: number, days: number): string {
+  return `${moneyAmount(dailyCents)} a day × ${days} ${days === 1 ? "day" : "days"}`;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+// "Your December": the heading of this month's rows.
+export function monthTitle(today: string): string {
+  return `Your ${MONTHS[Number(today.slice(5, 7)) - 1]}`;
+}
+
+// "$13.48 a day × 31 days": how the month's spending money is made. When the
+// month's pace was set on the 1st and today's pace is different (a paycheck
+// since then moved the estimate), it says so, so the two rows never look like
+// they disagree: "$13.48 a day × 31 days, your pace on Dec 1".
+export function spendingMoneyLine(dailyCents: number, days: number, setOn: string | null = null, todayPaceCents: number | null = null): string {
+  const line = cushionDaysLine(dailyCents, days);
+  return setOn !== null && todayPaceCents !== dailyCents ? `${line}, your pace on ${shortDate(setOn)}` : line;
+}
+
+// This month's spending money, when pay counted since the 1st raised the
+// pace from `paceFrom` (Dec 8): "$31.25 a day × 14 days from Dec 18", and
+// what the days before had, when anything: ", $68 before". Otherwise
+// spendingMoneyLine.
+export function monthSpendingLine(month: Pick<Rollover, "paceDailyCents" | "paceSetOn" | "paceFrom" | "daysInMonth" | "monthSpendingCents">, todayPaceCents: number | null): string {
+  if (month.paceFrom === null) return spendingMoneyLine(month.paceDailyCents, month.daysInMonth, month.paceSetOn, todayPaceCents);
+  const days = month.daysInMonth - Number(month.paceFrom.slice(8)) + 1;
+  const before = month.monthSpendingCents - month.paceDailyCents * days;
+  const line = `${cushionDaysLine(month.paceDailyCents, days)} from ${shortDate(month.paceFrom)}`;
+  return before > 0 ? `${line}, ${dollarsDown(before)} before` : line;
+}
+
+// "Left for 25 days".
+export function leftForDays(days: number): string {
+  return `Left for ${days} ${days === 1 ? "day" : "days"}`;
+}
+
+// What money from earlier this month did to the number, at most one line:
+// "Includes $12 you didn't spend this month", or "Lowered by $8 you spent
+// over pace this month". Null when it is under $5 or the number is not
+// this month's (the look-ahead lowered it, or there is no income).
+export function rolloverLine(plan: SafeToSpendPlan): string | null {
+  const rolled = plan.rollover?.rolledCents ?? 0;
+  if (plan.limitedBy !== "pace" || Math.abs(rolled) < ROLLOVER_NOTE_MIN_CENTS) return null;
+  return rolled > 0 ? `Includes ${dollarsDown(rolled)} you didn’t spend this month` : overspentLine(-rolled);
+}
+
+// "Lowered by $57 you spent over pace this month" (under $1: the cents).
+const overspentLine = (cents: number) => `Lowered by ${cents < 100 ? moneyAmount(cents) : dollarsDown(cents)} you spent over pace this month`;
+
+// Below this share of the month's pace, spending over it earlier this month
+// is what the headline names, not "From your pay" (audit, Dec 8: $4.97 a day
+// against a $13.48 pace, or $0, said "From your pay"). Open to tuning.
+export const OVERSPENT_HEADLINE_SHARE = 0.75;
+
+// The headline when spending over the pace earlier this month holds the
+// number down: a $0 number, or one under OVERSPENT_HEADLINE_SHARE of the
+// month's pace. Null otherwise.
+function overspentHeadline(plan: SafeToSpendPlan): string | null {
+  const month = plan.rollover;
+  if (plan.limitedBy !== "pace" || month === null || month.rolledCents >= 0) return null;
+  if (plan.dailyCents > 0 && plan.dailyCents >= OVERSPENT_HEADLINE_SHARE * month.paceDailyCents) return null;
+  return overspentLine(-month.rolledCents);
+}
 
 // "Your cash through Dec 18": the look-ahead's heading, to its tightest day.
 export function lookAheadTitle(through: string): string {
@@ -153,6 +290,20 @@ const GENERIC_FOUND = "Recurring payment";
 // Recurring payment").
 export function foundBillsLine(plan: SafeToSpendPlan): string | null {
   const names = [...new Set(plan.foundBills.map((bill) => bill.name))];
+  if (names.length === 0) return null;
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+const LONG_CADENCE_WORDS: Record<LongCadence, string> = {
+  quarterly: "every 3 months",
+  semiannual: "every 6 months",
+  annual: "a year",
+};
+
+// The bills every few months by name, with what each is and how often:
+// "Geico $600 a year and Spotify $36 every 6 months". Null when none.
+export function longBillsLine(plan: SafeToSpendPlan): string | null {
+  const names = plan.longBills.map((bill) => `${bill.name} ${moneyAmount(bill.amountCents)} ${LONG_CADENCE_WORDS[bill.cadence]}`);
   if (names.length === 0) return null;
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
@@ -188,6 +339,8 @@ export function protectingLine(plan: SafeToSpendPlan): string | null {
       return `Keeping ${moneyAmount(kept.amountCents)} for ${kept.name === GENERIC_FOUND ? "a payment" : kept.name} ${kept.date < plan.today ? "due" : "on"} ${shortDate(kept.date)}`;
     case "payday":
       return kept.date <= plan.today ? "Making your cash last until today’s pay comes in" : `Making your cash last until money comes in on ${shortDate(kept.date)}`;
+    case "on_hand":
+      return PLAN_COPY.onHand;
     default:
       // A bill already late is still owed: "Keeping $650 for rent due Dec 1".
       return `Keeping ${moneyAmount(kept.amountCents)} for ${BILL_COPY[kept.bill].label.toLowerCase()} ${kept.date < plan.today ? "due" : "on"} ${shortDate(kept.date)}`;
@@ -195,8 +348,11 @@ export function protectingLine(plan: SafeToSpendPlan): string | null {
 }
 
 // What the screen says about income when none is used: not found, or unknown.
-export function incomeLine(plan: SafeToSpendPlan): string {
-  return plan.incomeStatus === "read_failed" ? PLAN_COPY.payUnread : plan.incomeStatus === "reading" ? PLAN_COPY.payReading : PLAN_COPY.noPaycheck;
+// `asking`: a paycheck question is on the same screen.
+export function incomeLine(plan: SafeToSpendPlan, asking = false): string {
+  if (plan.incomeStatus === "read_failed") return PLAN_COPY.payUnread;
+  if (plan.incomeStatus === "reading") return PLAN_COPY.payReading;
+  return asking ? PLAN_COPY.answerBelow : PLAN_COPY.noPaycheck;
 }
 
 // A balance below $0, whatever limits the number: with bills over pay the
@@ -205,30 +361,129 @@ const overdrawn = (plan: SafeToSpendPlan) => plan.protecting?.kind === "overdraw
 // The pace is $0 because bills and savings take all the pay, or all but under
 // 30.4¢ a month (audit, Dec 6: 20¢ left said "From your pay" over $0).
 const overIncome = (plan: SafeToSpendPlan) => plan.incomeFound && plan.paceDailyCents === 0;
+// The least the student is sure of is $0 with nothing to pay (audit, Dec 8):
+// the pace is $0 because the income is, not because bills are more than it.
+const leastZero = (plan: SafeToSpendPlan) =>
+  plan.leastMonthlyCents === 0 && plan.billsMonthlyCents + plan.foundBillsMonthlyCents + plan.longBillsMonthlyCents + plan.savingsMonthlyCents === 0;
 
 // Under the number on Home and Your money: why it is what it is, in one line.
-export function planHeadline(plan: SafeToSpendPlan): string {
+export function planHeadline(plan: SafeToSpendPlan, asking = false): string {
   if (overdrawn(plan)) return PLAN_COPY.overdrawn;
-  if (plan.limitedBy === "no_income") return incomeLine(plan);
+  if (plan.limitedBy === "no_income") return incomeLine(plan, asking);
   if (plan.limitedBy === "safety") return protectingLine(plan) ?? PLAN_COPY.fromPay;
-  return overIncome(plan) || plan.leftMonthlyCents <= 0 ? PLAN_COPY.overIncome : PLAN_COPY.fromPay;
+  if (leastZero(plan)) return PLAN_COPY.leastZero;
+  if (overIncome(plan) || plan.leftMonthlyCents <= 0) return PLAN_COPY.overIncome;
+  // This month is priced at the pay found on the 1st (plan.ts, step 8): when
+  // that pay did not cover the bills, the number is $0 even if today's pay
+  // would (audit, Dec 8: simA, "From your pay" over $0).
+  if (plan.dailyCents === 0 && plan.rollover?.paceDailyCents === 0 && plan.rollover.paceFrom === null) return PLAN_COPY.overIncome;
+  // Spending over the pace or the cushion is what holds the number under
+  // the pace: say so, never "From your pay" (Dec 8: not over a $0 either).
+  return overspentHeadline(plan) ?? cushionLine(plan) ?? PLAN_COPY.fromPay;
 }
 
 // At most three short notes under How it adds up (ruthless brevity).
-export function planNotes(plan: SafeToSpendPlan): string[] {
+export function planNotes(plan: SafeToSpendPlan, asking = false): string[] {
   const notes: string[] = [];
   // With no income used, the number is $0 and the headline says why; an
   // overdrawn balance takes the headline, so the income line is a note.
-  if (overdrawn(plan) && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
+  if (overdrawn(plan) && plan.limitedBy === "no_income") notes.push(incomeLine(plan, asking));
   // Overdrawn with bills over pay: the headline says the first, a note the second.
-  if (overdrawn(plan) && overIncome(plan)) notes.push(PLAN_COPY.overIncome);
-  if (plan.incomeFound) notes.push(PLAN_COPY.lowestPay);
+  if (overdrawn(plan) && overIncome(plan)) notes.push(leastZero(plan) ? PLAN_COPY.leastZero : PLAN_COPY.overIncome);
+  // A paycheck on a schedule is counted low; the least the student is sure
+  // of is their own number, so its note is Ben's line instead (Dec 7).
+  if (plan.streams.length > 0) notes.push(PLAN_COPY.lowPay);
+  else if (plan.leastMonthlyCents !== null) notes.push(PLAN_COPY.leastNote);
+  // The cushion line, unless the headline already says it.
+  const cushion = cushionLine(plan);
+  if (cushion !== null && planHeadline(plan, asking) !== cushion) notes.push(cushion);
   // With a $0 pace no cash is spending money, so "extra" cash says nothing.
   if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS && !overIncome(plan)) {
     notes.push(extraCashNote(plan.beyondCushionCents));
   }
-  if (plan.overPaceCents !== null && plan.overPaceCents >= OVER_PACE_MIN_CENTS) {
-    notes.push(`${dollarsDown(plan.overPaceCents)} over pace this month`);
-  }
+  // Replaces "$X over pace this month" (Ben, Dec 7): the rollover already
+  // takes overspending off the days left, so the line says what it did.
+  const rolled = overIncome(plan) ? null : rolloverLine(plan);
+  if (rolled && rolled !== planHeadline(plan, asking)) notes.push(rolled);
   return notes.slice(0, 3);
+}
+
+// Income that is honest about uncertainty (Dec 7, phase 3). Ruthless
+// brevity: every screen line is here, and the question and its helper are
+// Ben's words.
+export const INCOME_COPY = {
+  leastTitle: "What’s the least you’re sure you’ll make in a month?",
+  leastExtra: "If you make more, it’s extra.",
+  average: "Average a month",
+  lowest: "Lowest month",
+  leastLabel: "Least a month",
+  // Home, with money in but no set payday and no answer yet.
+  promptTitle: "No set payday?",
+  promptBody: "Tell us the least you’re sure you’ll make in a month.",
+  promptAction: "Answer",
+  // The same card once the average falls below the saved answer (Dec 8).
+  promptUpdate: "Update",
+  confirmTitle: "Is this your paycheck?",
+  frequencyTitle: "New job? How often are you paid?",
+  yes: "Yes",
+  no: "No",
+} as const;
+
+// Profile, "Paychecks you answered" (Dec 8): each answer about a payer, with
+// Undo, so a No is never forever. Short on purpose.
+export const ANSWERED_COPY = {
+  title: "Paychecks you answered",
+  none: "Nothing answered yet.",
+  // A payer today's reading no longer shows (names are never stored).
+  unknownPayer: "A payer not seen lately",
+  yes: "Your paycheck",
+  no: "Not your paycheck",
+  undo: "Undo",
+  undone: "Undone. We’ll ask again when we see it.",
+} as const;
+
+// What the student said, in a word or two: "Not your paycheck", "Every two weeks".
+export function answeredLine(answer: "yes" | "no" | "weekly" | "biweekly" | "semimonthly" | "monthly" | "not_sure"): string {
+  return answer === "yes" ? ANSWERED_COPY.yes : answer === "no" ? ANSWERED_COPY.no : FREQUENCY_LABELS[answer];
+}
+
+// How often a new job pays, as the student picks it.
+export const FREQUENCY_LABELS: Record<"weekly" | "biweekly" | "semimonthly" | "monthly" | "not_sure", string> = {
+  weekly: "Every week",
+  biweekly: "Every two weeks",
+  semimonthly: "Twice a month",
+  monthly: "Once a month",
+  not_sure: "Not sure",
+};
+
+// "Last 3 months", the months the average and lowest are over.
+export function irregularMonthsLine(months: number): string {
+  return months === 1 ? "Last month" : `Last ${months} months`;
+}
+
+// The helper when the answer is above the average (Ben, Dec 7: cap it there).
+export function aboveAverageLine(averageCents: number): string {
+  return `That’s more than your average. Enter ${moneyAmount(averageCents)} or less.`;
+}
+
+// What was saved, said where the question was, with focus on it (Dec 8):
+// "Saved: Campus Cafe is your paycheck.", "Saved: Acme, every two weeks."
+export function savedAnswerLine(name: string, answer: "yes" | "no" | "weekly" | "biweekly" | "semimonthly" | "monthly" | "not_sure"): string {
+  if (answer === "yes") return `Saved: ${name} is your paycheck.`;
+  if (answer === "no") return `Saved: ${name} is not your paycheck.`;
+  if (answer === "not_sure") return `Saved: we’ll learn how often ${name} pays.`;
+  return `Saved: ${name}, ${FREQUENCY_LABELS[answer].toLowerCase()}.`;
+}
+
+// "No set payday?" once the 3-month average is below the saved answer
+// (Dec 8): the average is what counts until the student updates it.
+export function averageBelowLine(averageCents: number): string {
+  return `Your average is now ${moneyAmount(averageCents)} a month. Update the least you make?`;
+}
+
+// "Campus Cafe, $500 every two weeks" (Is this your paycheck?), or "Campus
+// Cafe, $500 on Dec 4" (New job?).
+export function paycheckLine(question: { kind: "confirm"; name: string; amountCents: number; cadence: PayCadence } | { kind: "frequency"; name: string; amountCents: number; date: string }): string {
+  const amount = moneyAmount(question.amountCents);
+  return question.kind === "confirm" ? `${question.name}, ${amount} ${CADENCE_WORDS[question.cadence]}` : `${question.name}, ${amount} on ${shortDate(question.date)}`;
 }

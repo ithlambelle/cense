@@ -14,7 +14,7 @@ import { SENSITIVE } from "@/lib/analytics";
 import { markBudgetChecked, readBankFindings, type BankFindingsData } from "@/lib/api-client/safe-to-spend";
 import { monthName } from "@/lib/budget/lines";
 import { moneyAmount } from "@/lib/money";
-import { ROUTES, safeToSpendSetupPath, signInPath } from "@/lib/routes";
+import { ROUTES, safeToSpendIncomePath, safeToSpendSetupPath, signInPath } from "@/lib/routes";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { cn } from "@/lib/utils";
 
@@ -44,7 +44,9 @@ type Findings = BankFindingsData["findings"];
 type LastMonth = NonNullable<BankFindingsData["lastMonth"]>;
 type State =
   | { kind: "reading" }
-  | { kind: "found"; findings: Findings; lastMonth: LastMonth | null }
+  // asksIncome: money comes in with no set payday and the least the student
+  // makes is not answered yet, so Looks right asks it first (Dec 7).
+  | { kind: "found"; findings: Findings; lastMonth: LastMonth | null; asksIncome: boolean }
   // The bank has sent too little history to answer from (a just-opened
   // account, or Plaid still sending it): the questions instead.
   | { kind: "thin" }
@@ -115,7 +117,8 @@ export function ReadingView() {
         return setState({ kind: "failed", message: outcome.message });
       }
       if (!outcome.data.enoughHistory && !outcome.data.safeToSpend.answered) return setState({ kind: "thin" });
-      setState({ kind: "found", findings: outcome.data.findings, lastMonth: outcome.data.lastMonth });
+      const income = outcome.data.safeToSpend.income;
+      setState({ kind: "found", findings: outcome.data.findings, lastMonth: outcome.data.lastMonth, asksIncome: Boolean(income?.irregular) && income?.leastMonthlyCents === null });
     });
     return () => {
       live = false;
@@ -133,7 +136,8 @@ export function ReadingView() {
 
   const done = state.kind === "found" && landed >= total;
 
-  // Saved, then Pick a goal (Demo Day step 4), and stays pending while it
+  // Saved, then Pick a goal (Demo Day step 4; the least the student makes
+  // first when they have no set payday, Dec 7), and stays pending while it
   // loads. The check is a note for Home's next step, not something the
   // student is waiting on, so a failed save is logged and they go on anyway.
   // Replace: the reading is done, so Back never returns to it.
@@ -144,7 +148,8 @@ export function ReadingView() {
     if (!isMounted()) return;
     if (outcome.kind === "signed-out") return router.replace(signInPath(ROUTES.safeToSpendReading));
     if (outcome.kind === "failed") console.warn(JSON.stringify({ event: "budget_check_save_failed", code: outcome.code ?? null }));
-    router.replace(ROUTES.startGoal);
+    // With no set payday, the least the student makes comes first, then Pick a goal (Dec 7).
+    router.replace(state.kind === "found" && state.asksIncome ? safeToSpendIncomePath("reading") : ROUTES.startGoal);
   }
   // One star per fifth of the rows, the last one when everything has landed.
   const lit = done ? STARS : total ? Math.min(STARS - 1, Math.floor((landed / total) * STARS)) : 0;

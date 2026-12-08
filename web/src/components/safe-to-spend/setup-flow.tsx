@@ -20,7 +20,7 @@ import {
   type BillAnswer,
 } from "@/lib/api-client/safe-to-spend";
 import { centsToInput } from "@/lib/money";
-import { ROUTES, safeToSpendSetupPath, signInPath } from "@/lib/routes";
+import { ROUTES, safeToSpendIncomePath, safeToSpendSetupPath, signInPath } from "@/lib/routes";
 import { parseDay } from "@/lib/api-client/reminder-setup";
 import {
   BILLS,
@@ -168,8 +168,11 @@ export function SetupFlow({
     if (!isMounted()) return;
     if (result.kind === "ok") {
       // Home, where the number now shows, or back to Profile when opened from
-      // there. Replace, so Back does not reopen this step.
-      router.replace(fromAccount ? ROUTES.settings : ROUTES.home);
+      // there. With money in but no set payday, the least the student makes
+      // is the last question first, so Budget answers can change it too
+      // (Dec 7). Replace, so Back does not reopen this step.
+      const asksIncome = Boolean(result.data.income?.irregular);
+      router.replace(asksIncome ? safeToSpendIncomePath(fromAccount ? "account" : "home") : fromAccount ? ROUTES.settings : ROUTES.home);
       router.refresh();
       return;
     }

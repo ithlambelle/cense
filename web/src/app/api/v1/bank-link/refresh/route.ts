@@ -6,6 +6,7 @@ import { bankChoiceSchema } from "@/lib/api/safe-to-spend";
 import { getAccounts, updateItemWebhook, itemAlreadyGone, needsReconnect } from "@/lib/plaid/client";
 import { plaidConfig, type PlaidConfig } from "@/lib/plaid/config";
 import { fillCardDueDays } from "@/lib/plaid/liabilities";
+import { refreshLongBills } from "@/lib/plaid/long-bills";
 import { bankUnreachable, NO_STORE, notLinked, reconnectNeeded, relinkNeeded, safeToSpendOff } from "@/lib/plaid/responses";
 import { loadSafeToSpend, markLinkStatus, readAccessTokens, saveBalances, type StoredItem } from "@/lib/plaid/store";
 import { syncStudentTransactions } from "@/lib/plaid/transactions";
@@ -119,6 +120,10 @@ export async function POST(request: Request): Promise<Response> {
     if (failed?.kind === "database") return databaseError(failed.operation, failed.error);
     return bankUnreachable();
   }
+
+  // Bills every 3, 6 or 12 months from 2 years of history (Dec 7): at most
+  // once a day, here after a sync rather than on Home. Best effort.
+  await refreshLongBills(student);
 
   const loaded = await loadSafeToSpend(student);
   if (!loaded.ok) return databaseError("safe_to_spend_read", loaded.error);

@@ -1,6 +1,8 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
+
+import { parseTokenKey } from "@/lib/plaid/token-box";
 
 // The subset of the private US-14 transaction projection used by detection.
 export type RecurringTransaction = {
@@ -28,8 +30,9 @@ export type RecurringCandidate = {
   // (payAmounts).
   amountCents: number;
   // Bills: the smallest amount matched (never under 70% of amountCents).
-  // Income: the lowest recent regular paycheck (payAmounts), what safe to
-  // spend counts.
+  // Income: what safe to spend counts, a low recent paycheck (payAmounts:
+  // the second lowest of the last two months, or the lowest with fewer than
+  // four paychecks).
   lowestCents: number;
   // Plaid's detailed category of the latest payment, when it has one: safe
   // to spend v2 leaves out a found bill the student already answered for
@@ -37,6 +40,10 @@ export type RecurringCandidate = {
   categoryDetailed?: string;
   nextDate: string;
   occurrences: number;
+  // Income read with lenientIncome only: how many days from its scheduled
+  // payday this student's paychecks have been landing (landsDays): −2 is two
+  // days early (an early-pay bank). Left out when 0.
+  landsDays?: number;
 } & (
   | { cadence: "weekly" | "biweekly" }
   // paydayDay: the day of the month it is paid, or "last" when every
@@ -147,6 +154,32 @@ export function payerFromLine(line: string): string | undefined {
   return rest.replace(/\s/g, "").length >= 3 ? rest : undefined;
 }
 
+// A payer's key (and every candidate's): an HMAC of its identity (the
+// account it lands in or leaves from, money in or out, and the payer's name),
+// never a plain SHA-256 (audit, Dec 8: the key is stored in paycheck_answers,
+// and a plain hash of an account id and a payer's name can be confirmed by
+// hashing guesses). The HMAC's secret is derived from PLAID_TOKEN_KEY, the
+// server's 32-byte key that seals Plaid tokens (token-box.ts), with a fixed
+// label, so there is no new secret to manage and the key never leaves the
+// server: HMAC-SHA256(PLAID_TOKEN_KEY, PAYER_KEY_LABEL). Changing
+// PLAID_TOKEN_KEY already means every student links again; it also makes
+// saved answers unmatched, so they are asked again. Without PLAID_TOKEN_KEY
+// (tests, or safe to spend off: plaidConfig needs it) the label alone is the
+// secret.
+const PAYER_KEY_LABEL = "cense payer key v1";
+let payerSecret: { from: string | undefined; secret: Buffer } | null = null;
+function payerKeySecret(): Buffer {
+  const from = process.env.PLAID_TOKEN_KEY;
+  if (payerSecret && payerSecret.from === from) return payerSecret.secret;
+  const key = parseTokenKey(from);
+  const secret = key ? createHmac("sha256", key).update(PAYER_KEY_LABEL).digest() : Buffer.from(PAYER_KEY_LABEL);
+  payerSecret = { from, secret };
+  return secret;
+}
+export function payerKey(identity: string): string {
+  return createHmac("sha256", payerKeySecret()).update(identity).digest("hex");
+}
+
 function iso(day: number): string {
   return new Date(day * DAY).toISOString().slice(0, 10);
 }
@@ -167,18 +200,75 @@ function plusMonths(day: number, months: number): number {
   return anchor.getTime() / DAY;
 }
 
-// Call once per student with posted USD rows. This produces suggestions, not
-// confirmed bills. Requiring three observations deliberately leaves annual
-// and other poorly evidenced streams unclassified in a 180-day window.
-export function detectRecurringTransactions(
-  rows: readonly RecurringTransaction[],
-  asOf: string,
-  options: DetectOptions = {},
-): RecurringCandidate[] {
+// A payroll cue (Ben, Dec 7: ask "Is this your paycheck?" after 2 paychecks
+// only with one): the bank line says payroll or direct deposit, or Plaid
+// files it as wages. Plaid's own words for it vary by bank: "PAYROLL",
+// "DIR DEP", "DIRECT DEP" (and DIRECT DEPOSIT). INCOME_SALARY is not in
+// Plaid's taxonomy today; kept in case.
+//
+// Narrowed (audit, Dec 8), because a false "Is this your paycheck?" is a
+// student being asked about an aid refund: PPD is no cue (it is the ACH code
+// for any company's deposit: aid refunds, insurance claims, a parent's bank
+// transfer, an Amazon refund all carry it); a line that says refund, claim,
+// reimburse, rebate, return, reversal, adjustment, interest or tax is never
+// pay, whatever the category; and a deposit under PAYROLL_MIN_CENTS ($50) is
+// never asked about.
+// Which cue a row has, so analytics can say which one led to a "No" (Ben:
+// "if we get a bunch of no answers, we need to edit"); null for none.
+const PAYROLL_LINE = /\b(?:payroll|dir\.? ?dep|direct ?dep)/i;
+const NOT_PAY_LINE = /\b(?:refunds?|refunded|claims?|reimb\w*|rebates?|returns?|returned|reversal|revers(?:e|ed)|adj(?:ustment)?s?|interest|tax\w*)\b/i;
+const PAYROLL_CATEGORIES = new Set(["INCOME_WAGES", "INCOME_SALARY"]);
+export const PAYROLL_MIN_CENTS = 5_000;
+export type PayrollCue = "bank_line" | "category" | "both";
+export function payrollCue(row: Pick<RecurringTransaction, "merchant_name" | "description" | "category_detailed" | "amount_cents">): PayrollCue | null {
+  const text = `${row.merchant_name ?? ""} ${row.description ?? ""}`;
+  if (!(Math.abs(row.amount_cents) >= PAYROLL_MIN_CENTS) || NOT_PAY_LINE.test(text)) return null;
+  const category = PAYROLL_CATEGORIES.has(row.category_detailed ?? "");
+  const line = PAYROLL_LINE.test(text);
+  return category && line ? "both" : category ? "category" : line ? "bank_line" : null;
+}
+
+// A payer named only by the bank line, as a name to show: "campus cafe" is
+// "Campus Cafe" (audit, Dec 8: "Is this your paycheck? Deposit, $300" named
+// no one).
+const lineName = (payer: string) => payer.split(" ").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ").slice(0, 60);
+
+type Observation = { day: number; amount: number; name: string; detail: string | null; cue: PayrollCue | null };
+type Group = { kind: RecurringCandidate["kind"]; familySupport: boolean; unnamed: boolean; accountId: string; observations: Observation[] };
+
+// Money in from one payer the detector reads as income (the same rows it
+// would find pay in: never the student's own money moving, a cash-out,
+// interest it is not handed, or a bank), each deposit with its date and
+// whether its bank line has a payroll cue. key is the detector's own key for
+// the payer (a stream it later finds from them has the same key), null for
+// money in with no name (grouped by amount, never asked about by name).
+// For safe to spend v2.1 (Dec 7): monthly totals for irregular income, and
+// "Is this your paycheck?" after 2 paychecks.
+export type IncomeGroup = {
+  key: string | null;
+  name: string;
+  familySupport: boolean;
+  accountId: string;
+  deposits: { date: string; amountCents: number; cue: PayrollCue | null }[];
+};
+
+export function incomeGroups(rows: readonly RecurringTransaction[], asOf: string): IncomeGroup[] {
   const today = dayOf(asOf);
   if (today === null) throw new RangeError("Expected a valid YYYY-MM-DD date");
-  type Observation = { day: number; amount: number; name: string; detail: string | null };
-  type Group = { kind: RecurringCandidate["kind"]; familySupport: boolean; unnamed: boolean; accountId: string; observations: Observation[] };
+  return [...readGroups(rows, today)]
+    .filter(([, group]) => group.kind === "income")
+    .map(([identity, group]) => ({
+      key: group.unnamed ? null : payerKey(identity),
+      name: group.observations[group.observations.length - 1].name,
+      familySupport: group.familySupport,
+      accountId: group.accountId,
+      deposits: [...group.observations].sort((a, b) => a.day - b.day).map(({ day, amount, cue }) => ({ date: iso(day), amountCents: amount, cue })),
+    }));
+}
+
+// Every row read once into its group: the detector's whole reading of who
+// paid whom, before any schedule is looked for.
+function readGroups(rows: readonly RecurringTransaction[], today: number): Map<string, Group> {
   const groups = new Map<string, Group>();
   const transfers = new Map<number, Map<number, Set<string>>>();
   for (const row of rows) {
@@ -247,25 +337,39 @@ export function detectRecurringTransactions(
     }
     if (!merchant && !transferParty && kind === "bill" && !loan) continue;
     seen.add(row.transaction_id);
-    const transferName = kind === "income" ? "Family support" : "Recurring payment";
-    const name = transferParty && transferParty !== merchant ? transferName : merchant ||
-      (loan ?? (deposit ? "Deposit" : "Income"));
     // Pay with no merchant name is often named only by the bank's line
     // ("BOSTONUNIVERSITY - Payroll Deposit DEPOSIT"). Grouped by amount, a raise
     // split one job into two groups and the old one looked like it had stopped
     // (bench of #191, Dec 7: $0 for a student paid $500 then $800). The line's
-    // payer keeps every paycheck in one group; a generic line ("DIRECT DEPOSIT")
-    // still groups by amount.
+    // payer keeps every paycheck in one group, and names it (Dec 8); a generic
+    // line ("DIRECT DEPOSIT") still groups by amount, as "Deposit" or "Income".
     const linePayer = kind === "income" && !merchant && !transferParty ? payerFromLine(description) : undefined;
+    const transferName = kind === "income" ? "Family support" : "Recurring payment";
+    const name = transferParty && transferParty !== merchant ? transferName : merchant ||
+      (loan ?? (linePayer ? lineName(linePayer) : deposit ? "Deposit" : "Income"));
     const knownSource = transferParty || merchant || linePayer;
     const source = knownSource ? knownSource.normalize("NFKC").toLowerCase() : detail ?? row.category;
     const unnamed = !knownSource;
     const identity = JSON.stringify([row.account_id, kind, source, ...(unnamed || familySupport ? [unnamed, familySupport] : [])]);
     const group = groups.get(identity) ?? { kind, familySupport, unnamed, accountId: row.account_id, observations: [] };
-    group.observations.push({ day, amount, name, detail: detail ?? null });
+    group.observations.push({ day, amount, name, detail: detail ?? null, cue: kind === "income" ? payrollCue(row) : null });
     groups.set(identity, group);
   }
 
+  return groups;
+}
+
+// Call once per student with posted USD rows. This produces suggestions, not
+// confirmed bills. Requiring three observations deliberately leaves annual
+// and other poorly evidenced streams unclassified in a 180-day window.
+export function detectRecurringTransactions(
+  rows: readonly RecurringTransaction[],
+  asOf: string,
+  options: DetectOptions = {},
+): RecurringCandidate[] {
+  const today = dayOf(asOf);
+  if (today === null) throw new RangeError("Expected a valid YYYY-MM-DD date");
+  const groups = readGroups(rows, today);
   const candidates: RecurringCandidate[] = [];
   for (const [identity, { kind, familySupport, unnamed, accountId, observations }] of groups) {
     const bands: Observation[][] = [];
@@ -284,7 +388,9 @@ export function detectRecurringTransactions(
       const streams = lenient ? splitPaydays(band) : [band];
       for (const [index, stream] of streams.entries()) {
         const candidate = estimateCandidate(streams.length > 1 ? JSON.stringify([key, index]) : key, kind, familySupport, stream, today, lenient);
-        if (candidate) candidates.push({ ...candidate, accountId });
+        if (!candidate) continue;
+        const lands = lenient ? landsDays(candidate, stream) : 0;
+        candidates.push({ ...candidate, accountId, ...(lands === 0 ? {} : { landsDays: lands }) });
       }
     }
   }
@@ -393,7 +499,7 @@ function nextMonthlyPayday(last: number, paydayDay: Payday): number {
   return payday(month + 1, paydayDay);
 }
 
-type Observed = { day: number; amount: number; name: string; detail: string | null };
+type Observed = Observation;
 
 function median(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -440,6 +546,48 @@ function splitPaydays(observations: readonly Observed[]): Observed[][] {
   return streams;
 }
 
+// When pay lands (Ben, Dec 7: learn each student's usual arrival day, since
+// early-pay banks post 1 to 2 days early, and expect pay then; never call a
+// paycheck late). From the last LANDS_PAYCHECKS paychecks within
+// LANDS_MAX_DAYS of a scheduled payday, the latest any of them landed,
+// relative to its payday: all four 2 days early is −2; three early and one on
+// the day is 0. The latest, not the usual, so pay is never expected before it
+// has been coming: one paycheck on time keeps the schedule. A Friday paid for
+// a weekend payday counts as on the day (offsetFrom), so the payday the walk
+// moves is never earlier than the student's bank has posted it. Fewer than
+// three such paychecks: 0, the schedule as it is.
+const LANDS_PAYCHECKS = 4;
+const LANDS_MAX_DAYS = 3;
+
+// How many days from its nearest scheduled payday a paycheck posted on `day` landed.
+function landedOffset(estimate: Estimate, day: number): number {
+  const next = dayOf(estimate.nextDate)!;
+  if (estimate.cadence === "weekly" || estimate.cadence === "biweekly") {
+    const step = estimate.cadence === "weekly" ? 7 : 14;
+    return day - (next - Math.round((next - day) / step) * step);
+  }
+  const anchors: Payday[] =
+    "paydayDays" in estimate ? [...estimate.paydayDays] : [("paydayDay" in estimate ? estimate.paydayDay : undefined) ?? dayOfMonth(next)];
+  let best = Infinity;
+  for (const month of [monthOf(day) - 1, monthOf(day), monthOf(day) + 1]) {
+    for (const anchor of anchors) {
+      const offset = offsetFrom(day, payday(month, anchor));
+      if (Math.abs(offset) < Math.abs(best)) best = offset;
+    }
+  }
+  return best;
+}
+
+function landsDays(estimate: Estimate, observations: readonly Observed[]): number {
+  if (estimate.kind !== "income") return 0;
+  const offsets = [...observations]
+    .sort((a, b) => a.day - b.day)
+    .map(({ day }) => landedOffset(estimate, day))
+    .filter((offset) => Math.abs(offset) <= LANDS_MAX_DAYS)
+    .slice(-LANDS_PAYCHECKS);
+  return offsets.length < 3 ? 0 : Math.max(...offsets);
+}
+
 function estimateCandidate(
   identity: string,
   kind: RecurringCandidate["kind"],
@@ -454,16 +602,28 @@ function estimateCandidate(
     (lenientIncome ? lenientEstimate(identity, kind, familySupport, observations, today) : undefined);
 }
 
-// What a paycheck is (income only): from the recent paychecks (the last
-// RECENT_PAY_DAYS before the latest, at least the last three), leaving out
-// any under half their median (a partial paycheck, a reimbursement), the
-// median is the typical paycheck and the lowest is what safe to spend counts.
-// Recent, so a raise or a cut moves it within two months, and the $95 weeks
-// before a job's hours went up are not what is counted in December. The
-// latest paycheck is never left out: a lower latest one may be a cut, and
-// counting it is the safe side.
+// What a paycheck is (income only), from the recent paychecks: the last
+// RECENT_PAY_DAYS before the latest, at least the last three.
+//
+// Why 62 days: about two months. Long enough to hold 4 to 5 every-two-weeks
+// or 8 to 9 weekly paychecks, so one odd week (a shift missed, a short
+// holiday week) is not the whole picture. Short enough that a raise or a cut
+// shows within two months, and old hours drop out: the $95 weeks before a
+// campus job's hours went up are not what is counted in December. Monthly pay
+// has only 2 paychecks in 62 days (3 with the at-least-three rule), too few
+// to leave one out, so it is counted at the lowest.
+//
+// Any paycheck under half the recent median is left out (a partial paycheck,
+// a reimbursement), never the latest. The median of the rest is the typical
+// paycheck (amountCents). What safe to spend counts (lowestCents, Ben, Dec 7):
+// with at least SECOND_LOWEST_MIN paychecks, the second lowest, so one odd
+// week is not budgeted as the norm; with fewer, the lowest. Never above the
+// median. A latest paycheck under half the median is a sharp drop (a cut, or
+// hours gone): it is counted at once, as before, since counting it is the
+// safe side, and waiting for a second one would budget pay that stopped.
 const RECENT_PAY_DAYS = 62;
 const LOW_PAY_SHARE = 0.5;
+const SECOND_LOWEST_MIN = 4;
 
 function payAmounts(observations: readonly Observed[]): { amountCents: number; lowestCents: number } {
   const last = observations[observations.length - 1];
@@ -471,7 +631,10 @@ function payAmounts(observations: readonly Observed[]): { amountCents: number; l
   if (recent.length < 3) recent = observations.slice(-3);
   const typical = median(recent.map(({ amount }) => amount));
   const regular = recent.filter((observation) => observation === last || observation.amount >= typical * LOW_PAY_SHARE).map(({ amount }) => amount);
-  return { amountCents: median(regular), lowestCents: Math.min(...regular) };
+  const sorted = [...regular].sort((a, b) => a - b);
+  const amountCents = median(regular);
+  const counted = last.amount < typical * LOW_PAY_SHARE ? last.amount : sorted.length >= SECOND_LOWEST_MIN ? sorted[1] : sorted[0];
+  return { amountCents, lowestCents: Math.min(counted, amountCents) };
 }
 
 // Utilities that follow use (the electric bill is $60 in May and $190 in
@@ -506,7 +669,7 @@ function candidateBase(identity: string, kind: RecurringCandidate["kind"], famil
   if (share !== null && !variable && amounts.some((amount) => Math.abs(amount - typical) > Math.max(50, typical * share))) return;
   const pay = kind === "income" ? payAmounts(observations) : variable ? variableBill(observations) : { amountCents: typical, lowestCents: amounts[0] };
   return {
-    key: createHash("sha256").update(identity).digest("hex"),
+    key: payerKey(identity),
     name: last.name, kind, ...pay, occurrences: observations.length,
     ...(familySupport ? { familySupport: true } as const : {}),
     ...(last.detail ? { categoryDetailed: last.detail } : {}),

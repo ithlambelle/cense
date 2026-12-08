@@ -20,6 +20,7 @@ import {
   safeToSpendOff,
 } from "@/lib/plaid/responses";
 import { loadSafeToSpend, readAccessTokens, saveBalances, saveBankLink } from "@/lib/plaid/store";
+import { refreshLongBills } from "@/lib/plaid/long-bills";
 import { syncStudentTransactions } from "@/lib/plaid/transactions";
 import { removeBankLinksForStudent } from "@/lib/plaid/unlink";
 import { balanceRows } from "@/lib/safe-to-spend/compute";
@@ -172,6 +173,9 @@ export async function POST(request: Request): Promise<Response> {
   // refresh: a failed sync never stops the link, and the next refresh retries.
   const synced = await syncStudentTransactions(student, config, { itemId, accessToken });
   if (synced.kind !== "synced") console.error(JSON.stringify({ event: "plaid_transactions_sync_failed", kind: synced.kind, code: synced.kind === "database" ? synced.code : undefined }));
+  // A new bank's history has just arrived: find its bills every 3, 6 or 12
+  // months now, not tomorrow (Dec 7). Best effort, as the sync is.
+  if (synced.kind === "synced") await refreshLongBills(student, { force: true });
 
   const loaded = await loadSafeToSpend(student);
   if (!loaded.ok) return databaseError("safe_to_spend_read", loaded.error);

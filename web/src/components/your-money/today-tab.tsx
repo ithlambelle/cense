@@ -7,6 +7,8 @@
 // (PUT /safe-to-spend/answers). Disconnect lives on Accounts (E4), not here.
 import Link from "next/link";
 import { BankUpdateNotice } from "@/components/safe-to-spend/bank-update-notice";
+import { PlanHeadline } from "@/components/safe-to-spend/bill-cushion-info";
+import { IncomeQuestion } from "@/components/safe-to-spend/income-question";
 import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -21,7 +23,7 @@ import { parseAmount, refreshBank, saveSafeToSpendAnswers, type SafeToSpendData 
 import { cardNameLine, cardsTotalLine, ordinalDay, YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
-import { BILL_COPY, foundBillsLine, PLAN_COPY, planHeadline, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
+import { BILL_COPY, foundBillsLine, PLAN_COPY, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 import { billTimesDue, computeSafeToSpend, noneCounted, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useNow } from "@/lib/use-now";
@@ -198,14 +200,17 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
         label={YOUR_MONEY_COPY.todayLabel}
         amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(dailyCents)}
         unit={broken ? undefined : " a day"}
-        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : noneCounted(data.accounts) ? <NoneCounted /> : plan ? planHeadline(plan) : `For the next ${sum.days} days`}
+        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : noneCounted(data.accounts) ? <NoneCounted /> : plan ? <PlanHeadline plan={plan} asking={Boolean(data.income?.paycheckQuestion)} /> : `For the next ${sum.days} days`}
         // Home's label: the time when read today, the day when not.
         right={broken ? null : <span suppressHydrationWarning>{now && data.refreshedAt ? updatedLabel(data.refreshedAt, now) : ""}</span>}
       >
         {/* The same sum as the number, as the student types. Closed at $0
             too: the rows below already show the working open. */}
-        {broken ? null : <HowItAddsUp sum={sum} cardCount={cards.length} bills={current.bills} today={today} openAtZero={false} plan={plan} />}
+        {broken ? null : <HowItAddsUp sum={sum} cardCount={cards.length} bills={current.bills} today={today} openAtZero={false} plan={plan} asking={Boolean(data.income?.paycheckQuestion)} />}
       </MoneyHero>
+      {/* One question about income at most (Dec 7), as on Home; above the
+          tabs, never between them and their content (design review, Dec 8). */}
+      {!broken && data.income ? <IncomeQuestion income={data.income} place="your_money" /> : null}
       <MoneyTabs active="today" />
 
       <section aria-labelledby="from-bank" className="flex flex-col gap-2">

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { GOAL_PRESETS } from "./goals/presets";
 import { NEXT_STEP_IDS } from "./home/next-step";
 import { PENNY_ANSWER_IDS } from "./penny/answers";
+import { PAYCHECK_ANSWERS } from "./safe-to-spend/income-questions";
 
 // The tracking plan: every analytics event Cense sends, the question it
 // answers, who owns it, the plan version it arrived in, and the only
@@ -23,11 +24,18 @@ import { PENNY_ANSWER_IDS } from "./penny/answers";
 // reminder job, an email's unsubscribe link).
 
 // Bump when an event or property is added, changed or removed.
-export const TRACKING_PLAN_VERSION = 8;
+export const TRACKING_PLAN_VERSION = 9;
 
 const cardId = z.string().regex(/^[a-z0-9-]{1,100}$/);
 const fitTier = z.enum(["likely_fit", "stretch", "not_yet"]);
 // The kinds of reminder email (reminders.kind).
+// Safe to spend v2.1 (Dec 7): which question about a payer, where it was
+// shown, and which payroll cue in the bank led to it, so a cue that draws
+// "No" answers can be tightened (Ben: "if we get a bunch of no answers, we
+// need to edit"). Never the payer, an amount or a date.
+const paycheckQuestion = z.enum(["confirm", "frequency"]);
+const paycheckPlace = z.enum(["home", "your_money"]);
+const payrollCue = z.enum(["bank_line", "category", "both"]);
 const reminderKind = z.enum(["statement_closing", "payment_due", "check_autopay", "reapply", "heard_back", "letter_check"]);
 
 // The answer fields the quiz asks about, in order (a test keeps this in step
@@ -246,6 +254,32 @@ export const EVENTS = {
     owner: "Ben",
     addedIn: 8,
     properties: z.strictObject({ step: z.enum(NEXT_STEP_IDS) }),
+  },
+  paycheck_question_viewed: {
+    question:
+      "Safe to spend v2.1: how often is a student asked about a payer, Is this your paycheck? (confirm, after 2 deposits) or New job? How often are you paid? (frequency, after 1), where, and on which payroll cue? The denominator for the No rate: sent once per question a day on a device, wherever it is seen first (Dec 8), never per screen or visit. Never the payer or an amount.",
+    owner: "Ben",
+    addedIn: 9,
+    properties: z.strictObject({ question: paycheckQuestion, place: paycheckPlace, cue: payrollCue }),
+  },
+  paycheck_question_answered: {
+    question:
+      "Safe to spend v2.1: what do students answer about a payer? A No to confirm is a false positive: past about 20% of the first 100 asks, the cue needs tightening (proposal, Dec 7). Never the payer or an amount.",
+    owner: "Ben",
+    addedIn: 9,
+    ledger: "paycheck_answers",
+    properties: z.strictObject({ question: paycheckQuestion, answer: z.enum(PAYCHECK_ANSWERS), place: paycheckPlace, cue: payrollCue }),
+  },
+  least_income_saved: {
+    question:
+      "Safe to spend v2.1: do students with no set payday answer the least they're sure to make, from where, and do they keep the lowest month Cense filled in, go lower or go higher (up to the average)? Never the amount.",
+    owner: "Ben",
+    addedIn: 9,
+    ledger: "income_answers",
+    properties: z.strictObject({
+      source: z.enum(["reading", "budget_answers", "home"]),
+      amount: z.enum(["lowest_month", "below_lowest", "above_lowest"]),
+    }),
   },
 } satisfies Record<string, CatalogEntry>;
 

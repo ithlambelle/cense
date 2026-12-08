@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh: vi.fn() }) }));
+
+const saveSafeToSpendAnswers = vi.fn();
+vi.mock("@/lib/api-client/safe-to-spend", async (original) => ({
+  ...(await original<typeof import("@/lib/api-client/safe-to-spend")>()),
+  saveSafeToSpendAnswers: (...args: unknown[]) => saveSafeToSpendAnswers(...args),
+}));
 
 import { SetupFlow } from "./setup-flow";
 
@@ -52,5 +58,27 @@ describe("SetupFlow opened from Profile's Budget answers", () => {
     fireEvent.change(screen.getByLabelText("Due on day"), { target: { value: "1" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(replace).toHaveBeenCalledWith("/safe-to-spend/setup?step=2&from=account");
+  });
+});
+
+// Dec 7 (safe to spend v2.1, phase 3): with money in but no set payday, the
+// least the student makes is the question after the set-aside, from Budget
+// answers too, so it can be changed there.
+describe("SetupFlow, then the least the student makes", () => {
+  const bills = (["rent", "phone", "tuition", "groceries", "car"] as const).map((bill) => ({ bill, coveredBy: "none" as const, monthlyCents: null, dueDay: null }));
+  const income = { irregular: { averageMonthlyCents: 121_000, lowestMonthlyCents: 98_000, months: 3, suggestedMonthlyCents: 98_000 }, leastMonthlyCents: 98_000, paycheckQuestion: null };
+
+  it("goes on to the question after saving, from Profile back to Profile after it", async () => {
+    saveSafeToSpendAnswers.mockResolvedValue({ kind: "ok", data: { income } });
+    render(<SetupFlow step={6} savedBills={bills} savedSetAsideCents={0} answered fromAccount />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    expect(replace).toHaveBeenCalledWith("/safe-to-spend/income?from=account");
+  });
+
+  it("with a paycheck on a schedule (no irregular income), straight to Home as before", async () => {
+    saveSafeToSpendAnswers.mockResolvedValue({ kind: "ok", data: { income: { ...income, irregular: null } } });
+    render(<SetupFlow step={6} savedBills={bills} savedSetAsideCents={0} answered={false} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "See safe to spend" })));
+    expect(replace).toHaveBeenCalledWith("/home");
   });
 });
