@@ -38,7 +38,8 @@ const numberFont = Unbounded({
   subsets: ["latin"],
   // 600 for Home's credit limit figure (Figma 477:1528, Unbounded SemiBold),
   // 700 for the safe to spend number on Home and Your money (the designers'
-  // hero, 709:1473 and 709:1528, Unbounded Bold).
+  // hero, 709:1473 and 709:1528, Unbounded Bold). A weight not listed here is
+  // faked by the browser (synthetic bold).
   weight: ["400", "500", "600", "700"],
   // Used on Home, results, card pages and the denial steps, not on Welcome,
   // where preloading it competed with the mascot image.
