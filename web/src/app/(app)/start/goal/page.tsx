@@ -7,7 +7,7 @@ import { GOAL_PRESETS, suggestedAmount, type GoalPreset } from "@/lib/goals/pres
 import { loadGoal } from "@/lib/goals/store";
 import { plaidConfig } from "@/lib/plaid/config";
 import { loadSafeToSpend } from "@/lib/plaid/store";
-import { PRESET_PARAM, ROUTES } from "@/lib/routes";
+import { openedFromAccount, PRESET_PARAM, ROUTES, startGoalPath } from "@/lib/routes";
 import { requireStudent } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Pick a goal | CENSE" };
@@ -19,10 +19,13 @@ export const metadata: Metadata = { title: "Pick a goal | CENSE" };
 // in) and their card balance. Opened with ?preset= (Home's next step "Start
 // your emergency fund"), that goal starts picked with its suggestion; any
 // other value is ignored.
+// Opened from Profile (?from=account), its way out returns to Profile.
 export default async function StartGoalPage({ searchParams }: PageProps<"/start/goal">) {
-  const asked = (await searchParams)[PRESET_PARAM];
+  const params = await searchParams;
+  const asked = params[PRESET_PARAM];
   const preselect = GOAL_PRESETS.find((preset): preset is GoalPreset => preset === asked) ?? null;
-  const student = await requireStudent(ROUTES.startGoal);
+  const fromAccount = openedFromAccount(params.from);
+  const student = await requireStudent(startGoalPath(undefined, fromAccount));
   if (!plaidConfig()) notFound();
   const today = easternToday();
   const [money, goal] = await Promise.all([loadSafeToSpend(student), loadGoal(student)]);
@@ -37,6 +40,7 @@ export default async function StartGoalPage({ searchParams }: PageProps<"/start/
       setAsideCents={money.value.setAsideCents}
       today={today}
       suggestions={{ emergency_fund: suggestedAmount("emergency_fund", from), pay_off_card: suggestedAmount("pay_off_card", from) }}
+      fromAccount={fromAccount}
     />
   );
 }

@@ -96,7 +96,9 @@ export const QUESTIONS: Question[] = [
   },
 ];
 
-const INCOME_HELP_UNDER_21 = "Count your own independent income.";
+// What counts as the student's own income under 21 (Reg Z comments
+// 51(b)(1)(i)-1.ii and -3.ii). Ben, Dec 1.
+const INCOME_HELP_UNDER_21 = "Count your pay, money put into your own account regularly (even from family), and student loan money left after school is paid.";
 const INCOME_HELP_21_OR_OVER = "Count income you can reasonably access.";
 
 // Only the income question has help text, and it depends on the age answer.

@@ -8,6 +8,7 @@ import { AppHeader } from "@/components/ui/app-header";
 import { Button } from "@/components/ui/button";
 import { LIST_ROW, ListRowText } from "@/components/ui/list-row";
 import { TextField } from "@/components/ui/text-field";
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE, track } from "@/lib/analytics";
 import { previousScreenIs } from "@/lib/back-navigation";
 import { apiRequest, failureMessage, isUnauthorized } from "@/lib/api-client/client";
@@ -150,7 +151,7 @@ function AddCardForm({ catalog, onAdded, onCancel, onSignedOut }: AddCardFormPro
           placeholder="$500"
           maxLength={32}
           value={limit}
-          onChange={(event) => setLimit(event.target.value)}
+          onChange={(event) => setLimit(typedAmount(event))}
           error={limitError ?? undefined}
           disabled={pending}
         />

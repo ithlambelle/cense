@@ -23,6 +23,11 @@ const NEVER_BACK_TO: readonly string[] = [
   ROUTES.signedOut,
 ];
 
+// The exception: the Privacy Policy, opened from the note under the sign-up or
+// sign-in form (Ben, Dec 6). The student is still signed out with the form
+// half done, so the arrow returns to it, as the browser's own back would.
+const FORMS_THE_POLICY_RETURNS_TO: readonly string[] = [ROUTES.signIn, ROUTES.signUp];
+
 // Only what the arrow needs from a session history entry (Navigation API).
 export type HistoryEntry = { url: string | null };
 
@@ -41,20 +46,33 @@ export function previousScreen(entries: readonly HistoryEntry[], index: number, 
     return null;
   }
   if (url.origin !== origin) return null;
-  if (url.pathname.startsWith("/api/") || NEVER_BACK_TO.includes(url.pathname)) return null;
+  if (url.pathname.startsWith("/api/")) return null;
+  if (NEVER_BACK_TO.includes(url.pathname) && !returnsToForm(url, current)) return null;
   // The same address again (a reload pushed twice) would look like nothing happened.
   if (current && url.href === current) return null;
   return url;
+}
+
+function returnsToForm(previous: URL, current: string | null): boolean {
+  if (!FORMS_THE_POLICY_RETURNS_TO.includes(previous.pathname) || !current) return false;
+  try {
+    return new URL(current).pathname === ROUTES.privacyPolicy;
+  } catch {
+    return false;
+  }
 }
 
 // Names for the screens the arrow can return to, for screen readers ("Back to
 // Home"). The screen shows only the arrow.
 const SCREEN_NAMES: Record<string, string> = {
   [ROUTES.welcome]: "Welcome",
+  [ROUTES.signUp]: "Sign up",
+  [ROUTES.signIn]: "Log in",
   [ROUTES.home]: "Home",
   [ROUTES.settings]: "Your account",
   [ROUTES.reminderSettings]: "Reminder settings",
   [ROUTES.privacy]: "Security and privacy",
+  [ROUTES.privacyPolicy]: "Privacy Policy",
   [ROUTES.cards]: "Cards",
   [ROUTES.calendar]: "Calendar",
   [ROUTES.results]: "Your match",

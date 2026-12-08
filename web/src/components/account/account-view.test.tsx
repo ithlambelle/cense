@@ -75,6 +75,14 @@ describe("AccountView", () => {
     expect(screen.queryByRole("link", { name: "Safe to spend" })).toBeNull();
   });
 
+  it("shows Goal and plan once a bank is linked, opening the plan from Profile (Ben, Dec 5)", () => {
+    const { unmount } = render(<AccountView email={null} card={CARD} bankLinked />);
+    expect(screen.getByRole("link", { name: "Goal and plan" }).getAttribute("href")).toBe("/start/plan?from=account");
+    unmount();
+    render(<AccountView email={null} card={CARD} />);
+    expect(screen.queryByRole("link", { name: "Goal and plan" })).toBeNull();
+  });
+
   it("shows Updates with the new count, the latest one and See all, both to Updates", () => {
     const latest = { title: "Statement closes Nov 13", body: "Pay it down before then.", when: "Today" };
     const { unmount } = render(<AccountView email={null} card={CARD} updates={{ newCount: 2, latest }} />);

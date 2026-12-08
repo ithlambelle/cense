@@ -234,6 +234,24 @@ describe("fit tier rules: cautions and their reasons", () => {
     ]);
   });
 
+  it("C1 says reviewers, not the issuer, when the card's history level is an estimate", () => {
+    const estimate = { historyBasis: "estimate" as const };
+    expect(fitOf(CORE_STUDENT, card("est-with", "limited", { ...estimate, preapprovalUrl: PREAPPROVAL })).reasons).toEqual([
+      "Reviewers say this card usually needs a bit more credit history. It may still work, so check preapproval first.",
+    ]);
+    expect(fitOf(CORE_STUDENT, card("est-without", "limited", estimate)).reasons).toEqual(["Reviewers say this card usually needs a bit more credit history. It may still work."]);
+  });
+
+  it("never tells a student the issuer set a level that is only an estimate", () => {
+    const limited = { ...CORE_STUDENT, standing: "limited" as const };
+    for (const bofa of SECTION_7_CARDS.filter((entry) => entry.id.startsWith("bofa-"))) {
+      expect(bofa.eligibilityEvidence.historyNeeded.basis).toBe("estimate");
+      const fit = fitOf(limited, bofa);
+      expect(fit.ruleIds).toContain("C1");
+      expect(fit.reasons.join(" ")).not.toMatch(/issuer says/i);
+    }
+  });
+
   it.each(["none", "not_sure"] as const)("C2 suggests waiting or a secured card to a student whose standing is %s", (standing) => {
     expect(fitOf({ ...CORE_STUDENT, standing, recentDenial: true }, card("a")).reasons).toEqual([
       "You were turned down recently. Applications close together can count against you. Waiting a few months, or starting with a secured card, gives you better odds.",
@@ -477,7 +495,7 @@ describe("fit tier rules: why a likely fit fits (v1.3)", () => {
 describe("fit tier rules: notes", () => {
   it("N1 marks a card that checks credit and has no preapproval tool", () => {
     expect(fitOf(CORE_STUDENT, card("a")).notes).toEqual([
-      { id: "N1", text: "This issuer has no preapproval check, so applying is the only way to find out." },
+      { id: "N1", text: "This card has no preapproval check, so applying is the only way to find out." },
     ]);
     expect(fitOf(CORE_STUDENT, card("b", "none", { preapprovalUrl: PREAPPROVAL })).notes).toEqual([]);
   });
