@@ -27,6 +27,8 @@ import {
   spendLimitPickPath,
   spendLimitSuggestionPath,
   safeToSpendSetupPath,
+  startGoalPath,
+  startPlanPath,
   signInPath,
   waitingPath,
 } from "./routes";
@@ -116,6 +118,23 @@ describe("safeToSpendSetupPath", () => {
     expect(safeToSpendSetupPath(1, true)).toBe("/safe-to-spend/setup?from=account");
     expect(safeToSpendSetupPath(6, true)).toBe("/safe-to-spend/setup?step=6&from=account");
     expect(signInPath(safeToSpendSetupPath(1, true))).toBe("/sign-in?next=%2Fsafe-to-spend%2Fsetup%3Ffrom%3Daccount");
+  });
+});
+
+describe("goal and plan from Profile", () => {
+  it("keeps the flag between Pick a goal and Your plan, with or without a preset", () => {
+    expect(startGoalPath()).toBe("/start/goal");
+    expect(startGoalPath(undefined, true)).toBe("/start/goal?from=account");
+    expect(startGoalPath("emergency_fund")).toBe("/start/goal?preset=emergency_fund");
+    expect(startGoalPath("emergency_fund", true)).toBe("/start/goal?preset=emergency_fund&from=account");
+    expect(startPlanPath()).toBe("/start/plan");
+    expect(startPlanPath(true)).toBe("/start/plan?from=account");
+  });
+
+  it("lets sign-in return to them from Profile, and no other query", () => {
+    expect(allowedNext("/start/goal?from=account")).toBe("/start/goal?from=account");
+    expect(allowedNext("/start/plan?from=account")).toBe("/start/plan?from=account");
+    expect(allowedNext("/start/plan?from=elsewhere")).toBeNull();
   });
 });
 
