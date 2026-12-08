@@ -2,7 +2,7 @@ import Clock from "@gravity-ui/icons/Clock";
 import Link from "next/link";
 
 import { AppHeader } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { buttonVariants } from "@/components/ui/button";
 import { ROUTES } from "@/lib/routes";
 
@@ -57,7 +57,7 @@ export function SnoozedView({
             Back to Updates
           </Link>
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

@@ -1,4 +1,8 @@
 // Created with Claude Code (2026-11-25).
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { parse } from "yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -12,10 +16,16 @@ vi.mock("@/lib/plaid/config", () => config);
 const plaid = vi.hoisted(() => ({ createLinkToken: vi.fn() }));
 vi.mock("@/lib/plaid/client", async (importOriginal) => ({ ...(await importOriginal<object>()), ...plaid }));
 
-const store = vi.hoisted(() => ({ linkStatus: vi.fn(), readAccessToken: vi.fn() }));
+const store = vi.hoisted(() => ({ linkedBanks: vi.fn(), readAccessTokens: vi.fn() }));
 vi.mock("@/lib/plaid/store", () => store);
 
-import { POST } from "./route";
+import { POST as post } from "./route";
+
+const BANK = "11111111-1111-4111-8111-111111111111";
+const OTHER_BANK = "22222222-2222-4222-8222-222222222222";
+// No body: a new bank. { bankId }: update mode for that bank.
+const POST = (body?: object) =>
+  post(new Request("http://localhost/api/v1/bank-link/link-token", body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { method: "POST" }));
 
 const SANDBOX = { clientId: "c", secret: "s", baseUrl: "https://sandbox.plaid.com", tokenKey: Buffer.alloc(32), environment: "sandbox" as const };
 const PRODUCTION = { ...SANDBOX, baseUrl: "https://production.plaid.com", environment: "production" as const };
@@ -32,7 +42,7 @@ const access = (value: string) =>
 beforeEach(() => {
   auth.authenticatedStudent.mockResolvedValue({ supabase: { rpc }, studentId: "student-1", email: null });
   config.plaidConfig.mockReturnValue(PRODUCTION);
-  store.linkStatus.mockResolvedValue({ ok: true, value: null });
+  store.linkedBanks.mockResolvedValue({ ok: true, value: [] });
   plaid.createLinkToken.mockResolvedValue(LINK);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -84,9 +94,9 @@ describe("POST /bank-link/link-token", () => {
 
   it("still lets a pilot student sign in to their bank again when full: update mode makes no Item", async () => {
     access("full");
-    store.linkStatus.mockResolvedValue({ ok: true, value: "reconnect_needed" });
-    store.readAccessToken.mockResolvedValue({ ok: true, value: { kind: "token", itemId: "item-1", accessToken: "access-production-1" } });
-    const response = await POST();
+    store.linkedBanks.mockResolvedValue({ ok: true, value: [{ id: BANK, status: "reconnect_needed" }] });
+    store.readAccessTokens.mockResolvedValue({ ok: true, value: [{ kind: "token", bankId: BANK, itemId: "item-1", institutionId: null, accessToken: "access-production-1" }] });
+    const response = await POST({ bankId: BANK });
     expect(response.status).toBe(200);
     expect((await response.json()).mode).toBe("update");
     expect(plaid.createLinkToken).toHaveBeenCalledWith(PRODUCTION, "student-1", "access-production-1");
@@ -94,8 +104,8 @@ describe("POST /bank-link/link-token", () => {
 
   it("refuses update mode too for a student taken off the pilot", async () => {
     access("none");
-    store.linkStatus.mockResolvedValue({ ok: true, value: "reconnect_needed" });
-    expect((await POST()).status).toBe(403);
+    store.linkedBanks.mockResolvedValue({ ok: true, value: [{ id: BANK, status: "reconnect_needed" }] });
+    expect((await POST({ bankId: BANK })).status).toBe(403);
     expect(plaid.createLinkToken).not.toHaveBeenCalled();
   });
 
@@ -113,5 +123,76 @@ describe("POST /bank-link/link-token", () => {
     config.plaidConfig.mockReturnValueOnce(null);
     expect((await POST()).status).toBe(503);
     expect(plaid.createLinkToken).not.toHaveBeenCalled();
+  });
+  it("gives a pilot student with room a token for another bank (Dec 4: several banks)", async () => {
+    access("open");
+    store.linkedBanks.mockResolvedValue({ ok: true, value: [{ id: BANK, status: "active" }] });
+    const response = await POST();
+    expect(response.status).toBe(200);
+    expect((await response.json()).mode).toBe("create");
+    expect(plaid.createLinkToken).toHaveBeenCalledWith(PRODUCTION, "student-1", undefined);
+  });
+
+  it("refuses another bank when the pilot student has no room, before Plaid is asked", async () => {
+    access("full");
+    store.linkedBanks.mockResolvedValue({ ok: true, value: [{ id: BANK, status: "active" }] });
+    expect((await (await POST()).json()).error.code).toBe("bank_link_full");
+    expect(plaid.createLinkToken).not.toHaveBeenCalled();
+  });
+
+  it("refuses an 11th bank", async () => {
+    config.plaidConfig.mockReturnValue(SANDBOX);
+    store.linkedBanks.mockResolvedValue({ ok: true, value: Array.from({ length: 10 }, (_, i) => ({ id: `bank-${i}`, status: "active" })) });
+    const response = await POST();
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.code).toBe("bank_limit");
+  });
+
+  it("opens update mode only on the named bank's own Item", async () => {
+    config.plaidConfig.mockReturnValue(SANDBOX);
+    store.linkedBanks.mockResolvedValue({ ok: true, value: [{ id: BANK, status: "active" }, { id: OTHER_BANK, status: "reconnect_needed" }] });
+    store.readAccessTokens.mockResolvedValue({
+      ok: true,
+      value: [
+        { kind: "token", bankId: BANK, itemId: "item-1", institutionId: null, accessToken: "access-1" },
+        { kind: "token", bankId: OTHER_BANK, itemId: "item-2", institutionId: null, accessToken: "access-2" },
+      ],
+    });
+    expect((await POST({ bankId: OTHER_BANK })).status).toBe(200);
+    expect(plaid.createLinkToken).toHaveBeenCalledWith(SANDBOX, "student-1", "access-2");
+    // A bank that is fine needs no new sign-in.
+    expect((await (await POST({ bankId: BANK })).json()).error.code).toBe("already_linked");
+  });
+
+  it("answers 404 for a bank that is not the student's, and 400 for a bank id that is not one", async () => {
+    config.plaidConfig.mockReturnValue(SANDBOX);
+    store.linkedBanks.mockResolvedValue({ ok: true, value: [{ id: BANK, status: "reconnect_needed" }] });
+    expect((await POST({ bankId: OTHER_BANK })).status).toBe(404);
+    expect((await POST({ bankId: "not-a-uuid" })).status).toBe(400);
+    expect(plaid.createLinkToken).not.toHaveBeenCalled();
+  });
+
+  it("sends a bank that only a new link can fix to Connect again", async () => {
+    config.plaidConfig.mockReturnValue(SANDBOX);
+    store.linkedBanks.mockResolvedValue({ ok: true, value: [{ id: BANK, status: "relink_needed" }] });
+    expect((await (await POST({ bankId: BANK })).json()).error.code).toBe("relink_needed");
+  });
+});
+
+describe("POST /bank-link/link-token: bad bodies", () => {
+  it.each([[{ bankId: "x" }], [{ bankId: BANK, mode: "create" }], [{ accessToken: "access-1" }], [{ bankId: null }], [[BANK]]])("answers 400 with no Plaid call: %j", async (body) => {
+    expect((await POST(body)).status).toBe(400);
+    expect(plaid.createLinkToken).not.toHaveBeenCalled();
+  });
+});
+
+// Every status these routes answer is in api/openapi.yaml.
+const spec = parse(readFileSync(resolve(__dirname, "../../../../../../../api/openapi.yaml"), "utf8")) as {
+  paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
+};
+
+describe("the contract lists the 400 for an invalid { bankId }", () => {
+  it.each(["/bank-link/link-token", "/bank-link/refresh"])("%s", (path) => {
+    expect(Object.keys(spec.paths[path].post.responses)).toContain("400");
   });
 });

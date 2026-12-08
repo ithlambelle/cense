@@ -18,7 +18,7 @@ import { Greeting } from "@/components/home/greeting";
 import { UpdatedLine } from "@/components/home/updated-line";
 import { MascotStill } from "@/components/mascot/mascot";
 import { SafeToSpendHome } from "@/components/safe-to-spend/home-card";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { FitSignal } from "@/components/ui/fit-signal";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -35,6 +35,7 @@ import { moneyAmount } from "@/lib/money";
 import { quizProgress } from "@/lib/quiz/progress";
 import { QUIZ_STEP_COUNT } from "@/lib/quiz/spending";
 import { applicationPath, cardPath, cardSetupPath, deniedPath, ROUTES, type ReminderKind } from "@/lib/routes";
+import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 import { UI_VERSION } from "@/lib/ui-version";
 import { cn } from "@/lib/utils";
 
@@ -54,7 +55,10 @@ type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 // not exist there). `safeToSpend` is the student's bank link (null: none yet,
 // so Home invites them); left out when safe to spend is off or they cannot
 // link one. `bankSandbox` is true on Plaid's test banks, which the invitation
-// says. `comingUp` is Coming up's
+// says. `bankCannotLink`: no bank and none can be linked yet (production):
+// "none" outside the pilot, where linking is coming to more students, and
+// "full" for a pilot student with no room left, who needs a new spot from the
+// team. One quiet line under the next step says which, with no button. `comingUp` is Coming up's
 // rows (D1): the dates ahead, shown under the card module when there are any.
 // `today` is the student's calendar date (YYYY-MM-DD), for when a set-up
 // card's next statement closes; null when it could not be read.
@@ -76,6 +80,7 @@ export function HomeView({
   sampleStars,
   safeToSpend,
   bankSandbox = true,
+  bankCannotLink = null,
   comingUp = [],
   today = null,
   waitingOnLetter = [],
@@ -90,6 +95,7 @@ export function HomeView({
   sampleStars?: number;
   safeToSpend?: SafeToSpend | null;
   bankSandbox?: boolean;
+  bankCannotLink?: "none" | "full" | null;
   comingUp?: ComingUpRow[];
   today?: string | null;
   waitingOnLetter?: readonly string[];
@@ -141,6 +147,11 @@ export function HomeView({
               <>
                 {money}
                 {nextStep ? <NextStepCard step={nextStep} /> : null}
+                {bankCannotLink ? (
+                  <p className="text-body-s text-indigo-black/70">
+                    {bankCannotLink === "full" ? SAFE_TO_SPEND_COPY.linkFull : SAFE_TO_SPEND_COPY.linkSoon}
+                  </p>
+                ) : null}
               </>
             }
             ahead={<ComingUp rows={comingUp} />}
@@ -149,7 +160,7 @@ export function HomeView({
         </main>
         {celebrate ? <StarConfetti /> : null}
         {fromReminder ? <ReminderArrival kind={fromReminder} /> : null}
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>
@@ -337,12 +348,24 @@ function TrackedCard({ application }: { application: Application }) {
   );
 }
 
+// While the student waits (persona walk, Nov 25): what to expect and what
+// not to do. The catalog has no decision times, so the first line is the
+// legal limit, in the waiting screen's words (Regulation B, 12 CFR
+// 1002.9(a)(1), https://www.consumerfinance.gov/rules-policy/regulations/1002/9/).
+// A new application usually means a hard credit check, which can lower a
+// score a little (myFICO, https://www.myfico.com/credit-education/credit-reports/credit-checks-and-inquiries).
+export const WHILE_YOU_WAIT = [
+  "By law, an issuer has to tell you its decision within 30 days of getting your completed application.",
+  "Don’t apply for other cards while you wait. Each application can lower your score a little.",
+];
+
 function TrackedNextStep({ application }: { application: Application }) {
   return (
     <NextStep
       icon={Hourglass}
       title="Did you hear back?"
       body="Tell us what the issuer decided and we’ll guide your next step."
+      notes={WHILE_YOU_WAIT}
       action={{ href: applicationPath(application.id), label: "Update my status" }}
     />
   );
@@ -422,11 +445,14 @@ function NextStep({
   icon: IconComponent,
   title,
   body,
+  notes,
   action,
 }: {
   icon: Icon;
   title: string;
   body: string;
+  // A few short lines under the body, as the waiting screen's list.
+  notes?: string[];
   action: { href: string; label: string };
 }) {
   return (
@@ -439,6 +465,13 @@ function NextStep({
           <p className={cn(SENSITIVE, "text-body-s")}>{body}</p>
         </div>
       </div>
+      {notes ? (
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-body-s text-indigo-black marker:text-violet">
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      ) : null}
       <Link href={action.href} className={buttonVariants()}>
         {action.label}
         <ButtonChevron />

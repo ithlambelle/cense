@@ -63,6 +63,24 @@ export const saveSafeToSpendAnswersSchema = z
 export const createBankLinkSchema = z.strictObject({
   // The one-time token Plaid Link hands the browser; exchanged on the server.
   publicToken: z.string().min(1).max(300),
+  // Plaid's id for the bank the student picked in Link (its onSuccess
+  // metadata), so a bank already linked is refused before the exchange,
+  // which would cost a pilot slot. Checked again with Plaid's own answer.
+  institutionId: z.string().min(1).max(100).nullable().optional(),
+});
+
+// Which bank a route acts on: one of the student's own (bankId from
+// GET /safe-to-spend's banks), or, when left out, every bank (refresh) or a
+// new one (link token).
+export const bankChoiceSchema = z.strictObject({
+  bankId: z.uuid().optional(),
+});
+
+// "Count this account in safe to spend" (Settings, Safe to spend).
+export const accountCountedSchema = z.strictObject({
+  // Plaid's account id, from GET /safe-to-spend's accounts.
+  accountId: z.string().min(1).max(200),
+  counted: z.boolean(),
 });
 
 export const linkTokenSchema = z
@@ -81,24 +99,54 @@ export const bankLinkStatusSchema = z.enum(["active", "reconnect_needed", "relin
 
 export const bankAccountSchema = z
   .strictObject({
+    // The bank it is at (banks[].id).
+    bankId: z.uuid(),
+    // Plaid's account id; null until the account is read again after Dec 4.
+    accountId: z.string().nullable(),
     name: z.string(),
     mask: z.string().nullable(),
-    // cash: counted. card: its balance owed is subtracted. other: savings and similar, not counted.
+    // cash: checking and other everyday accounts. card: its balance owed is
+    // subtracted. other: savings and similar.
     kind: z.enum(["cash", "card", "other"]),
+    // Plaid's subtype ("checking", "savings", "money market" ...), null on a row read before Dec 4.
+    subtype: z.string().nullable(),
     balanceCents: z.int(),
+    // Counted in safe to spend: the student's choice, or by default checking,
+    // money market, cash management and prepaid yes, savings no. Null for a
+    // card, which is always subtracted.
+    counted: z.boolean().nullable(),
   })
   .openapi("BankAccount");
 
-export const safeToSpendSchema = z
+// One linked bank (one Plaid Item: one sign-in at one bank).
+export const bankSchema = z
   .strictObject({
+    id: z.uuid(),
     institutionName: z.string(),
     status: bankLinkStatusSchema,
     linkedAt: z.iso.datetime({ offset: true }),
-    // When balances were last read from Plaid.
+    refreshedAt: z.iso.datetime({ offset: true }).nullable(),
+    bankUpdateAt: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .openapi("Bank");
+
+export const safeToSpendSchema = z
+  .strictObject({
+    // The first bank linked. Each bank's own is in banks.
+    institutionName: z.string(),
+    // The worst of the banks': relink_needed, then reconnect_needed, then active.
+    status: bankLinkStatusSchema,
+    // When the student's first bank was linked (a new first link starts again).
+    linkedAt: z.iso.datetime({ offset: true }),
+    // The oldest of the banks' last reads from Plaid; null when one was never read.
     refreshedAt: z.iso.datetime({ offset: true }).nullable(),
     // False until the student has said who covers their bills.
     answered: z.boolean(),
+    // The newest Plaid notice not yet read, on any bank.
     bankUpdateAt: z.iso.datetime({ offset: true }).nullable().optional(),
+    // Every linked bank, oldest first.
+    banks: z.array(bankSchema).min(1),
+    // Every account at every bank, bank by bank.
     accounts: z.array(bankAccountSchema),
     bills: z.array(billAnswerSchema),
     setAsideCents: z.int(),
@@ -149,20 +197,38 @@ export type BankFindings = z.infer<typeof bankFindingsSchema>;
 
 export type BillAnswerBody = z.infer<typeof billAnswerSchema>;
 
-export const BANK_LINK_FIELDS = "institution_name, status, linked_at, refreshed_at, set_aside_cents, answered_at, bank_update_at";
-export const BANK_BALANCE_FIELDS = "position, name, mask, kind, balance_cents";
+// Since 20261204150000_multi_bank.sql: bank_links is the student's (set-aside,
+// answered, first linked), bank_items one row per bank, and bank_accounts the
+// balances with whether each counts.
+export const BANK_LINK_FIELDS = "linked_at, set_aside_cents, answered_at";
+export const BANK_ITEM_FIELDS = "id, institution_name, status, linked_at, refreshed_at, bank_update_at";
+export const BANK_ACCOUNT_FIELDS = "bank_id, position, account_id, name, mask, kind, subtype, balance_cents, counted";
 export const BILL_COVERAGE_FIELDS = "bill, covered_by, monthly_cents, due_day";
 
 export type BankLinkRow = {
+  linked_at: string;
+  set_aside_cents: number | string;
+  answered_at: string | null;
+};
+export type BankItemRow = {
+  id: string;
   institution_name: string;
   status: string;
   linked_at: string;
   refreshed_at: string | null;
-  set_aside_cents: number | string;
-  answered_at: string | null;
-  bank_update_at?: string | null;
+  bank_update_at: string | null;
 };
-export type BankBalanceRow = { position: number; name: string; mask: string | null; kind: string; balance_cents: number | string };
+export type BankAccountRow = {
+  bank_id: string;
+  position: number;
+  account_id: string | null;
+  name: string;
+  mask: string | null;
+  kind: string;
+  subtype: string | null;
+  balance_cents: number | string;
+  counted: boolean | null;
+};
 export type BillCoverageRow = { bill: string; covered_by: string; monthly_cents: number | string | null; due_day: number | null };
 
 const iso = (value: string) => new Date(value).toISOString();
@@ -173,17 +239,42 @@ export function todayDate(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+const STATUS_ORDER = ["active", "reconnect_needed", "relink_needed"] as const;
+
 // Rows to the API shape, with the sum worked out. bigint columns may arrive
-// as strings, so every amount goes through Number().
+// as strings, so every amount goes through Number(). `banks` must not be
+// empty: with no bank there is nothing to show (loadSafeToSpend answers null).
 export function safeToSpendFromRows(
   link: BankLinkRow,
-  balances: BankBalanceRow[],
+  bankRows: BankItemRow[],
+  accountRows: BankAccountRow[],
   coverage: BillCoverageRow[],
   today: string = todayDate(),
 ): SafeToSpend {
-  const accounts = [...balances]
-    .sort((a, b) => a.position - b.position)
-    .map((row) => ({ name: row.name, mask: row.mask, kind: row.kind as AccountKind, balanceCents: Number(row.balance_cents) }));
+  const banks = [...bankRows]
+    .sort((a, b) => Date.parse(a.linked_at) - Date.parse(b.linked_at) || a.id.localeCompare(b.id))
+    .map((row) => ({
+      id: row.id,
+      institutionName: row.institution_name,
+      status: bankLinkStatusSchema.parse(row.status),
+      linkedAt: row.linked_at,
+      refreshedAt: row.refreshed_at ? iso(row.refreshed_at) : null,
+      bankUpdateAt: row.bank_update_at,
+    }));
+  const order = new Map(banks.map((bank, index) => [bank.id, index]));
+  const accounts = accountRows
+    .filter((row) => order.has(row.bank_id))
+    .sort((a, b) => order.get(a.bank_id)! - order.get(b.bank_id)! || a.position - b.position)
+    .map((row) => ({
+      bankId: row.bank_id,
+      accountId: row.account_id,
+      name: row.name,
+      mask: row.mask,
+      kind: row.kind as AccountKind,
+      subtype: row.subtype,
+      balanceCents: Number(row.balance_cents),
+      counted: row.kind === "card" ? null : row.counted,
+    }));
   const bills = BILLS.flatMap((bill) => {
     const row = coverage.find((answer) => answer.bill === bill);
     return row
@@ -191,15 +282,18 @@ export function safeToSpendFromRows(
       : [];
   });
   const setAsideCents = Number(link.set_aside_cents);
+  const read = banks.map((bank) => bank.refreshedAt);
+  const notices = banks.map((bank) => bank.bankUpdateAt).filter((at): at is string => at !== null);
   return {
-    institutionName: link.institution_name,
-    status: bankLinkStatusSchema.parse(link.status),
+    institutionName: banks[0].institutionName,
+    status: banks.reduce((worst, bank) => (STATUS_ORDER.indexOf(bank.status) > STATUS_ORDER.indexOf(worst) ? bank.status : worst), banks[0].status),
     // This is also the generation checked by atomic initialization. Keep
     // PostgreSQL's microseconds; Date.toISOString() truncates them.
     linkedAt: link.linked_at,
-    refreshedAt: link.refreshed_at ? iso(link.refreshed_at) : null,
+    refreshedAt: read.includes(null) ? null : read.reduce((oldest, at) => (Date.parse(at!) < Date.parse(oldest!) ? at : oldest)),
     answered: link.answered_at !== null,
-    ...(link.bank_update_at !== undefined ? { bankUpdateAt: link.bank_update_at } : {}),
+    bankUpdateAt: notices.length === 0 ? null : notices.reduce((newest, at) => (Date.parse(at) > Date.parse(newest) ? at : newest)),
+    banks,
     accounts,
     bills,
     ...computeSafeToSpend({ accounts, bills, setAsideCents, today }),

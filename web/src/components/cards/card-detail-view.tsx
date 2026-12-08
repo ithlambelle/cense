@@ -8,7 +8,7 @@ import { RemoveCard } from "@/components/cards/remove-card";
 import { SecuredNote } from "@/components/cards/secured-note";
 import { Accordion, AccordionSection } from "@/components/ui/accordion";
 import { AppHeader } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { FitSignal } from "@/components/ui/fit-signal";
 import { StatusPill } from "@/components/ui/status-pill";
 import { SENSITIVE } from "@/lib/analytics";
@@ -153,7 +153,7 @@ export function CardDetailView({
           />
         </main>
         {signedIn ? (
-          <div className="sticky bottom-0">
+          <div className={NAV_LAYER}>
             <BottomNav />
           </div>
         ) : null}

@@ -87,7 +87,7 @@ export type CalendarEntry = {
   dot: DotKind;
   // What happens, without the date: "Payment due", "Rent".
   what: string;
-  // "Discover · autopay is on", "$650 · you cover it".
+  // "Discover · autopay is on", "$650", "$325 · your share".
   subtitle: string;
   // Where the row goes, the same place Home's Coming up sends it.
   href: string;
@@ -136,7 +136,8 @@ export function calendarEntry(event: ComingUpEvent, today: string): CalendarEntr
         ...base,
         key: `bill-${event.bill}-${event.date}`,
         what: BILL_COPY[event.bill].label,
-        subtitle: `${moneyAmount(event.amountCents)} · ${event.share ? "your share" : "you cover it"}`,
+        // A shared bill says so; one the student pays alone is just the amount (Ben, Dec 4).
+        subtitle: event.share ? `${moneyAmount(event.amountCents)} · your share` : moneyAmount(event.amountCents),
         href: ROUTES.safeToSpend,
       };
     case "paycheck":

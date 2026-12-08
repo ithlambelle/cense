@@ -51,9 +51,11 @@ function loadLink(): Promise<PlaidLinkFactory> {
 }
 
 export type LinkOutcome =
-  // Connected: the one-time public token, for POST /bank-link. In update
-  // mode it is not needed (the Item and its token stay the same).
-  | { kind: "connected"; publicToken: string }
+  // Connected: the one-time public token, for POST /bank-link, and the bank
+  // the student picked (Plaid's institution id, when Link gave one), so a bank
+  // already linked is refused before the exchange. In update mode neither is
+  // needed (the Item and its token stay the same).
+  | { kind: "connected"; publicToken: string; institutionId: string | null }
   // The student closed Link without connecting.
   | { kind: "cancelled" }
   // Link ended with an error from the bank or Plaid.
@@ -61,9 +63,21 @@ export type LinkOutcome =
   // Link's script never loaded.
   | { kind: "unavailable" };
 
+// Plaid's institution id from Link's onSuccess metadata, or null.
+export function institutionIdOf(metadata: unknown): string | null {
+  const id = (metadata as { institution?: { institution_id?: unknown } | null } | null)?.institution?.institution_id;
+  return typeof id === "string" && id.length > 0 && id.length <= 100 ? id : null;
+}
+
+// What Link is for, kept across a bank's OAuth redirect so the return screen
+// finishes the same way: update mode names the bank (bankId); a new bank says
+// whether it is another one (another), which returns to Accounts instead of
+// the first reading.
+export type LinkPurpose = { mode: "create" | "update"; studentId: string; expiration: string; bankId?: string; another?: boolean };
+
 // Opens Link with a token from POST /bank-link/link-token and resolves once
 // it closes.
-export async function openLink(token: string, options?: { mode: "create" | "update"; studentId: string; expiration: string; receivedRedirectUri?: string }): Promise<LinkOutcome> {
+export async function openLink(token: string, options?: LinkPurpose & { receivedRedirectUri?: string }): Promise<LinkOutcome> {
   let factory: PlaidLinkFactory;
   try {
     factory = await loadLink();
@@ -73,7 +87,8 @@ export async function openLink(token: string, options?: { mode: "create" | "upda
   // Store only the short-lived Link token, never an access/public token.
   // sessionStorage survives same-tab OAuth navigation and is tab-scoped.
   if (options && !options.receivedRedirectUri) {
-    try { sessionStorage.setItem("cense.plaid.oauth", JSON.stringify({ token, mode: options.mode, studentId: options.studentId, expiration: options.expiration })); }
+    const { mode, studentId, expiration, bankId, another } = options;
+    try { sessionStorage.setItem("cense.plaid.oauth", JSON.stringify({ token, mode, studentId, expiration, ...(bankId ? { bankId } : {}), ...(another ? { another } : {}) })); }
     catch { return { kind: "unavailable" }; }
   }
   return new Promise<LinkOutcome>((resolve) => {
@@ -88,7 +103,7 @@ export async function openLink(token: string, options?: { mode: "create" | "upda
       handler = factory.create({
         token,
         ...(options?.receivedRedirectUri ? { receivedRedirectUri: options.receivedRedirectUri } : {}),
-        onSuccess: (publicToken) => finish({ kind: "connected", publicToken }),
+        onSuccess: (publicToken, metadata) => finish({ kind: "connected", publicToken, institutionId: institutionIdOf(metadata) }),
         onExit: (error) => finish(error ? { kind: "failed" } : { kind: "cancelled" }),
       });
       handler.open();
@@ -99,14 +114,21 @@ export async function openLink(token: string, options?: { mode: "create" | "upda
 }
 
 // OAuth must resume with the original token; a new token loses Plaid's state.
-export function pendingOAuth(now = Date.now()): { token: string; mode: "create" | "update"; studentId: string; expiration: string } | null {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function pendingOAuth(now = Date.now()): ({ token: string } & LinkPurpose) | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem("cense.plaid.oauth") ?? "null");
     if (!saved || typeof saved.studentId !== "string" || typeof saved.token !== "string" || !saved.token || saved.token.length > 1000 ||
         !["create", "update"].includes(saved.mode) || typeof saved.expiration !== "string" ||
-        !Number.isFinite(Date.parse(saved.expiration)) || Date.parse(saved.expiration) <= now) {
+        !Number.isFinite(Date.parse(saved.expiration)) || Date.parse(saved.expiration) <= now ||
+        (saved.bankId !== undefined && (typeof saved.bankId !== "string" || !UUID.test(saved.bankId)))) {
       sessionStorage.removeItem("cense.plaid.oauth"); return null;
     }
-    return { token: saved.token, mode: saved.mode, studentId: saved.studentId, expiration: saved.expiration };
+    return {
+      token: saved.token, mode: saved.mode, studentId: saved.studentId, expiration: saved.expiration,
+      ...(saved.bankId ? { bankId: saved.bankId as string } : {}),
+      ...(saved.another === true ? { another: true } : {}),
+    };
   } catch { return null; }
 }

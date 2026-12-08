@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { AppHeader } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { choiceCardClass } from "@/components/ui/choice-card";
 import { topicAnswers, type PennyTopic } from "@/lib/penny/answers";
 import { pennyPath, ROUTES } from "@/lib/routes";
@@ -29,7 +29,7 @@ export function TopicView({ topic }: { topic: { slug: PennyTopic; label: string 
           </ul>
           <p className="text-body-s text-indigo-black">Educational, not financial advice.</p>
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

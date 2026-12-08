@@ -711,8 +711,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Create a Plaid Link token: a new bank, or update mode for one that needs a new sign-in
-         * @description With PLAID_ENV production, only pilot students get one (403 pilot_only), and a new bank only while their allowance and the pilot's Item budget have room (503 bank_link_full).
+         * Create a Plaid Link token: a new bank (the first or another), or update mode for one bank that needs a new sign-in
+         * @description No body, or no bankId: a new bank. With { bankId }: update mode for that bank, which must need a new sign-in (409 already_linked otherwise, 409 relink_needed when only linking again helps, 404 not_linked when it is not the student's). With PLAID_ENV production, only pilot students get one (403 pilot_only), and a new bank only while their allowance and the pilot's Item budget have room (503 bank_link_full). At most 10 banks (409 bank_limit).
          */
         post: operations["createBankLinkToken"];
         delete?: never;
@@ -731,12 +731,32 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Link a bank: exchange Link's public token on the server and read the balances once
-         * @description With PLAID_ENV production, only pilot students may link (403 pilot_only), and each exchange first takes one slot of their allowance and of the pilot's Item budget, never given back (503 bank_link_full when none is left; the public token is not exchanged). A failed exchange after the slot was taken answers 502 pilot_link_failed, since trying again would only meet bank_link_full.
+         * Link a bank, the first or another: exchange Link's public token on the server and read the balances once
+         * @description A student may link several banks, each one Plaid Item, but never the same bank (Plaid institution) twice: 409 already_linked, before the exchange when institutionId (from Link's onSuccess metadata) names a bank already linked, after it when Plaid's own answer does (the new Item is removed at Plaid). A bank linked before Dec 4 has no institution id saved, so it is named with Plaid's /item/get first: while one cannot be named, every new bank is refused before the slot (502 bank_unavailable, try again; 409 relink_needed when its token cannot be opened or its Item is gone). A new Item Plaid cannot name while another bank is linked is removed at Plaid, and the answer is 502 bank_unavailable. At most 10 banks (409 bank_limit). With PLAID_ENV production, only pilot students may link (403 pilot_only), and each exchange first takes one slot of their allowance and of the pilot's Item budget, never given back (503 bank_link_full when none is left; the public token is not exchanged). A failed exchange after the slot was taken answers 502 pilot_link_failed, since trying again would only meet bank_link_full.
          */
         post: operations["createBankLink"];
-        /** Disconnect: delete the token, balances, transactions and answers now; an Item Plaid did not remove is queued and removed at Plaid later */
+        /** Disconnect every bank: delete the tokens, balances, transactions and answers now; an Item Plaid did not remove is queued and removed at Plaid later */
         delete: operations["deleteBankLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bank-link/banks/{bankId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect one bank: its token, balances, transactions and its accounts' choices now; the answers stay while another bank is linked
+         * @description As DELETE /bank-link, for one of the student's banks. The last bank takes the answers with it.
+         */
+        delete: operations["deleteBank"];
         options?: never;
         head?: never;
         patch?: never;
@@ -751,7 +771,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read the balances from Plaid again */
+        /**
+         * Read the balances from Plaid again: every bank, or with { bankId } one
+         * @description Each bank's trouble is saved on that bank and the others are still read. 200 when at least one bank was read (a bank whose save failed then counts as unreachable); otherwise the trouble the student can act on first, whichever bank has it: 409 relink_needed, then 409 reconnect_needed, then 404 not_linked, then 503 data_unavailable, then 502 bank_unavailable.
+         */
         post: operations["refreshBankLink"];
         delete?: never;
         options?: never;
@@ -786,6 +809,23 @@ export interface paths {
         /** Read safe to spend as last read: balances, answers and each step of the sum */
         get: operations["getSafeToSpend"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/safe-to-spend/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Count this account in safe to spend, or not: the student's choice for one account that is not a card */
+        put: operations["saveAccountCounted"];
         post?: never;
         delete?: never;
         options?: never;
@@ -840,6 +880,26 @@ export interface paths {
         post?: never;
         /** Go back to the bank's number for one line: delete the student's own */
         delete: operations["deleteBudgetLine"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/budget/lines/{line}/transactions/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the student's own posted transactions behind one line of the budget for one month
+         * @description Opened only when the student taps Income or a spending line (D44). The amounts add up to the line's bank number for that month: the same rules as the totals (plaid.is_income, plaid.is_spending). Date, name and amount only; never a transaction or account id.
+         */
+        get: operations["getLineTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1001,7 +1061,7 @@ export interface components {
             /** Format: uuid */
             applicationId: string;
             /** @enum {string} */
-            kind: "statement_closing" | "payment_due" | "check_autopay" | "reapply";
+            kind: "statement_closing" | "payment_due" | "check_autopay" | "reapply" | "heard_back" | "letter_check";
             /** Format: date */
             occurrence: string;
             /** Format: date */
@@ -1028,6 +1088,7 @@ export interface components {
             statementClosing: boolean;
             paymentDue: boolean;
             checkAutopay: boolean;
+            applicationUpdates: boolean;
         };
         SavedReapplyReminder: {
             /** Format: uuid */
@@ -1035,7 +1096,7 @@ export interface components {
             /** Format: uuid */
             applicationId: string;
             /** @enum {string} */
-            kind: "statement_closing" | "payment_due" | "check_autopay" | "reapply";
+            kind: "statement_closing" | "payment_due" | "check_autopay" | "reapply" | "heard_back" | "letter_check";
             /** Format: date */
             occurrence: string;
             /** Format: date */
@@ -1114,6 +1175,7 @@ export interface components {
             answered: boolean;
             /** Format: date-time */
             bankUpdateAt?: string | null;
+            banks: components["schemas"]["Bank"][];
             accounts: components["schemas"]["BankAccount"][];
             bills: {
                 /** @enum {string} */
@@ -1133,12 +1195,30 @@ export interface components {
             days: 30;
             dailyCents: number;
         };
+        Bank: {
+            /** Format: uuid */
+            id: string;
+            institutionName: string;
+            /** @enum {string} */
+            status: "active" | "reconnect_needed" | "relink_needed";
+            /** Format: date-time */
+            linkedAt: string;
+            /** Format: date-time */
+            refreshedAt: string | null;
+            /** Format: date-time */
+            bankUpdateAt: string | null;
+        };
         BankAccount: {
+            /** Format: uuid */
+            bankId: string;
+            accountId: string | null;
             name: string;
             mask: string | null;
             /** @enum {string} */
             kind: "cash" | "card" | "other";
+            subtype: string | null;
             balanceCents: number;
+            counted: boolean | null;
         };
         LinkToken: {
             linkToken: string;
@@ -1178,6 +1258,19 @@ export interface components {
             }[];
             /** @enum {string|null} */
             recurrence: "recurring" | "variable" | null;
+        };
+        LineTransactions: {
+            /** @enum {string} */
+            line: "income" | "rent_and_bills" | "groceries" | "transportation" | "school_supplies" | "health" | "student_loans" | "eating_out" | "entertainment" | "subscriptions" | "shopping_and_personal_care" | "travel" | "other";
+            /** Format: date */
+            month: string;
+            totalCents: number;
+            transactions: {
+                /** Format: date */
+                postedOn: string;
+                name: string;
+                amountCents: number;
+            }[];
         };
         SavedGoal: {
             goal: components["schemas"]["Goal"];
@@ -3547,6 +3640,7 @@ export interface operations {
                     statementClosing?: boolean;
                     paymentDue?: boolean;
                     checkAutopay?: boolean;
+                    applicationUpdates?: boolean;
                 };
             };
         };
@@ -3861,7 +3955,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    bankId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Success */
             200: {
@@ -3870,6 +3971,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkToken"];
+                };
+            };
+            /** @description Invalid bank ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Sign-in required */
@@ -3890,7 +4000,16 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Already linked, or link again */
+            /** @description That bank is not the student's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Already linked, link again, or 10 banks already */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3930,6 +4049,7 @@ export interface operations {
             content: {
                 "application/json": {
                     publicToken: string;
+                    institutionId?: string | null;
                 };
             };
         };
@@ -3970,7 +4090,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Already linked */
+            /** @description That bank is already linked, 10 banks already, or an older bank must be linked again first */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3979,7 +4099,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Plaid unreachable, or the pilot exchange failed (pilot_link_failed) */
+            /** @description Plaid unreachable or could not name a bank (try again), or the pilot exchange failed (pilot_link_failed) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -4062,6 +4182,71 @@ export interface operations {
             };
         };
     };
+    deleteBank: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bankId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected, even while Plaid is down */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid bank ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description That bank is not the student's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description An Item would be queued and 3 already wait for removal at Plaid; nothing changed */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     refreshBankLink: {
         parameters: {
             query?: never;
@@ -4069,7 +4254,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    bankId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Success */
             200: {
@@ -4078,6 +4270,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+            /** @description Invalid bank ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Sign-in required */
@@ -4202,6 +4403,69 @@ export interface operations {
                 };
             };
             /** @description No bank linked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    saveAccountCounted: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    accountId: string;
+                    counted: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+            /** @description Invalid choice */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such account, a card, or no bank linked */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4424,6 +4688,65 @@ export interface operations {
                 };
             };
             /** @description Unknown line */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No bank linked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    getLineTransactions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                line: "income" | "rent_and_bills" | "groceries" | "transportation" | "school_supplies" | "health" | "student_loans" | "eating_out" | "entertainment" | "subscriptions" | "shopping_and_personal_care" | "travel" | "other";
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineTransactions"];
+                };
+            };
+            /** @description Unknown line or month */
             400: {
                 headers: {
                     [name: string]: unknown;

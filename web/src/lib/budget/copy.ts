@@ -1,6 +1,7 @@
 // Created with Claude Code (2026-11-13). The words of Your money (US-12,
 // Figma 709:1520, 709:1769, 709:1865). Kept short: read on a phone, and never
 // telling a student what to do.
+import { moneyAmount } from "@/lib/money";
 
 export const YOUR_MONEY_COPY = {
   title: "Your money",
@@ -9,13 +10,28 @@ export const YOUR_MONEY_COPY = {
   todayLabel: "Safe to spend today:",
   fromBank: "From your bank",
   fromYou: "From you",
-  cash: "Cash in checking",
+  // The counted accounts: says what the money is for without inviting
+  // spending, and is not tied to checking (Ben, Dec 4: his own is a
+  // high-yield cash account).
+  cash: "Everyday cash",
   cards: "Card balances",
   // One card: say which, so a student with cards Cense cannot see is not
   // left guessing (persona walk, Nov 25).
   card: "Card balance",
   // The set-aside from the safe-to-spend answers, on both tabs (Ben, Nov 14).
   setAside: "Savings goal",
+  // How it adds up (Ben, Dec 4: "no trust" in a $0 with no working shown).
+  // One tap from the number wherever it shows; the same words as the rows.
+  howItAddsUp: "How it adds up",
+  billsDue: "Bills due in 30 days",
+  leftFor30: "Left for 30 days",
+  safeToSpend: "Safe to spend",
+  perDayLine: "Left ÷ 30 days",
+  neverBelowZero: "Never below $0",
+  // This month: the payments behind a line, behind a tap (D44).
+  fromBankTotal: "From your bank",
+  noTransactions: "No transactions this month",
+  tryAgain: "Try again",
   // Under the savings goal: the way to the goal it is for (Pick a goal).
   setGoal: "Set a goal",
   changeGoal: "Change goal",
@@ -73,4 +89,21 @@ export function ordinalDay(day: number): string {
   const tens = day % 100;
   const suffix = tens >= 11 && tens <= 13 ? "th" : day % 10 === 1 ? "st" : day % 10 === 2 ? "nd" : day % 10 === 3 ? "rd" : "th";
   return `the ${day}${suffix}`;
+}
+
+// The title of the payments behind a line: "Income in November".
+export function lineMonthTitle(label: string, monthName: string): string {
+  return `${label} in ${monthName}`;
+}
+
+// The quiet line under the list when the line's number is not the bank's
+// alone: the student typed their own, or bills from their answers are added
+// ("Plus $40 for phone from your answers.", so $650 + $40 makes the $690).
+export function lineNumberNote(line: { typed: boolean; amountCents: number }, extras: { label: string; amountCents: number }[]): string | null {
+  if (line.typed) return `You typed ${moneyAmount(line.amountCents)} for this line.`;
+  if (extras.length === 0) return null;
+  const words = extras.map((extra) => extra.label.toLowerCase());
+  const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+  const total = extras.reduce((sum, extra) => sum + extra.amountCents, 0);
+  return `Plus ${moneyAmount(total)} for ${list} from your answers.`;
 }

@@ -16,12 +16,27 @@ insert into auth.users (id, email) values
 insert into plaid.items (student_id, item_id, token_ciphertext) values
   ('f2000000-0000-4000-8000-000000000001', 'item-transfers-ana', 'v1.test');
 
+-- Only the server saves a sync (20261204120000_bank_data_hardening.sql): it
+-- runs apply_plaid_transactions_sync_as() with the service role for the
+-- student in the session. pg_temp.save does the same for the student whose
+-- claims are set, then goes back to acting as that student.
+create function pg_temp.save(p_item text, p_start text, p_added jsonb, p_modified jsonb, p_removed jsonb, p_cursor text)
+returns boolean language plpgsql as $$
+declare v_saved boolean;
+begin
+  set local role service_role;
+  v_saved := public.apply_plaid_transactions_sync_as(auth.uid(), p_item, p_start, p_added, p_modified, p_removed, p_cursor);
+  set local role authenticated;
+  return v_saved;
+end
+$$;
+
 create function pg_temp.txn(p_id text, p_account text, p_day int, p_cents int, p_cat text, p_detail text,
   p_description text, p_merchant text default null, p_app text default null)
 returns void language sql as $$
-  insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents, pending,
+  insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending,
     category, category_detailed, merchant_name, description, payment_app)
-  values ('f2000000-0000-4000-8000-000000000001', p_id, p_account, date_trunc('month', current_date)::date + p_day,
+  values ('f2000000-0000-4000-8000-000000000001', 'item-transfers-ana', p_id, p_account, date_trunc('month', current_date)::date + p_day,
           p_cents, false, p_cat, p_detail, p_merchant, p_description, p_app);
 $$;
 
@@ -79,12 +94,12 @@ select is((select sum(out_cents)::bigint from public.spending_by_detailed_catego
   'spending_by_detailed_category counts the same four transfers out');
 
 -- The sync saves the description and app, and a sync without them keeps them.
-select public.apply_plaid_transactions_sync('item-transfers-ana', null,
+select pg_temp.save('item-transfers-ana', null,
   jsonb_build_array(jsonb_build_object('transaction_id', 'synced', 'account_id', 'chk', 'posted_on', current_date, 'amount_cents', -5000,
     'pending', false, 'category', 'TRANSFER_IN', 'category_detailed', 'TRANSFER_IN_TRANSFER_IN_FROM_APPS', 'merchant_name', null,
     'description', 'ZELLE PAYMENT FROM DANA LEE', 'payment_app', 'zelle')),
   '[]'::jsonb, '[]'::jsonb, 'cursor-1');
-select public.apply_plaid_transactions_sync('item-transfers-ana', 'cursor-1', '[]'::jsonb,
+select pg_temp.save('item-transfers-ana', 'cursor-1', '[]'::jsonb,
   jsonb_build_array(jsonb_build_object('transaction_id', 'synced', 'account_id', 'chk', 'posted_on', current_date, 'amount_cents', -5000,
     'pending', false, 'category', 'TRANSFER_IN', 'category_detailed', 'TRANSFER_IN_TRANSFER_IN_FROM_APPS', 'merchant_name', null)),
   '[]'::jsonb, 'cursor-2');

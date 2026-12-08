@@ -7,7 +7,9 @@ import Link from "next/link";
 
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import type { SetupProgress } from "@/lib/setup/progress";
+import { CardArt } from "@/components/cards/card-art";
 import { RemoveCard } from "@/components/cards/remove-card";
+import { cardRewards } from "@/lib/cards/rewards";
 import { autopayOnPath, autopayStepsPath, cardPath, cardSetupPath, paymentRemindersPath, ROUTES, spendLimitPath } from "@/lib/routes";
 
 import { SetupHeading, SetupScreen, Spacer, StarRow, UpNextRow } from "./setup-parts";
@@ -44,10 +46,8 @@ export function CardSetupList({
 
       {/* List row, Card art (371:3206), no chevron: the card itself. */}
       <div className="flex w-full items-center gap-3 border-b border-off-white py-3.5">
-        <span aria-hidden="true" className="relative h-[38px] w-14 shrink-0 rounded-[6px] bg-navy">
-          <span className="absolute top-[9px] left-[7px] h-2 w-[11px] rounded-[2px] bg-amber" />
-          <span className="absolute top-[27px] left-[7px] h-[3px] w-[26px] rounded-[2px] bg-white/35" />
-        </span>
+        {/* The issuer's art, as on Home (Ben, Dec 4); a card from outside the catalog gets the plain card. */}
+        <CardArt src={cardId ? (cardRewards(cardId)?.image ?? null) : null} sizes="56px" className="w-14" />
         <span className="flex min-w-0 flex-1 flex-col gap-[3px] leading-[normal]">
           <span className="text-body-m leading-[normal] font-medium text-indigo-black">{cardName}</span>
           <span className="text-body-s leading-[normal] text-indigo-black/70">Approved</span>

@@ -35,18 +35,19 @@ insert into plaid.items (student_id, item_id, token_ciphertext) values
   ('f5000000-0000-4000-8000-000000000005', 'disconnect-eve-item', 'v1.' || repeat('E', 40)),
   ('f5000000-0000-4000-8000-000000000006', 'disconnect-fay-item', 'v1.' || repeat('F', 40)),
   ('f5000000-0000-4000-8000-000000000007', 'disconnect-gus-item', 'v1.' || repeat('G', 40));
-insert into public.bank_links (student_id, institution_name) values
-  ('f5000000-0000-4000-8000-000000000001', 'First Platypus Bank'),
-  ('f5000000-0000-4000-8000-000000000002', 'First Platypus Bank'),
-  ('f5000000-0000-4000-8000-000000000003', 'First Platypus Bank'),
-  ('f5000000-0000-4000-8000-000000000004', 'First Platypus Bank'),
-  ('f5000000-0000-4000-8000-000000000005', 'First Platypus Bank'),
-  ('f5000000-0000-4000-8000-000000000006', 'First Platypus Bank'),
-  ('f5000000-0000-4000-8000-000000000007', 'First Platypus Bank');
-insert into public.bank_balances (student_id, position, name, mask, kind, balance_cents) values
-  ('f5000000-0000-4000-8000-000000000001', 0, 'Plaid Checking', '0000', 'cash', 124000),
-  ('f5000000-0000-4000-8000-000000000002', 0, 'Plaid Checking', '0000', 'cash', 124000),
-  ('f5000000-0000-4000-8000-000000000006', 0, 'Plaid Checking', '0000', 'cash', 124000);
+insert into public.bank_links (student_id) values
+  ('f5000000-0000-4000-8000-000000000001'),
+  ('f5000000-0000-4000-8000-000000000002'),
+  ('f5000000-0000-4000-8000-000000000003'),
+  ('f5000000-0000-4000-8000-000000000004'),
+  ('f5000000-0000-4000-8000-000000000005'),
+  ('f5000000-0000-4000-8000-000000000006'),
+  ('f5000000-0000-4000-8000-000000000007');
+insert into public.bank_items (student_id, item_id, institution_name)
+select student_id, item_id, 'First Platypus Bank' from plaid.items where item_id like 'disconnect-%-item';
+insert into public.bank_balances (student_id, bank_id, position, name, mask, kind, balance_cents)
+select b.student_id, b.id, 0, 'Plaid Checking', '0000', 'cash', 124000 from public.bank_items b
+where b.student_id in ('f5000000-0000-4000-8000-000000000001', 'f5000000-0000-4000-8000-000000000002', 'f5000000-0000-4000-8000-000000000006');
 insert into public.bill_coverage (student_id, bill, covered_by, monthly_cents, due_day) values
   ('f5000000-0000-4000-8000-000000000001', 'rent', 'me', 65000, 1),
   ('f5000000-0000-4000-8000-000000000002', 'rent', 'me', 65000, 1),
@@ -55,10 +56,10 @@ insert into public.budget_amounts (student_id, line, amount_cents) values
   ('f5000000-0000-4000-8000-000000000001', 'groceries', 25000),
   ('f5000000-0000-4000-8000-000000000002', 'groceries', 25000),
   ('f5000000-0000-4000-8000-000000000006', 'groceries', 25000);
-insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents) values
-  ('f5000000-0000-4000-8000-000000000001', 'disconnect-ana-txn', 'acc', current_date - 3, 1200),
-  ('f5000000-0000-4000-8000-000000000002', 'disconnect-ben-txn', 'acc', current_date - 3, 1200),
-  ('f5000000-0000-4000-8000-000000000006', 'disconnect-fay-txn', 'acc', current_date - 3, 1200);
+insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents) values
+  ('f5000000-0000-4000-8000-000000000001', 'disconnect-ana-item', 'disconnect-ana-txn', 'acc', current_date - 3, 1200),
+  ('f5000000-0000-4000-8000-000000000002', 'disconnect-ben-item', 'disconnect-ben-txn', 'acc', current_date - 3, 1200),
+  ('f5000000-0000-4000-8000-000000000006', 'disconnect-fay-item', 'disconnect-fay-txn', 'acc', current_date - 3, 1200);
 -- fay's 3 waiting rows (say, junk she saved and disconnected), gus's 2
 insert into plaid.account_cleanup (student_id, item_id, token_ciphertext) values
   ('f5000000-0000-4000-8000-000000000006', 'disconnect-fay-old-1', 'v1.' || repeat('f', 40)),

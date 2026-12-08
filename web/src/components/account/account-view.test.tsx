@@ -46,7 +46,6 @@ describe("AccountView", () => {
     const account = screen.getByRole("list", { name: "Account" });
     expect([...account.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["Card quiz results", "/results"],
-      ["Cards", "/cards?from=account"],
       ["Add a card I already have", "/home/add-card?from=account"],
       ["Reminder settings", "/settings/reminders"],
       ["Security and privacy", "/settings/privacy"],
@@ -57,9 +56,23 @@ describe("AccountView", () => {
     expect(screen.queryByRole("heading", { name: "Updates" })).toBeNull();
   });
 
-  it("shows Accounts (Figma E4), only once a bank is linked", () => {
+  it("shows Budget answers once a bank is linked, opening the same questions marked as from Profile", () => {
     render(<AccountView email={null} card={CARD} bankLinked />);
+    expect(screen.getByRole("link", { name: "Budget answers" }).getAttribute("href")).toBe("/safe-to-spend/setup?from=account");
+  });
+
+  it("hides Budget answers with no bank linked", () => {
+    render(<AccountView email={null} card={CARD} />);
+    expect(screen.queryByRole("link", { name: "Budget answers" })).toBeNull();
+  });
+
+  it("shows Accounts (Figma E4) and Safe to spend, only once a bank is linked", () => {
+    const { unmount } = render(<AccountView email={null} card={CARD} bankLinked />);
     expect(screen.getByRole("link", { name: "Accounts" }).getAttribute("href")).toBe("/settings/accounts");
+    expect(screen.getByRole("link", { name: "Safe to spend" }).getAttribute("href")).toBe("/settings/safe-to-spend");
+    unmount();
+    render(<AccountView email={null} card={CARD} />);
+    expect(screen.queryByRole("link", { name: "Safe to spend" })).toBeNull();
   });
 
   it("shows Updates with the new count, the latest one and See all, both to Updates", () => {

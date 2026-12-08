@@ -130,7 +130,7 @@ export type CardRewards = {
   // for points; null for cash back, or when the issuer states none
   pointValueCents: number | null;
   // official card art in web/public, or null when the issuer has none without
-  // an ad printed on it (Chime's page shows a photo, not the card)
+  // an ad printed on it
   image: string | null;
   sourceUrl: string;
   verifiedAt: string;
@@ -320,9 +320,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     ],
     bonus: null,
     pointValueCents: null,
-    // chime.com shows the card only in phone mockups or a three-card stack, and
-    // Chime's press kit is hosted off chime.com (brandfolder.com).
-    image: null,
+    // chime.com shows the card only in phone mockups or a three-card stack, so
+    // this is the card face alone, cropped from an image of the card with its
+    // corners rounded (Ben, Dec 5).
+    image: "/cards/chime-card.png",
     // The Chime Card's own page. The Credit Builder page (the catalog's
     // applyUrl) now says "Credit Builder is now Chime Card" and lists no
     // categories.
@@ -404,9 +405,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     bonus: { summary: "$250 online cash rewards bonus after $1,000 in purchases in the first 90 days (limited time).", valueCents: 25_000, spendCents: 100_000, withinDays: 90 },
     pointValueCents: null,
     // The art on this card's page has a "LIMITED-TIME OFFER" banner printed on
-    // it, which would outlive the offer. The only clean rendition of the design
-    // on bankofamerica.com is the Secured card's (bofa_cshcm_v_sky_250.png).
-    image: null,
+    // it, which would outlive the offer. Same silver design as the Secured
+    // card, so this is the Secured card's clean rendition from
+    // bankofamerica.com (bofa_cshcm_v_sky_250.png), copied (Ben, Dec 4).
+    image: "/cards/bofa-unlimited-cash-students.png",
     sourceUrl: "https://www.bankofamerica.com/credit-cards/products/unlimited-cash-back-student-credit-card/",
     verifiedAt: READ,
   },
@@ -1279,9 +1281,10 @@ export const CARD_REWARDS: Readonly<Record<string, CardRewards>> = {
     bonus: { summary: "$250 online cash rewards bonus after making at least $1,000 in purchases in the first 90 days of account opening (limited time).", valueCents: 25_000, spendCents: 100_000, withinDays: 90 },
     pointValueCents: null,
     // The art on this card's page has a "LIMITED-TIME OFFER" banner printed on
-    // it, which would outlive the offer. The only clean rendition of the design
-    // on bankofamerica.com is the Secured card's (bofa_cshcm_v_sky_250.png).
-    image: null,
+    // it, which would outlive the offer. Same silver design as the Secured
+    // card, so this is the Secured card's clean rendition from
+    // bankofamerica.com (bofa_cshcm_v_sky_250.png), copied (Ben, Dec 4).
+    image: "/cards/bofa-unlimited-cash.png",
     sourceUrl: "https://www.bankofamerica.com/credit-cards/products/unlimited-cash-back-credit-card/",
     verifiedAt: READ,
   },
