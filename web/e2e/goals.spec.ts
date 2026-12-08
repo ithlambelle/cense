@@ -75,7 +75,7 @@ test("a student picks Emergency fund with the suggestion, accepts the plan, and 
   await expect(page.getByText("Suggested $310: what your card owes today, from your bank.")).toBeVisible();
   await goals(page).getByRole("button", { name: "Emergency fund" }).click();
   await expect(goals(page).getByRole("button", { name: "Emergency fund" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("How much?")).toHaveValue("1000");
+  await expect(page.getByLabel("How much?")).toHaveValue("1,000");
   await expect(page.getByText("Suggested $1,000: a starter cushion.")).toBeVisible();
   await checkA11y("pick a goal");
 
@@ -106,7 +106,7 @@ test("a student picks Emergency fund with the suggestion, accepts the plan, and 
   await page.getByRole("link", { name: "Back to Pick a goal" }).click();
   await expect(pickGoalHeading(page)).toBeVisible();
   await expect(goals(page).getByRole("button", { name: "Emergency fund" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("How much?")).toHaveValue("1000");
+  await expect(page.getByLabel("How much?")).toHaveValue("1,000");
   await page.getByRole("button", { name: "See my plan" }).click();
   await expect(planHeading(page)).toBeVisible();
   await page.getByRole("link", { name: "Edit" }).click();
@@ -146,6 +146,28 @@ test("a student picks Emergency fund with the suggestion, accepts the plan, and 
   await page.goto("/home");
   await page.goBack();
   await expect(page).not.toHaveURL(/\/start\/plan$/);
+
+  // Profile's Goal and plan row shows the accepted plan again (Ben, Dec 5):
+  // set, so nothing to accept twice; Edit opens the goal filled in, and every
+  // way out returns to Profile.
+  await page.goto("/settings");
+  await page.getByRole("link", { name: "Goal and plan" }).click();
+  await expect(page).toHaveURL(/\/start\/plan\?from=account$/);
+  await expect(planHeading(page)).toBeVisible();
+  await expect(page.getByText("This plan is set. Tap Edit to change your goal.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Accept plan" })).toHaveCount(0);
+  await checkA11y("your plan, set, from Profile");
+  await page.getByRole("link", { name: "Edit" }).click();
+  await expect(page).toHaveURL(/\/start\/goal\?from=account$/);
+  await expect(goals(page).getByRole("button", { name: "Emergency fund" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "See my plan" }).click();
+  await expect(page).toHaveURL(/\/start\/plan\?from=account$/);
+  await page.getByRole("link", { name: "Done" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.getByRole("link", { name: "Goal and plan" }).click();
+  await page.getByRole("link", { name: "Edit" }).click();
+  await page.getByRole("link", { name: "Back to Your account" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
 
   // Your money's savings goal line leads back to the goal.
   await page.goto("/safe-to-spend");

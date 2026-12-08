@@ -56,7 +56,7 @@ describe("PickGoal", () => {
   it("fills in the suggested amount and says where it came from", () => {
     render(<PickGoal saved={null} setAsideCents={0} today={TODAY} suggestions={SUGGESTIONS} />);
     choose("Emergency fund");
-    expect(amount().value).toBe("1240");
+    expect(amount().value).toBe("1,240");
     expect(screen.getByText("Suggested $1,240: one month of your rent, bills and groceries.")).toBeTruthy();
     choose("Pay off my card");
     expect(amount().value).toBe("310");
@@ -86,6 +86,16 @@ describe("PickGoal", () => {
     expect(screen.queryByLabelText("By when?")).toBeNull();
     submit();
     await waitFor(() => expect(saveGoal).toHaveBeenCalledWith({ preset: "pay_off_card", name: "Pay off my card", amountCents: 31_000, targetDate: null }));
+  });
+
+  it("opened from Profile, goes back to Profile and keeps the flag on the way to the plan", async () => {
+    saveGoal.mockResolvedValue({ kind: "ok", data: { goal: {} } });
+    render(<PickGoal saved={null} setAsideCents={0} today={TODAY} suggestions={SUGGESTIONS} fromAccount />);
+    expect(screen.getByRole("link", { name: "Back to Your account" }).getAttribute("href")).toBe("/settings");
+    expect(screen.getByRole("link", { name: "Not now" }).getAttribute("href")).toBe("/settings");
+    choose("Pay off my card");
+    submit();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/start/plan?from=account"));
   });
 
   it("says the most a goal can be when the amount is over it", () => {
@@ -232,13 +242,13 @@ describe("PickGoal", () => {
   it("starts with a goal picked and its suggestion filled in, over another saved goal", () => {
     const { unmount } = render(<PickGoal saved={null} preselect="emergency_fund" setAsideCents={0} today={TODAY} suggestions={SUGGESTIONS} />);
     expect(goals().getByRole("button", { name: "Emergency fund" }).getAttribute("aria-pressed")).toBe("true");
-    expect(amount().value).toBe("1240");
+    expect(amount().value).toBe("1,240");
     expect(date().value).toBe("");
     unmount();
     render(<PickGoal saved={LAPTOP} preselect="emergency_fund" setAsideCents={11_257} today={TODAY} suggestions={SUGGESTIONS} />);
     expect(goals().getByRole("button", { name: "Emergency fund" }).getAttribute("aria-pressed")).toBe("true");
     expect(goals().getAllByRole("button", { pressed: true }).map((button) => button.textContent)).toEqual(["Emergency fund"]);
-    expect(amount().value).toBe("1240");
+    expect(amount().value).toBe("1,240");
     expect(date().value).toBe("");
     // One goal at a time: saving this one replaces the saved goal, and the screen says so.
     expect(screen.getByText("This replaces your Laptop goal.")).toBeTruthy();
@@ -247,7 +257,7 @@ describe("PickGoal", () => {
   it("keeps the saved goal as it was when it is the one asked for", () => {
     const saved: Goal = { ...LAPTOP, preset: "emergency_fund", name: "Emergency fund", amountCents: 200_000 };
     render(<PickGoal saved={saved} preselect="emergency_fund" setAsideCents={11_257} today={TODAY} suggestions={SUGGESTIONS} />);
-    expect(amount().value).toBe("2000");
+    expect(amount().value).toBe("2,000");
     expect(date().value).toBe("2027-08-01");
     expect(screen.queryByText(/This replaces your/)).toBeNull();
   });

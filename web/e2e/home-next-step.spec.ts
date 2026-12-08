@@ -90,7 +90,7 @@ test("a student links a bank, checks it, picks an emergency fund, then turning o
   await page.getByRole("button", { name: "Looks right" }).click();
   await expect(page).toHaveURL(/\/start\/goal$/);
   await page.getByRole("group", { name: "Pick a goal" }).getByRole("button", { name: "Emergency fund" }).click();
-  await expect(page.getByLabel("How much?")).toHaveValue("1000");
+  await expect(page.getByLabel("How much?")).toHaveValue("1,000");
   await page.getByRole("button", { name: "See my plan" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Your plan" })).toBeVisible();
   await page.getByRole("button", { name: "Accept plan" }).click();
@@ -169,7 +169,7 @@ test("with no goal, the emergency fund comes first and its button starts one wit
   await expect(page).toHaveURL(/\/start\/goal\?preset=emergency_fund$/);
   const goals = page.getByRole("group", { name: "Pick a goal" });
   await expect(goals.getByRole("button", { pressed: true })).toHaveText(["Emergency fund"]);
-  await expect(page.getByLabel("How much?")).toHaveValue("1000");
+  await expect(page.getByLabel("How much?")).toHaveValue("1,000");
   // Back, before saving, is Home with the same step.
   await page.goBack();
   await expectStep(page, "Start your emergency fund", fundWhy, "Start my emergency fund", "/start/goal?preset=emergency_fund");
