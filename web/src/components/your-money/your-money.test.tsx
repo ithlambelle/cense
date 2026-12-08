@@ -26,6 +26,7 @@ vi.mock("@/lib/api-client/budget", () => ({
 import type { Budget } from "@/lib/api/budget";
 import type { SafeToSpendData } from "@/lib/api-client/safe-to-spend";
 import { buildBudgetLines, summarize } from "@/lib/budget/lines";
+import { planSafeToSpend } from "@/lib/safe-to-spend/plan";
 
 import { AccountsView, accountKinds } from "./accounts-view";
 import { YourMoneyView } from "./your-money-view";
@@ -289,6 +290,25 @@ describe("Your money, This month (709:1769)", () => {
     expect(within(screen.getByRole("list", { name: "Saving" })).getByLabelText("Savings goal")).toBeTruthy();
     expect(screen.queryByText(/financial advice/)).toBeNull();
     expect(track).toHaveBeenCalledWith("your_money_viewed", { tab: "this_month" });
+  });
+
+  // Dec 8 audit: with safe to spend v2 on, Today's "Left each month" counts
+  // pay ahead, so This month names the month its own numbers are from, and no
+  // longer says safe to spend starts from checking.
+  it("with safe to spend v2, names the month on its total and says safe to spend counts pay ahead", () => {
+    const plan = planSafeToSpend({
+      today: "2026-11-05",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 100000 }],
+      bills: [],
+      savingsMonthlyCents: 0,
+      income: [{ name: "Campus cafe", familySupport: false, amountCents: 50000, cadence: "biweekly", nextDate: "2026-11-14" }],
+      spentThisMonthCents: null,
+    });
+    render(<YourMoneyView tab="month" data={{ ...DATA, plan }} budget={budget()} today="2026-11-05" />);
+    expect(hero().textContent).toContain("Left over in October:");
+    expect(hero().textContent).toContain("$780");
+    expect(screen.getByText("Bank numbers are from October. Safe to spend counts your pay ahead.")).toBeTruthy();
+    expect(screen.queryByText(/starts from what’s in checking/)).toBeNull();
   });
 
   it("updates the total as the student types, and saves a line as the student's own", async () => {

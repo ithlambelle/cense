@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { updatedLabel } from "@/components/safe-to-spend/updated-time";
 
-import { bankMonthLine, cardNameLine, cardsTotalLine, fromAnswersLine } from "./copy";
+import { bankMonthLine, cardNameLine, cardsTotalLine, fromAnswersLine, monthLeftLabel } from "./copy";
 
 describe("Your money's words", () => {
   it("names the bills from the answers in a line", () => {
@@ -21,6 +21,12 @@ describe("Your money's words", () => {
 
   it("says the month's numbers are the bank's, and what safe to spend starts from", () => {
     expect(bankMonthLine("October")).toBe("Bank numbers are from October. Safe to spend starts from what’s in checking today.");
+  });
+
+  it("with safe to spend v2, says it counts pay ahead and names the month on This month's total", () => {
+    expect(bankMonthLine("November", true)).toBe("Bank numbers are from November. Safe to spend counts your pay ahead.");
+    expect(monthLeftLabel("November", false)).toBe("Left over in November:");
+    expect(monthLeftLabel("November", true)).toBe("Short in November by:");
   });
 });
 

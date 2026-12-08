@@ -111,6 +111,11 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
   const total = plan ? { label: PLAN_COPY.leftEachMonth, cents: plan.leftMonthlyCents } : { label: `Left for ${sum.days} days`, cents: sum.leftCents };
   const cardCents = plan ? plan.cardCents : sum.cardCents;
   const dailyCents = plan ? plan.dailyCents : sum.dailyCents;
+  // Beside the total: the total spread over a month. With v2 that is the
+  // plan's daily amount (How it adds up: "Left ÷ 30.4 days"), not today's
+  // number, which also counts this month's rollover and look-ahead (Dec 8
+  // audit: "Left each month · $4.06 a day" beside $95.96, which is $3.15 a day).
+  const totalDailyCents = plan ? plan.paceDailyCents : sum.dailyCents;
 
   // Saves run one after another in the page's queue, each with the fields as
   // they are when it runs, so a quick second edit is never dropped or
@@ -243,7 +248,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
             YOUR_MONEY_COPY.setAside,
           )}
           {/* No line break inside "$4.33 a day" at 320. */}
-          <TotalRow label={`${total.label} · ${moneyAmount(dailyCents)}\u00a0a\u00a0day`} value={signedMoney(total.cents)} />
+          <TotalRow label={totalDailyCents === null ? total.label : `${total.label} · ${moneyAmount(totalDailyCents)}\u00a0a\u00a0day`} value={signedMoney(total.cents)} />
         </ul>
         {!plan && sum.leftCents < 0 ? <p className="text-body-s text-indigo-black">Cards, bills and your savings goal are more than your everyday cash.</p> : null}
       </section>
