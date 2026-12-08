@@ -6,10 +6,12 @@ import { listCards, type Card } from "./catalog";
 const all = listCards();
 
 describe("groupCardsByBank", () => {
-  it("lists every catalog card once, in the section of its brand", () => {
+  it("lists every card still open to applicants once, in the section of its brand", () => {
     const groups = groupCardsByBank(all);
     const ids = groups.flatMap((group) => group.cards.map((card) => card.id));
-    expect(ids.sort()).toEqual(all.map((card) => card.id).sort());
+    expect(ids.sort()).toEqual(all.filter((card) => card.openToNewApplicants).map((card) => card.id).sort());
+    // Chase stopped taking applications for Slate Edge (Dec 1, 2026).
+    expect(ids).not.toContain("chase-slate-edge");
     for (const group of groups) expect(new Set(group.cards.map((card) => card.brand))).toEqual(new Set([group.bank]));
     expect(new Set(groups.map((group) => group.bank)).size).toBe(groups.length);
   });

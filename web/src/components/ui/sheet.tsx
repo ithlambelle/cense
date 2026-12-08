@@ -23,8 +23,8 @@ function Sheet({ open, onOpenChange, title, description, titleClassName, childre
   return (
     <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 bg-indigo-black/40 transition-opacity motion-reduce:transition-none data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
-        <Dialog.Popup className="fixed inset-x-0 bottom-0 mx-auto flex max-h-[90dvh] w-full max-w-phone flex-col gap-4 overflow-y-auto rounded-t-[22px] bg-white px-6 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] outline-none transition-transform motion-reduce:transition-none data-[ending-style]:translate-y-full data-[starting-style]:translate-y-full">
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-indigo-black/40 transition-opacity motion-reduce:transition-none data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
+        <Dialog.Popup className="fixed inset-x-0 bottom-0 z-40 mx-auto flex max-h-[90dvh] w-full max-w-phone flex-col gap-4 overflow-y-auto rounded-t-[22px] bg-white px-6 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] outline-none transition-transform motion-reduce:transition-none data-[ending-style]:translate-y-full data-[starting-style]:translate-y-full">
           <div className="flex items-start justify-between gap-3">
             <Dialog.Title className={cn("font-heading text-h3 font-medium text-navy", titleClassName)}>{title}</Dialog.Title>
             <Dialog.Close

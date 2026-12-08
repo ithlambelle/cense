@@ -6,7 +6,7 @@ import type { Application, ApplicationDetail } from "@/lib/api/application";
 import { SENSITIVE } from "@/lib/analytics";
 import { findCard } from "@/lib/cards/catalog";
 import { cardRewards } from "@/lib/cards/rewards";
-import { ESTIMATE_DISCLAIMER } from "@/lib/copy/results";
+import { ESTIMATE_DISCLAIMER, SECURED_LINE, SECURED_LINK, SECURED_NO_DEPOSIT_LINE } from "@/lib/copy/results";
 import { estimateYearOne } from "@/lib/results/value";
 import type { CardFit } from "@/lib/rules/fit-tier";
 
@@ -22,7 +22,7 @@ function catalogCard(id: string) {
 }
 
 const DISCOVER = "discover-it-student-cash-back";
-const N1 = "This issuer has no preapproval check, so applying is the only way to find out.";
+const N1 = "This card has no preapproval check, so applying is the only way to find out.";
 const N2 = "This card has no credit check to apply.";
 const ID = "00000000-0000-4000-8000-000000000001";
 
@@ -165,7 +165,7 @@ describe("CardDetailView, a card the student does not have (K2)", () => {
   });
 
   it("shows note N1 for a card that runs a credit check and has no preapproval", () => {
-    const card = catalogCard("apple-card");
+    const card = catalogCard("bofa-bankamericard-secured");
     expect(card.runsCreditCheck).toBe(true);
     expect(card.preapprovalUrl).toBeNull();
     render(<CardDetailView card={card} signedIn />);
@@ -223,6 +223,32 @@ describe("CardDetailView, a card the student does not have (K2)", () => {
     expect(box.getByText(/refundable deposit/i)).toBeTruthy();
   });
 
+  it("says what a secured card and its deposit are under the name, linking Penny's answer when signed in", () => {
+    const { unmount } = render(<CardDetailView card={catalogCard("discover-it-secured-cash-back")} signedIn />);
+    expect(screen.getByText(SECURED_LINE, { exact: false })).toBeTruthy();
+    expect(screen.getByRole("link", { name: SECURED_LINK.label }).getAttribute("href")).toBe(
+      "/learn/penny?answer=secured-card&from=discover-it-secured-cash-back",
+    );
+    unmount();
+    // Signed out: the line, but no link to Ask Penny, which needs an account.
+    render(<CardDetailView card={catalogCard("discover-it-secured-cash-back")} signedIn={false} />);
+    expect(screen.getByText(SECURED_LINE, { exact: false })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: SECURED_LINK.label })).toBeNull();
+  });
+
+  it("has no secured line on a card that is not secured", () => {
+    render(<CardDetailView card={catalogCard(DISCOVER)} signedIn />);
+    expect(screen.queryByText(SECURED_LINE, { exact: false })).toBeNull();
+    expect(screen.queryByText(SECURED_NO_DEPOSIT_LINE)).toBeNull();
+  });
+
+  it("says what secured means on the Chime Card, which has no deposit, without the deposit line or Penny's link", () => {
+    render(<CardDetailView card={catalogCard("chime-card")} signedIn />);
+    expect(screen.getByText(SECURED_NO_DEPOSIT_LINE)).toBeTruthy();
+    expect(screen.queryByText(SECURED_LINE, { exact: false })).toBeNull();
+    expect(screen.queryByRole("link", { name: SECURED_LINK.label })).toBeNull();
+  });
+
   it("keeps “Saved as applied” on screen when the save turns the page into the student's card (K1)", async () => {
     // Back from the issuer's site: the question is asked again (issuer-actions.tsx).
     sessionStorage.setItem(`cense:did-you-apply:${DISCOVER}`, "1");
@@ -268,6 +294,14 @@ describe("CardDetailView, the student's own card (K1)", () => {
     expect(screen.queryByRole("button", { name: /Check if you’re preapproved/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Apply at/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Update status" }).getAttribute("href")).toBe(`/applications/${ID}?from=card`);
+    // Applied for through Cense: kept, so no Remove.
+    expect(screen.queryByRole("button", { name: "Remove this card" })).toBeNull();
+  });
+
+  it("offers Remove this card for a card the student added themselves", () => {
+    render(<CardDetailView card={catalogCard(DISCOVER)} signedIn tracked={TRACKED} detail={SET_UP} reminders="on" removable />);
+    expect(screen.getByRole("button", { name: "Remove this card" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Apply at/ })).toBeNull();
   });
 
   it("shows the saved days with the way to change them, keeping the page's own origin for Back and Save", () => {
@@ -292,6 +326,13 @@ describe("CardDetailView, the student's own card (K1)", () => {
     // A credit limit is saved, so the limit opens at the suggestion (S2).
     expect(limit.getByRole("link", { name: "Change your limit" }).getAttribute("href")).toBe(
       `/applications/${ID}/setup/spend-limit/suggestion?from=card`,
+    );
+  });
+
+  it("opens Change your limit on a limit of the student's own, not the suggestion", () => {
+    render(<CardDetailView card={catalogCard(DISCOVER)} signedIn tracked={TRACKED} detail={{ ...SET_UP, spendLimitCents: 10000 }} reminders="off" />);
+    expect(open("Spend limit").getByRole("link", { name: "Change your limit" }).getAttribute("href")).toBe(
+      `/applications/${ID}/setup/spend-limit/pick?from=card`,
     );
   });
 
@@ -393,7 +434,9 @@ describe("CardDetailView, the student's own card (K1)", () => {
         card={catalogCard("chime-card")}
         signedIn
         tracked={{ ...TRACKED, cardId: "chime-card", status: "applied" }}
-        rewards={cardRewards("chime-card")}
+        // Every catalog card has art now (Chime's since Dec 5), so the
+        // fallback is checked on a card whose art is taken away.
+        rewards={{ ...cardRewards("chime-card")!, image: null }}
       />,
     );
     expect(within(screen.getByRole("region", { name: "Your status" })).getByTestId("card-art-fallback")).toBeTruthy();

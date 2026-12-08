@@ -17,7 +17,6 @@ import {
   learnTopicPath,
   paymentRemindersPath,
   pennyPath,
-  planPath,
   quizBackHref,
   quizPath,
   remindersBackLink,
@@ -41,6 +40,9 @@ describe("allowedNext", () => {
     "/safe-to-spend",
     "/safe-to-spend/connect",
     "/safe-to-spend/setup",
+    "/safe-to-spend/setup?from=account",
+    "/start/goal",
+    "/start/plan",
     "/settings",
     "/settings/reminders",
     "/settings/accounts",
@@ -68,6 +70,15 @@ describe("allowedNext", () => {
     "/cards/a/b",
     "/cards/UPPER",
     "/safe-to-spend/setup?step=2",
+    // Only the exact address the questions from Profile sign in with.
+    "/safe-to-spend/setup?from=account&step=2",
+    "/safe-to-spend/setup?step=2&from=account",
+    "/safe-to-spend/setup?from=evil",
+    "/safe-to-spend/setup?from=account&next=//evil.example",
+    "/safe-to-spend/setup?from=account#x",
+    "/safe-to-spend/setup?from=account/",
+    "/safe-to-spend/setup?from=ACCOUNT",
+    "/settings?from=account",
     "/safe-to-spend/other",
     "/settings/x",
     "/home?reminder=other",
@@ -100,6 +111,12 @@ describe("safeToSpendSetupPath", () => {
     expect(safeToSpendSetupPath(1)).toBe("/safe-to-spend/setup");
     expect(safeToSpendSetupPath(6)).toBe("/safe-to-spend/setup?step=6");
   });
+
+  it("adds from=account when opened from Profile, and sign-in keeps it", () => {
+    expect(safeToSpendSetupPath(1, true)).toBe("/safe-to-spend/setup?from=account");
+    expect(safeToSpendSetupPath(6, true)).toBe("/safe-to-spend/setup?step=6&from=account");
+    expect(signInPath(safeToSpendSetupPath(1, true))).toBe("/sign-in?next=%2Fsafe-to-spend%2Fsetup%3Ffrom%3Daccount");
+  });
 });
 
 describe("sign-in paths", () => {
@@ -125,8 +142,7 @@ describe("tracked card paths", () => {
     expect(deniedPath("secondLook", null)).toBe("/denied/second-look");
   });
 
-  it("builds the plan and waiting screens for one card, both allowed after sign-in", () => {
-    expect(planPath(ID)).toBe(`/plan?application=${ID}`);
+  it("builds the waiting screen for one card, allowed after sign-in", () => {
     expect(waitingPath(ID)).toBe(`/applications/${ID}/waiting`);
     expect(allowedNext(waitingPath(ID))).toBe(waitingPath(ID));
   });
@@ -167,6 +183,10 @@ describe("tracked card paths", () => {
     expect(spendLimitPath(ID, 50000)).toBe(`${base}/suggestion`);
     expect(spendLimitPath(ID, null, "home")).toBe(`${base}?from=home`);
     expect(spendLimitPath(ID, 0)).toBe(base);
+    // A limit of the student's own reopens on it (S3); the suggestion saved stays on S2.
+    expect(spendLimitPath(ID, 100000, "home", undefined, 10000)).toBe(`${base}/pick?from=home`);
+    expect(spendLimitPath(ID, 100000, undefined, undefined, 30000)).toBe(`${base}/suggestion`);
+    expect(spendLimitPath(ID, null, "home", undefined, 10000)).toBe(`${base}?from=home`);
     expect(spendLimitPickPath(ID, "home")).toBe(`${base}/pick?from=home`);
     expect(spendLimitPickPath(ID, "setup")).toBe(`${base}/pick`);
     for (const path of [spendLimitCreditPath(ID), spendLimitSuggestionPath(ID), spendLimitPickPath(ID)]) {

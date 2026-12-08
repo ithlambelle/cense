@@ -30,6 +30,10 @@ const claimed = (over: Record<string, unknown> = {}) => ({
   credit_limit_cents: 50_000, autopay_status: "off", payment_due_day: 9, time_zone: "America/New_York", ...over,
 });
 
+// The job's one table read (claimed cards' spend limits, and the analytics
+// consent read): no rows.
+const from = () => ({ select: () => ({ in: async () => ({ data: [], error: null }) }) });
+
 // The service client: each rpc name answers from its own queue (or ok/null).
 function database(answers: Record<string, Result[]> = {}) {
   const calls: { name: string; args?: unknown }[] = [];
@@ -38,6 +42,7 @@ function database(answers: Record<string, Result[]> = {}) {
       calls.push({ name, args });
       return answers[name]?.shift() ?? { data: name === "mark_reminder_sent" ? true : null, error: null };
     },
+    from,
   });
   return calls;
 }
@@ -94,7 +99,7 @@ describe("GET /cron/reminders", () => {
     const response = await cron();
     expect(response.status).toBe(500);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("RESEND_API_KEY");
-    expect(calls.map((call) => call.name)).toEqual(["purge_old_plaid_transactions", "purge_old_quota_rows", "raise_reminder_follow_ups"]);
+    expect(calls.map((call) => call.name)).toEqual(["purge_old_quota_rows", "raise_reminder_follow_ups"]);
     expect(cleanup.runAccountCleanupWithHeartbeat).toHaveBeenCalledWith(service.createServiceClient.mock.results[0].value, expect.objectContaining({ startedAt: expect.any(Number) }));
     expect(service.createServiceClient).toHaveBeenCalledTimes(1);
   });
@@ -121,6 +126,7 @@ describe("GET /cron/reminders", () => {
         if (name === "claim_due_reminders") return { data: [claimed()], error: null };
         return { data: null, error: null };
       },
+      from,
     });
     const fetchMock = resend();
     const body = await (await cron()).json();
@@ -139,14 +145,13 @@ describe("GET /cron/reminders", () => {
     const body = await response.json();
     expect(body).toEqual({ claimed: 1, sent: 1, failed: 0, unconfirmed: 0, deferred: 0, abandoned: 0, refreshed: true, followUps: { raised: 0, skipped: 0, failed: false }, plaidCleanup: CLEANUP });
     expect(calls.map((call) => call.name)).toEqual([
-      "purge_old_plaid_transactions",
       "purge_old_quota_rows",
       "raise_reminder_follow_ups",
       "refresh_all_reminders",
       "claim_due_reminders",
       "mark_reminder_sent",
     ]);
-    expect(calls[5].args).toEqual({ p_reminder_id: claimed().reminder_id });
+    expect(calls[4].args).toEqual({ p_reminder_id: claimed().reminder_id });
     expect(service.createServiceClient).toHaveBeenCalledWith(ENV.SUPABASE_SERVICE_ROLE_KEY);
 
     const [url, init] = fetchMock.emails()[0] as unknown as [string, RequestInit];
@@ -178,7 +183,6 @@ describe("GET /cron/reminders", () => {
     const body = await (await cron()).json();
     expect(body).toMatchObject({ claimed: 1, sent: 0, failed: 1 });
     expect(calls.map((call) => call.name)).toEqual([
-      "purge_old_plaid_transactions",
       "purge_old_quota_rows",
       "raise_reminder_follow_ups",
       "refresh_all_reminders",
@@ -259,7 +263,7 @@ describe("GET /cron/reminders", () => {
     const response = await cron();
     expect(response.status).toBe(200);
     expect((await response.json()).followUps).toEqual({ raised: 2, skipped: 1, failed: false });
-    expect(calls[2]).toEqual({ name: "raise_reminder_follow_ups", args: undefined });
+    expect(calls[1]).toEqual({ name: "raise_reminder_follow_ups", args: undefined });
     expect(JSON.parse(others[1].body).followUps).toEqual({ raised: 2, skipped: 1, failed: false });
     expect(others[1].url).not.toContain("/fail");
   });
@@ -278,15 +282,6 @@ describe("GET /cron/reminders", () => {
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("reminder_follow_ups_failed");
   });
 
-  it("purges bank transactions older than 180 days on every run, with the service role and no arguments", async () => {
-    const calls = database({ purge_old_plaid_transactions: [{ data: 3, error: null }] });
-    resend();
-    const response = await cron();
-    expect(response.status).toBe(200);
-    expect(calls[0]).toEqual({ name: "purge_old_plaid_transactions", args: undefined });
-    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
-  });
-
   // Security audit of a8fe7d4: quota rows of deleted students must go even
   // when nobody claims, so the cron purges them every run. The same call
   // deletes sign-in attempt records older than a day
@@ -295,7 +290,7 @@ describe("GET /cron/reminders", () => {
     const calls = database({ purge_old_quota_rows: [{ data: 4, error: null }] });
     resend();
     expect((await cron()).status).toBe(200);
-    expect(calls[1]).toEqual({ name: "purge_old_quota_rows", args: undefined });
+    expect(calls[0]).toEqual({ name: "purge_old_quota_rows", args: undefined });
     expect(vi.mocked(console.error)).not.toHaveBeenCalled();
   });
 
@@ -309,19 +304,6 @@ describe("GET /cron/reminders", () => {
     expect(await response.json()).toMatchObject({ claimed: 1, sent: 1, failed: 0 });
     expect(calls.map((call) => call.name)).toContain("mark_reminder_sent");
     expect(vi.mocked(console.error)).toHaveBeenCalledWith(JSON.stringify({ event: "quota_purge_failed", code: "PGRST202" }));
-  });
-
-  it("logs a failed purge with its code only, and still sends reminders", async () => {
-    const calls = database({
-      purge_old_plaid_transactions: [{ data: null, error: { code: "PGRST202", message: "function not found" } }],
-      claim_due_reminders: [{ data: [claimed()], error: null }],
-    });
-    resend();
-    const response = await cron();
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ claimed: 1, sent: 1, failed: 0, unconfirmed: 0, deferred: 0, abandoned: 0 });
-    expect(calls.map((call) => call.name)).toContain("mark_reminder_sent");
-    expect(vi.mocked(console.error)).toHaveBeenCalledWith(JSON.stringify({ event: "plaid_purge_failed", code: "PGRST202" }));
   });
 
   it("keeps the reminder heartbeat green when only cleanup failed", async () => {
@@ -341,17 +323,6 @@ describe("GET /cron/reminders", () => {
 
     it("pings start, then success with the counts, when every email went", async () => {
       database({ claim_due_reminders: [{ data: [claimed()], error: null }] });
-      resend();
-      await cron();
-      expect(others.map((call) => call.url)).toEqual([`${HEARTBEAT}/start`, HEARTBEAT]);
-      expect(JSON.parse(others[1].body)).toEqual({ claimed: 1, sent: 1, failed: 0, unconfirmed: 0, deferred: 0, abandoned: 0, refreshed: true, followUps: { raised: 0, skipped: 0, failed: false } });
-    });
-
-    it("still pings success when only the purge failed: retention is not a reminder problem", async () => {
-      database({
-        purge_old_plaid_transactions: [{ data: null, error: { code: "57014", message: "canceled" } }],
-        claim_due_reminders: [{ data: [claimed()], error: null }],
-      });
       resend();
       await cron();
       expect(others.map((call) => call.url)).toEqual([`${HEARTBEAT}/start`, HEARTBEAT]);

@@ -10,7 +10,7 @@ import { useState, type ComponentType, type SVGProps } from "react";
 
 import { ReminderArrival } from "@/components/home/reminder-arrival";
 import { BackLink } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { SENSITIVE, track } from "@/lib/analytics";
 import { dismiss, markAllRead, markPaid } from "@/lib/api-client/updates";
@@ -21,6 +21,10 @@ import { cn } from "@/lib/utils";
 import { SnoozeSheet, type SnoozeTarget } from "./snooze-sheet";
 
 const ICONS: Record<UpdateIcon, ComponentType<SVGProps<SVGSVGElement>>> = { bell: Bell, file: File, calendar: Calendar };
+
+// With nothing yet: what will show here. Every update is a reminder email
+// that went out (in-app.ts), so it says so.
+export const UPDATES_EMPTY = "Nothing yet. Reminders we email you show up here too.";
 
 const GROUPS: { key: UpdateGroup; label: string }[] = [
   { key: "new", label: "New" },
@@ -105,7 +109,7 @@ export function UpdatesView({
           <h1 className="sr-only">Updates</h1>
           {error ? <ErrorMessage className="pt-4">{error}</ErrorMessage> : null}
           {empty ? (
-            <p className="pt-6 text-body-s text-indigo-black">No updates yet. A reminder shows here once its email goes out.</p>
+            <p className="pt-6 text-body-s text-indigo-black">{UPDATES_EMPTY}</p>
           ) : null}
           {GROUPS.map(({ key, label }) =>
             groups[key].length > 0 ? (
@@ -133,7 +137,7 @@ export function UpdatesView({
         </main>
         <SnoozeSheet target={snoozing} onClose={() => setSnoozing(null)} />
         {fromReminder ? <ReminderArrival kind={fromReminder} /> : null}
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

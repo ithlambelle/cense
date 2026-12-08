@@ -16,11 +16,20 @@ import { supabaseConfig } from "./config";
 //   unsubscribe_reminders and the same Analytics switch read;
 // - Delete my account (DELETE /api/v1/me): checks the cleanup trigger and
 //   deletes only the signed-in student's own sign-in record;
-// - the sign-in limits (lib/auth/throttle.ts): claim_auth_attempt() and
-//   nothing else, before anyone is signed in;
+// - the sign-in limits (lib/auth/throttle.ts): claim_auth_attempt_hashed()
+//   and auth_code_check() and nothing else, before anyone is signed in, with
+//   keys the server makes as HMAC-SHA256 with AUTH_THROTTLE_KEY;
 // - the Ask Penny and confirmation email limits (lib/api/quota.ts):
 //   claim_penny_ask and claim_confirmation_email, with the id of the student
 //   in the verified session.
+// - verified Plaid webhooks: apply_plaid_bank_notice resolves a signed Item
+//   to its owner and changes only link status / an update notice timestamp.
+// - saving transactions after a bank link or refresh (lib/plaid/transactions.ts):
+//   apply_plaid_transactions_sync_as, with the id of the student in the
+//   verified session, so only the server writes transactions.
+// - saving a new bank link after Plaid's exchange (lib/plaid/store.ts):
+//   save_bank_link_as, with the id of the student in the verified session,
+//   so only the server makes a student's Items.
 // Every other student route uses createStudentClient instead.
 // "server-only" stops this file, and the key, from reaching the browser.
 export function createServiceClient(serviceRoleKey: string) {

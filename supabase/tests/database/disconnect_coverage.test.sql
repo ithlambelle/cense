@@ -26,7 +26,9 @@ insert into disconnect_inventory values
   ('plaid.items', 'bank', 'the encrypted Plaid token; delete_bank_link() deletes it'),
   ('plaid.transactions', 'bank', 'cascades from plaid.items'),
   ('public.bank_links', 'bank', 'the link, set-aside and answered time; delete_bank_link() deletes it'),
-  ('public.bank_balances', 'bank', 'cascades from bank_links'),
+  ('public.bank_items', 'bank', 'one row per linked bank; cascades from plaid.items and bank_links'),
+  ('public.bank_balances', 'bank', 'cascades from bank_items and bank_links'),
+  ('public.account_choices', 'bank', 'count this account in safe to spend; cascades from bank_links, and disconnect deletes a bank''s own'),
   ('public.bill_coverage', 'bank', 'cascades from bank_links'),
   ('public.budget_amounts', 'bank', 'cascades from bank_links'),
   ('plaid.account_cleanup', 'kept', 'the queue that finishes a removal at Plaid; it must outlive the link'),
@@ -40,7 +42,8 @@ insert into disconnect_inventory values
   ('public.penny_asks', 'kept', 'Ask Penny limit records, purged within 4 days'),
   ('public.confirmation_email_sends', 'kept', 'email limit records, purged within 4 days'),
   ('public.auth_throttle_events', 'kept', 'sign-in limit records, hashed, not tied to a student'),
-  ('public.reminder_refresh_state', 'kept', 'reminder planning bookkeeping, not bank data');
+  ('public.reminder_refresh_state', 'kept', 'reminder planning bookkeeping, not bank data'),
+  ('public.goals', 'kept', 'the student''s own goal, not bank data (20261126150200)');
 
 -- 1. The inventory matches the database exactly.
 select is_empty(
@@ -66,15 +69,21 @@ insert into auth.users (id, email) values
 insert into plaid.items (student_id, item_id, token_ciphertext) values
   ('f0000000-0000-4000-8000-000000000001', 'item-disconnect-ana', 'v1.test'),
   ('f0000000-0000-4000-8000-000000000002', 'item-disconnect-ben', 'v1.test');
-insert into public.bank_links (student_id, institution_name) values
-  ('f0000000-0000-4000-8000-000000000001', 'First Platypus Bank'),
-  ('f0000000-0000-4000-8000-000000000002', 'First Platypus Bank');
-insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents, pending) values
-  ('f0000000-0000-4000-8000-000000000001', 'disconnect-a-1', 'acc', current_date, 1200, false),
-  ('f0000000-0000-4000-8000-000000000002', 'disconnect-b-1', 'acc', current_date, 3400, false);
-insert into public.bank_balances (student_id, position, name, kind, balance_cents, mask) values
-  ('f0000000-0000-4000-8000-000000000001', 0, 'Checking', 'cash', 50000, '1234'),
-  ('f0000000-0000-4000-8000-000000000002', 0, 'Checking', 'cash', 70000, '5678');
+insert into public.bank_links (student_id) values
+  ('f0000000-0000-4000-8000-000000000001'),
+  ('f0000000-0000-4000-8000-000000000002');
+insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending) values
+  ('f0000000-0000-4000-8000-000000000001', 'item-disconnect-ana', 'disconnect-a-1', 'acc', current_date, 1200, false),
+  ('f0000000-0000-4000-8000-000000000002', 'item-disconnect-ben', 'disconnect-b-1', 'acc', current_date, 3400, false);
+insert into public.bank_items (student_id, item_id, institution_name) values
+  ('f0000000-0000-4000-8000-000000000001', 'item-disconnect-ana', 'First Platypus Bank'),
+  ('f0000000-0000-4000-8000-000000000002', 'item-disconnect-ben', 'First Platypus Bank');
+insert into public.bank_balances (student_id, bank_id, position, account_id, name, kind, subtype, balance_cents, mask)
+select b.student_id, b.id, 0, 'acc-' || b.item_id, 'Savings', 'other', 'savings', 50000, '1234' from public.bank_items b
+where b.item_id in ('item-disconnect-ana', 'item-disconnect-ben');
+insert into public.account_choices (student_id, account_id, counted) values
+  ('f0000000-0000-4000-8000-000000000001', 'acc-item-disconnect-ana', true),
+  ('f0000000-0000-4000-8000-000000000002', 'acc-item-disconnect-ben', true);
 insert into public.bill_coverage (student_id, bill, covered_by, monthly_cents, due_day) values
   ('f0000000-0000-4000-8000-000000000001', 'rent', 'me', 115000, 1),
   ('f0000000-0000-4000-8000-000000000002', 'rent', 'family', null, null);

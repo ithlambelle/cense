@@ -10,6 +10,8 @@ import { SpendLimitSuggestion } from "./spend-limit-suggestion";
 
 const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => router }));
+// The "Saved" line's pause before moving on, made instant here.
+vi.mock("./setup-parts", async (original) => ({ ...(await original<typeof import("./setup-parts")>()), SAVED_PAUSE_MS: 0 }));
 
 const ID = "00000000-0000-4000-8000-000000000001";
 const BASE = `/applications/${ID}/setup/spend-limit`;
@@ -69,8 +71,11 @@ describe("S2, A limit to try this month", () => {
     expect(screen.getByText("$500")).toBeTruthy();
     expect(screen.getAllByText("$150")).toHaveLength(2);
     expect(screen.getByRole("link", { name: "Pick my own" }).getAttribute("href")).toBe(`${BASE}/pick?from=home`);
+    expect(screen.getByRole("status").textContent).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Use $150" }));
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/home"));
+    // Said before the screen moves on.
+    expect(screen.getByRole("status").textContent).toBe("Saved: $150 a month.");
     expect(body(fetchFn, 0)).toEqual({ spendLimitCents: 15000 });
     expect(fetchFn.mock.calls[1][1]?.method).toBe("PUT");
   });
@@ -142,11 +147,12 @@ describe("S3, Pick your limit", () => {
     const fetchFn = server([{ status: 200, body: {} }, { status: 201, body: STEP }]);
     pick();
     expect(screen.getByRole("radio", { name: /\$150 a month, 30% of your limit/ }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("Above $150")).toBeTruthy();
+    expect(screen.queryByText("Above $150")).toBeNull();
     expect(screen.getByRole("link", { name: "Back to Your suggestion" }).getAttribute("href")).toBe(`${BASE}/suggestion`);
     fireEvent.click(screen.getByRole("radio", { name: /\$100 a month, tighter/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save my limit" }));
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/applications/${ID}/setup`));
+    expect(screen.getByRole("status").textContent).toBe("Saved: $100 a month.");
     expect(body(fetchFn, 0)).toEqual({ spendLimitCents: 10000 });
   });
 
@@ -160,6 +166,7 @@ describe("S3, Pick your limit", () => {
     expect(screen.getByText("Enter an amount from $1 to $500.")).toBeTruthy();
     expect(fetchFn).not.toHaveBeenCalled();
     fireEvent.change(other, { target: { value: "$200" } });
+    expect(screen.getByText("Above $150")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save my limit" }));
     await waitFor(() => expect(router.replace).toHaveBeenCalled());
     expect(body(fetchFn, 0)).toEqual({ spendLimitCents: 20000 });
@@ -167,5 +174,32 @@ describe("S3, Pick your limit", () => {
 
     pick(20000);
     expect((screen.getByLabelText("Another amount") as HTMLInputElement).value).toBe("200");
+  });
+});
+
+describe("S3's over-30% fact", () => {
+  it("shows only while the amount is over the suggestion", () => {
+    render(<SpendLimitPick applicationId={ID} creditLimitCents={100000} suggestedCents={30000} tighterCents={20000} savedCents={null} from="setup" />);
+    const other = screen.getByLabelText("Another amount");
+    for (const [typed, shown] of [["100", false], ["$300", false], ["300.01", true], ["1,000", true], ["", false], ["abc", false]] as const) {
+      fireEvent.change(other, { target: { value: typed } });
+      expect(screen.queryByText("Above $300") !== null, typed).toBe(shown);
+    }
+    fireEvent.click(screen.getByRole("radio", { name: /\$200 a month, tighter/ }));
+    expect(screen.queryByText("Above $300")).toBeNull();
+  });
+
+  it("puts the commas in as another amount is typed", () => {
+    render(<SpendLimitPick applicationId={ID} creditLimitCents={100000} suggestedCents={30000} tighterCents={20000} savedCents={null} from="setup" />);
+    const other = screen.getByLabelText("Another amount") as HTMLInputElement;
+    for (const digit of "1000000") fireEvent.input(other, { target: { value: other.value + digit }, inputType: "insertText" });
+    expect(other.value).toBe("1,000,000");
+    expect(screen.getByText("Above $300")).toBeTruthy();
+  });
+
+  it("is not shown on a saved limit under the suggestion", () => {
+    render(<SpendLimitPick applicationId={ID} creditLimitCents={100000} suggestedCents={30000} tighterCents={20000} savedCents={10000} from="home" />);
+    expect((screen.getByLabelText("Another amount") as HTMLInputElement).value).toBe("100");
+    expect(screen.queryByText("Above $300")).toBeNull();
   });
 });

@@ -7,7 +7,10 @@ import Link from "next/link";
 
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import type { SetupProgress } from "@/lib/setup/progress";
-import { autopayOnPath, autopayStepsPath, paymentRemindersPath, ROUTES, spendLimitPath } from "@/lib/routes";
+import { CardArt } from "@/components/cards/card-art";
+import { RemoveCard } from "@/components/cards/remove-card";
+import { cardRewards } from "@/lib/cards/rewards";
+import { autopayOnPath, autopayStepsPath, cardPath, cardSetupPath, paymentRemindersPath, ROUTES, spendLimitPath } from "@/lib/routes";
 
 import { SetupHeading, SetupScreen, Spacer, StarRow, UpNextRow } from "./setup-parts";
 
@@ -15,16 +18,26 @@ export function CardSetupList({
   applicationId,
   cardName,
   brand,
+  cardId = null,
   creditLimitCents,
+  spendLimitCents = null,
   progress,
+  removable = false,
 }: {
   applicationId: string;
   cardName: string;
   // Opens the spend limit at the suggestion (S2) when known, else S1.
   creditLimitCents: number | null;
+  // The saved spend limit, so "Set a spend limit" reopens on it.
+  spendLimitCents?: number | null;
   // "Discover", or null for a card added from outside the catalog.
   brand: string | null;
+  // The card's catalog id, for a link to its page (its status and Update
+  // status); null for a card added from outside the catalog, which has none.
+  cardId?: string | null;
   progress: SetupProgress;
+  // A card the student added themselves, which they can remove from here.
+  removable?: boolean;
 }) {
   const reminders = paymentRemindersPath(applicationId, "setup");
   return (
@@ -33,19 +46,29 @@ export function CardSetupList({
 
       {/* List row, Card art (371:3206), no chevron: the card itself. */}
       <div className="flex w-full items-center gap-3 border-b border-off-white py-3.5">
-        <span aria-hidden="true" className="relative h-[38px] w-14 shrink-0 rounded-[6px] bg-navy">
-          <span className="absolute top-[9px] left-[7px] h-2 w-[11px] rounded-[2px] bg-amber" />
-          <span className="absolute top-[27px] left-[7px] h-[3px] w-[26px] rounded-[2px] bg-white/35" />
-        </span>
+        {/* The issuer's art, as on Home (Ben, Dec 4); a card from outside the catalog gets the plain card. */}
+        <CardArt src={cardId ? (cardRewards(cardId)?.image ?? null) : null} sizes="56px" className="w-14" />
         <span className="flex min-w-0 flex-1 flex-col gap-[3px] leading-[normal]">
           <span className="text-body-m leading-[normal] font-medium text-indigo-black">{cardName}</span>
           <span className="text-body-s leading-[normal] text-indigo-black/70">Approved</span>
         </span>
+        {/* Home's other cards open this list, so the card's own page (its
+            status, Update status) stays one tap away. */}
+        {cardId ? (
+          <Link
+            href={cardPath(cardId)}
+            className="relative shrink-0 text-body-s font-medium text-violet underline underline-offset-2 after:absolute after:-inset-3 hover:text-violet-deep focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            Card details
+          </Link>
+        ) : null}
       </div>
 
       <StarRow title="Add your dates" subtitle="Statement and due day" done={progress.dates} href={reminders} />
 
-      <h2 className="text-body-m font-semibold text-navy">Three steps</h2>
+      {/* No count: "Three steps" sat over four rows with the dates row above
+          it (persona walk, Nov 25). */}
+      <h2 className="text-body-m font-semibold text-navy">Your steps</h2>
 
       <ul className="flex flex-col gap-4">
         <li>
@@ -65,13 +88,15 @@ export function CardSetupList({
             title="Set a spend limit"
             subtitle="A monthly limit to try"
             done={progress.spendLimit}
-            href={spendLimitPath(applicationId, creditLimitCents)}
+            href={spendLimitPath(applicationId, creditLimitCents, undefined, undefined, spendLimitCents)}
           />
         </li>
         <li>
           <StarRow title="Choose your reminders" subtitle="One email before each date" done={progress.reminders} href={reminders} />
         </li>
       </ul>
+
+      {removable ? <RemoveCard applicationId={applicationId} cardName={cardName} signInNext={cardSetupPath(applicationId)} /> : null}
 
       <Spacer />
       {progress.autopay ? (

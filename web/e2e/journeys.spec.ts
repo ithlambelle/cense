@@ -27,7 +27,7 @@ test("new student signs up, takes the quiz and gets a match", async ({ page }) =
   await signUp(page, uniqueEmail("match"), checkA11y);
 
   await expect(page).toHaveURL(/\/home$/);
-  await expect(page.getByRole("heading", { name: `${QUIZ_STEP_COUNT} questions to your first card` })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `${QUIZ_STEP_COUNT} questions to a card that fits` })).toBeVisible();
   await checkA11y("home: no quiz");
   await page.getByRole("link", { name: "Start the quiz" }).click();
 
@@ -53,7 +53,7 @@ test("student answers the spending question and sees three cards, each with why 
     // In words, not only the signal bars, and the value from the spending answer.
     await expect(page.getByText("You’re likely to be approved").first()).toBeVisible();
     await expect(page.getByText(/^About \$\d[\d,]* in your first year$/).first()).toBeVisible();
-    await expect(page.getByText("An estimate from what you told us, not a promise.")).toBeVisible();
+    await expect(page.getByText("This is an estimate based on your quiz answers.")).toBeVisible();
     await checkA11y(`results: three cards, ${pass}`);
     await page.reload();
   }
@@ -139,7 +139,7 @@ test("student browses cards, checks preapproval, applies and sees APPLIED on Hom
   await expect(page).toHaveURL(/\/home$/);
   const tracked = page.getByRole("region", { name: DISCOVER.name });
   await expect(tracked).toBeVisible();
-  await expect(tracked.getByText("APPLIED", { exact: true })).toBeVisible();
+  await expect(tracked.getByText("Waiting to hear back", { exact: true })).toBeVisible();
   await checkA11y("home: applied");
 });
 
@@ -260,7 +260,7 @@ test("student marks an applied card as denied and reaches the five-step plan", a
   expect(created.status(), await created.text()).toBe(201);
 
   await page.goto("/home");
-  await expect(page.getByRole("region", { name: DISCOVER.name }).getByText("APPLIED", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: DISCOVER.name }).getByText("Waiting to hear back", { exact: true })).toBeVisible();
   await checkA11y("home: applied");
   await page.getByRole("link", { name: "Update my status" }).click();
 
@@ -298,7 +298,7 @@ test("student whose access token has expired still loads Home and Cards", async 
 
   await page.goto("/home");
   await expect(page).toHaveURL(/\/home$/);
-  await expect(page.getByRole("heading", { name: `${QUIZ_STEP_COUNT} questions to your first card` })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `${QUIZ_STEP_COUNT} questions to a card that fits` })).toBeVisible();
   await checkA11y("home: after refresh");
   // The proxy wrote a fresh session.
   expect(await sessionExpiresAt(context)).toBeGreaterThan(Date.now() / 1000);

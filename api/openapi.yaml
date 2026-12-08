@@ -319,7 +319,8 @@ components:
           type:
             - integer
             - "null"
-          minimum: 0
+          minimum: 100
+          maximum: 10000000
         appliedAt:
           type:
             - string
@@ -359,7 +360,8 @@ components:
           type:
             - integer
             - "null"
-          minimum: 0
+          minimum: 100
+          maximum: 10000000
         appliedAt:
           type:
             - string
@@ -520,6 +522,8 @@ components:
             - payment_due
             - check_autopay
             - reapply
+            - heard_back
+            - letter_check
         occurrence:
           type: string
           format: date
@@ -588,11 +592,14 @@ components:
           type: boolean
         checkAutopay:
           type: boolean
+        applicationUpdates:
+          type: boolean
       required:
         - emailsOn
         - statementClosing
         - paymentDue
         - checkAutopay
+        - applicationUpdates
       additionalProperties: false
     SavedReapplyReminder:
       type: object
@@ -610,6 +617,8 @@ components:
             - payment_due
             - check_autopay
             - reapply
+            - heard_back
+            - letter_check
         occurrence:
           type: string
           format: date
@@ -828,6 +837,16 @@ components:
           format: date-time
         answered:
           type: boolean
+        bankUpdateAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        banks:
+          type: array
+          items:
+            $ref: "#/components/schemas/Bank"
+          minItems: 1
         accounts:
           type: array
           items:
@@ -864,6 +883,8 @@ components:
                   - "null"
                 minimum: 1
                 maximum: 31
+                description: Monthly payment day; null for tuition, continuous groceries/car
+                  spending, or bills the student does not pay.
             required:
               - bill
               - coveredBy
@@ -892,6 +913,7 @@ components:
         - linkedAt
         - refreshedAt
         - answered
+        - banks
         - accounts
         - bills
         - setAsideCents
@@ -902,9 +924,51 @@ components:
         - days
         - dailyCents
       additionalProperties: false
+    Bank:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        institutionName:
+          type: string
+        status:
+          type: string
+          enum:
+            - active
+            - reconnect_needed
+            - relink_needed
+        linkedAt:
+          type: string
+          format: date-time
+        refreshedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        bankUpdateAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+      required:
+        - id
+        - institutionName
+        - status
+        - linkedAt
+        - refreshedAt
+        - bankUpdateAt
+      additionalProperties: false
     BankAccount:
       type: object
       properties:
+        bankId:
+          type: string
+          format: uuid
+        accountId:
+          type:
+            - string
+            - "null"
         name:
           type: string
         mask:
@@ -917,19 +981,34 @@ components:
             - cash
             - card
             - other
+        subtype:
+          type:
+            - string
+            - "null"
         balanceCents:
           type: integer
+        counted:
+          type:
+            - boolean
+            - "null"
       required:
+        - bankId
+        - accountId
         - name
         - mask
         - kind
+        - subtype
         - balanceCents
+        - counted
       additionalProperties: false
     LinkToken:
       type: object
       properties:
         linkToken:
           type: string
+        studentId:
+          type: string
+          format: uuid
         expiration:
           type: string
           format: date-time
@@ -940,6 +1019,7 @@ components:
             - update
       required:
         - linkToken
+        - studentId
         - expiration
         - mode
       additionalProperties: false
@@ -1002,6 +1082,31 @@ components:
             - "null"
         typed:
           type: boolean
+        answers:
+          type: array
+          items:
+            type: object
+            properties:
+              bill:
+                type: string
+                enum:
+                  - rent
+                  - phone
+                  - tuition
+                  - groceries
+                  - car
+              amountCents:
+                type: integer
+              seenCents:
+                type: integer
+              sentCents:
+                type: integer
+            required:
+              - bill
+              - amountCents
+              - seenCents
+              - sentCents
+            additionalProperties: false
         recurrence:
           type:
             - string
@@ -1017,7 +1122,200 @@ components:
         - amountCents
         - bankCents
         - typed
+        - answers
         - recurrence
+      additionalProperties: false
+    LineTransactions:
+      type: object
+      properties:
+        line:
+          type: string
+          enum:
+            - income
+            - rent_and_bills
+            - groceries
+            - transportation
+            - school_supplies
+            - health
+            - student_loans
+            - eating_out
+            - entertainment
+            - subscriptions
+            - shopping_and_personal_care
+            - travel
+            - other
+        month:
+          type: string
+          format: date
+        totalCents:
+          type: integer
+        transactions:
+          type: array
+          items:
+            type: object
+            properties:
+              postedOn:
+                type: string
+                format: date
+              name:
+                type: string
+              amountCents:
+                type: integer
+            required:
+              - postedOn
+              - name
+              - amountCents
+            additionalProperties: false
+      required:
+        - line
+        - month
+        - totalCents
+        - transactions
+      additionalProperties: false
+    SavedGoal:
+      type: object
+      properties:
+        goal:
+          $ref: "#/components/schemas/Goal"
+      required:
+        - goal
+      additionalProperties: false
+    Goal:
+      type: object
+      properties:
+        preset:
+          type: string
+          enum:
+            - emergency_fund
+            - pay_off_card
+            - trip
+            - car
+            - home
+            - other
+        name:
+          type: string
+        amountCents:
+          type: integer
+        targetDate:
+          type: string
+          format: date
+        dateChosen:
+          type: boolean
+        monthlyCents:
+          type: integer
+        acceptedMonthlyCents:
+          type:
+            - integer
+            - "null"
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - preset
+        - name
+        - amountCents
+        - targetDate
+        - dateChosen
+        - monthlyCents
+        - acceptedMonthlyCents
+        - updatedAt
+      additionalProperties: false
+    SaveGoal:
+      type: object
+      properties:
+        preset:
+          type: string
+          enum:
+            - emergency_fund
+            - pay_off_card
+            - trip
+            - car
+            - home
+            - other
+        name:
+          type: string
+          maxLength: 200
+        amountCents:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+        targetDate:
+          type:
+            - string
+            - "null"
+          format: date
+      required:
+        - preset
+        - amountCents
+      additionalProperties: false
+    AcceptGoalPlan:
+      type: object
+      properties:
+        monthlyCents:
+          type: integer
+          minimum: 0
+      required:
+        - monthlyCents
+      additionalProperties: false
+    RemovedGoal:
+      type: object
+      properties:
+        setAsideCleared:
+          type: boolean
+      required:
+        - setAsideCleared
+      additionalProperties: false
+    BankFindings:
+      type: object
+      properties:
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/BankFinding"
+        answeredFromBank:
+          type: boolean
+        enoughHistory:
+          type: boolean
+        safeToSpend:
+          $ref: "#/components/schemas/SafeToSpend"
+        lastMonth:
+          anyOf:
+            - $ref: "#/components/schemas/Budget"
+            - type: "null"
+      required:
+        - findings
+        - answeredFromBank
+        - enoughHistory
+        - safeToSpend
+        - lastMonth
+      additionalProperties: false
+    BankFinding:
+      type: object
+      properties:
+        key:
+          type: string
+        kind:
+          type: string
+          enum:
+            - income
+            - family
+            - rent
+            - phone
+            - tuition
+            - groceries
+            - car
+        title:
+          type: string
+        detail:
+          type: string
+        found:
+          type: boolean
+      required:
+        - key
+        - kind
+        - title
+        - detail
+        - found
       additionalProperties: false
   parameters: {}
   securitySchemes:
@@ -1060,7 +1358,7 @@ paths:
   /auth/email:
     post:
       operationId: sendEmailCode
-      summary: Send a six-digit email code
+      summary: Send an email code (6 digits, or 8 if Supabase is set to 8)
       requestBody:
         content:
           application/json:
@@ -1123,7 +1421,7 @@ paths:
                   format: email
                 code:
                   type: string
-                  pattern: ^\d{6}$
+                  pattern: ^(?:\d{6}|\d{8})$
               required:
                 - email
                 - code
@@ -1150,13 +1448,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "401":
-          description: Wrong or expired code
+          description: "Wrong or expired code (invalid_code), or 5 tries on this code
+            since it was sent (code_used_up: send a new code)"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "429":
-          description: Too many code checks (rate_limited)
+          description: Too many code checks, or too many wrong codes from this address
+            (rate_limited)
           content:
             application/json:
               schema:
@@ -1248,7 +1548,7 @@ paths:
                   format: email
                 code:
                   type: string
-                  pattern: ^\d{6}$
+                  pattern: ^(?:\d{6}|\d{8})$
                 password:
                   type: string
                   minLength: 8
@@ -1283,13 +1583,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "401":
-          description: Wrong or expired code
+          description: "Wrong or expired code (invalid_code), or 5 tries on this code
+            since it was sent (code_used_up: send a new code)"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "429":
-          description: Too many code checks (rate_limited)
+          description: Too many code checks, or too many wrong codes from this address
+            (rate_limited)
           content:
             application/json:
               schema:
@@ -1851,6 +2153,153 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /me/budget-check:
+    put:
+      operationId: markBudgetChecked
+      summary: Mark last month's budget as checked
+      description: Saves when the student tapped Looks right after Penny read their
+        bank (profiles.budget_checked_at), for Home's next step. Each tap saves
+        the latest time.
+      security:
+        - studentSession: []
+      responses:
+        "204":
+          description: Budget marked as checked
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Profile not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /me/goal:
+    put:
+      operationId: saveGoal
+      summary: Save the student's goal, replacing any they had
+      description: The date is optional, from today to 30 years out; left out or null,
+        it is fixed at 6 months from the save. The monthly amount (the amount
+        over the whole months left, rounded up to the cent) is fixed at the save
+        too, and kept when the same amount and date are saved again.
+      security:
+        - studentSession: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveGoal"
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedGoal"
+        "400":
+          description: Invalid goal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    delete:
+      operationId: deleteGoal
+      summary: Remove the student's goal
+      description: Answers 200 whether or not there was one. The set-aside is cleared
+        with it only when it still holds what Accept plan wrote (remove_goal());
+        one the student changed since stays.
+      security:
+        - studentSession: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemovedGoal"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /me/goal/accept:
+    post:
+      operationId: acceptGoalPlan
+      summary: "Accept the goal's plan: its monthly amount becomes the set-aside"
+      description: Sends the monthly amount the screen showed. Writes only
+        bank_links.set_aside_cents (through accept_goal_plan()), never the bill
+        answers. 409 plan_changed when the goal was saved again since (the
+        screen reloads the plan), 409 nothing_to_set_aside for a plan that sets
+        nothing aside (Pay off my card), 404 not_found with no goal, 404
+        not_linked with no bank, 400 too_much past $100,000 a month.
+      security:
+        - studentSession: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptGoalPlan"
+      responses:
+        "204":
+          description: Plan accepted
+        "400":
+          description: Invalid amount, or more than a set-aside can be (too_much)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No goal or no bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: The plan changed, or there is nothing to set aside
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /cards:
     get:
       operationId: listCards
@@ -2085,7 +2534,8 @@ paths:
                   type:
                     - integer
                     - "null"
-                  minimum: 0
+                  minimum: 100
+                  maximum: 10000000
               required:
                 - cardId
                 - cardName
@@ -2156,7 +2606,8 @@ paths:
                   type:
                     - integer
                     - "null"
-                  minimum: 0
+                  minimum: 100
+                  maximum: 10000000
                 denialReason:
                   type:
                     - string
@@ -2278,6 +2729,56 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "404":
           description: Application not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    delete:
+      operationId: deleteApplication
+      summary: Remove a card the student added themselves, with its reminders and
+        setup steps
+      description: "Only a card added with I already have a card (source added).
+        Someone else's card answers 404, the same as a missing one. A card
+        applied for through Cense answers 409 not_removable: it is the record of
+        what the issuer decided."
+      security:
+        - studentSession: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      responses:
+        "204":
+          description: Removed
+        "400":
+          description: Invalid application ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Application not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Applied for through Cense, so not removable
           content:
             application/json:
               schema:
@@ -2878,6 +3379,8 @@ paths:
                   type: boolean
                 checkAutopay:
                   type: boolean
+                applicationUpdates:
+                  type: boolean
               additionalProperties: false
       responses:
         "200":
@@ -3069,16 +3572,86 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /bank-link/webhook:
+    post:
+      operationId: receiveBankWebhook
+      summary: Receive a Plaid-signed bank update; no student session
+      parameters:
+        - schema:
+            type: string
+          required: true
+          name: plaid-verification
+          in: header
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                webhook_type:
+                  type: string
+                webhook_code:
+                  type: string
+                item_id:
+                  type: string
+                environment:
+                  type: string
+                  enum:
+                    - sandbox
+                    - production
+              required:
+                - webhook_type
+                - webhook_code
+                - item_id
+                - environment
+              additionalProperties: {}
+      responses:
+        "200":
+          description: Verified update received
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received:
+                    type: boolean
+                    enum:
+                      - true
+                required:
+                  - received
+        "400":
+          description: Invalid payload
+        "401":
+          description: Invalid Plaid signature
+        "413":
+          description: Body too large
+        "503":
+          description: Updates unavailable
   /bank-link/link-token:
     post:
       operationId: createBankLinkToken
-      summary: "Create a Plaid Link token: a new bank, or update mode for one that
-        needs a new sign-in"
-      description: With PLAID_ENV production, only pilot students get one (403
-        pilot_only), and a new bank only while their allowance and the pilot's
-        Item budget have room (503 bank_link_full).
+      summary: "Create a Plaid Link token: a new bank (the first or another), or
+        update mode for one bank that needs a new sign-in"
+      description: "No body, or no bankId: a new bank. With { bankId }: update mode
+        for that bank, which must need a new sign-in (409 already_linked
+        otherwise, 409 relink_needed when only linking again helps, 404
+        not_linked when it is not the student's). With PLAID_ENV production,
+        only pilot students get one (403 pilot_only), and a new bank only while
+        their allowance and the pilot's Item budget have room (503
+        bank_link_full). At most 10 banks (409 bank_limit)."
       security:
         - studentSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bankId:
+                  type: string
+                  format: uuid
+              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -3086,6 +3659,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LinkToken"
+        "400":
+          description: Invalid bank ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           description: Sign-in required
           content:
@@ -3098,8 +3677,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "404":
+          description: That bank is not the student's
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "409":
-          description: Already linked, or link again
+          description: Already linked, link again, or 10 banks already
           content:
             application/json:
               schema:
@@ -3119,14 +3704,24 @@ paths:
   /bank-link:
     post:
       operationId: createBankLink
-      summary: "Link a bank: exchange Link's public token on the server and read the
-        balances once"
-      description: With PLAID_ENV production, only pilot students may link (403
-        pilot_only), and each exchange first takes one slot of their allowance
-        and of the pilot's Item budget, never given back (503 bank_link_full
-        when none is left; the public token is not exchanged). A failed exchange
-        after the slot was taken answers 502 pilot_link_failed, since trying
-        again would only meet bank_link_full.
+      summary: "Link a bank, the first or another: exchange Link's public token on the
+        server and read the balances once"
+      description: "A student may link several banks, each one Plaid Item, but never
+        the same bank (Plaid institution) twice: 409 already_linked, before the
+        exchange when institutionId (from Link's onSuccess metadata) names a
+        bank already linked, after it when Plaid's own answer does (the new Item
+        is removed at Plaid). A bank linked before Dec 4 has no institution id
+        saved, so it is named with Plaid's /item/get first: while one cannot be
+        named, every new bank is refused before the slot (502 bank_unavailable,
+        try again; 409 relink_needed when its token cannot be opened or its Item
+        is gone). A new Item Plaid cannot name while another bank is linked is
+        removed at Plaid, and the answer is 502 bank_unavailable. At most 10
+        banks (409 bank_limit). With PLAID_ENV production, only pilot students
+        may link (403 pilot_only), and each exchange first takes one slot of
+        their allowance and of the pilot's Item budget, never given back (503
+        bank_link_full when none is left; the public token is not exchanged). A
+        failed exchange after the slot was taken answers 502 pilot_link_failed,
+        since trying again would only meet bank_link_full."
       security:
         - studentSession: []
       requestBody:
@@ -3139,6 +3734,12 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 300
+                institutionId:
+                  type:
+                    - string
+                    - "null"
+                  minLength: 1
+                  maxLength: 100
               required:
                 - publicToken
               additionalProperties: false
@@ -3168,13 +3769,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: Already linked
+          description: That bank is already linked, 10 banks already, or an older bank
+            must be linked again first
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "502":
-          description: Plaid unreachable, or the pilot exchange failed (pilot_link_failed)
+          description: Plaid unreachable or could not name a bank (try again), or the
+            pilot exchange failed (pilot_link_failed)
           content:
             application/json:
               schema:
@@ -3187,8 +3790,9 @@ paths:
                 $ref: "#/components/schemas/ApiError"
     delete:
       operationId: deleteBankLink
-      summary: "Disconnect: delete the token, balances, transactions and answers now;
-        an Item Plaid did not remove is queued and removed at Plaid later"
+      summary: "Disconnect every bank: delete the tokens, balances, transactions and
+        answers now; an Item Plaid did not remove is queued and removed at Plaid
+        later"
       security:
         - studentSession: []
       responses:
@@ -3226,12 +3830,79 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /bank-link/banks/{bankId}:
+    delete:
+      operationId: deleteBank
+      summary: "Disconnect one bank: its token, balances, transactions and its
+        accounts' choices now; the answers stay while another bank is linked"
+      description: As DELETE /bank-link, for one of the student's banks. The last bank
+        takes the answers with it.
+      security:
+        - studentSession: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: bankId
+          in: path
+      responses:
+        "204":
+          description: Disconnected, even while Plaid is down
+        "400":
+          description: Invalid bank ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: That bank is not the student's
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: An Item would be queued and 3 already wait for removal at Plaid;
+            nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /bank-link/refresh:
     post:
       operationId: refreshBankLink
-      summary: Read the balances from Plaid again
+      summary: "Read the balances from Plaid again: every bank, or with { bankId } one"
+      description: "Each bank's trouble is saved on that bank and the others are still
+        read. 200 when at least one bank was read (a bank whose save failed then
+        counts as unreachable); otherwise the trouble the student can act on
+        first, whichever bank has it: 409 relink_needed, then 409
+        reconnect_needed, then 404 not_linked, then 503 data_unavailable, then
+        502 bank_unavailable."
       security:
         - studentSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bankId:
+                  type: string
+                  format: uuid
+              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -3239,6 +3910,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SafeToSpend"
+        "400":
+          description: Invalid bank ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           description: Sign-in required
           content:
@@ -3259,6 +3936,38 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "502":
           description: Plaid unreachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /bank-link/findings:
+    post:
+      operationId: readBankFindings
+      summary: "What the linked bank already shows: pay, family money and bills,
+        filling the setup answers the first time, and last month's budget"
+      security:
+        - studentSession: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankFindings"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked
           content:
             application/json:
               schema:
@@ -3291,6 +4000,60 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "404":
           description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /safe-to-spend/accounts:
+    put:
+      operationId: saveAccountCounted
+      summary: "Count this account in safe to spend, or not: the student's choice for
+        one account that is not a card"
+      security:
+        - studentSession: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                accountId:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                counted:
+                  type: boolean
+              required:
+                - accountId
+                - counted
+              additionalProperties: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafeToSpend"
+        "400":
+          description: Invalid choice
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No such account, a card, or no bank linked
           content:
             application/json:
               schema:
@@ -3345,6 +4108,8 @@ paths:
                           - "null"
                         minimum: 1
                         maximum: 31
+                        description: Monthly payment day; null for tuition, continuous groceries/car
+                          spending, or bills the student does not pay.
                     required:
                       - bill
                       - coveredBy
@@ -3527,6 +4292,74 @@ paths:
                 $ref: "#/components/schemas/Budget"
         "400":
           description: Unknown line
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /budget/lines/{line}/transactions/{month}:
+    get:
+      operationId: getLineTransactions
+      summary: Read the student's own posted transactions behind one line of the
+        budget for one month
+      description: "Opened only when the student taps Income or a spending line (D44).
+        The amounts add up to the line's bank number for that month: the same
+        rules as the totals (plaid.is_income, plaid.is_spending). Date, name and
+        amount only; never a transaction or account id."
+      security:
+        - studentSession: []
+      parameters:
+        - schema:
+            type: string
+            enum:
+              - income
+              - rent_and_bills
+              - groceries
+              - transportation
+              - school_supplies
+              - health
+              - student_loans
+              - eating_out
+              - entertainment
+              - subscriptions
+              - shopping_and_personal_care
+              - travel
+              - other
+          required: true
+          name: line
+          in: path
+        - schema:
+            type: string
+            format: date
+          required: true
+          name: month
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineTransactions"
+        "400":
+          description: Unknown line or month
           content:
             application/json:
               schema:

@@ -24,6 +24,16 @@ describe("previousScreen", () => {
     expect(previousScreen(at("/api/v1/auth/callback", "/home"), 1, ORIGIN)).toBeNull();
   });
 
+  it("returns from the Privacy Policy to the sign-up or sign-in form it was opened from", () => {
+    expect(previousScreen(at("/sign-up?next=%2Fquiz", "/privacy"), 1, ORIGIN)?.href).toBe(`${ORIGIN}/sign-up?next=%2Fquiz`);
+    expect(previousScreen(at("/sign-in", "/privacy"), 1, ORIGIN)?.pathname).toBe("/sign-in");
+    expect(screenName(new URL(`${ORIGIN}/sign-up`))).toBe("Sign up");
+    expect(screenName(new URL(`${ORIGIN}/sign-in`))).toBe("Log in");
+    // Only the policy: other screens, and other signing-in steps, still go to the parent.
+    expect(previousScreen(at("/sign-up", "/home"), 1, ORIGIN)).toBeNull();
+    expect(previousScreen(at("/forgot-password", "/privacy"), 1, ORIGIN)).toBeNull();
+  });
+
   it("never leaves Cense, and ignores the same address twice or an unreadable entry", () => {
     expect(previousScreen([{ url: "https://mail.example.com/inbox" }, { url: `${ORIGIN}/plan` }], 1, ORIGIN)).toBeNull();
     expect(previousScreen(at("/settings", "/settings"), 1, ORIGIN)).toBeNull();
@@ -48,6 +58,25 @@ describe("screenName", () => {
     expect(screenName(new URL(`${ORIGIN}/start/next-step`))).toBe("Your next step");
     expect(screenName(new URL(`${ORIGIN}/applications/a1/setup/elsewhere`))).toBeNull();
     expect(screenName(new URL(`${ORIGIN}/somewhere`))).toBeNull();
+  });
+});
+
+describe("screenName covers every screen with a back arrow", () => {
+  const ID = "00000000-0000-4000-8000-000000000001";
+  it.each([
+    ["/denied/fixable", "Contact the issuer"],
+    ["/denied/no-letter", "Waiting on your letter"],
+    ["/denied/reminder", "Reapply reminder"],
+    ["/denied/reminder/saved", "Reminder saved"],
+    ["/denied/second-look", "Second look"],
+    ["/safe-to-spend/connect", "Link your bank"],
+    ["/safe-to-spend/setup", "Who covers your bills"],
+    [`/applications/${ID}/reminders`, "Payment reminders"],
+    [`/applications/${ID}/waiting`, "Waiting to hear"],
+    [`/updates/${ID}`, "Update"],
+    [`/updates/${ID}/snoozed`, "Snoozed"],
+  ])("%s", (path, name) => {
+    expect(screenName(new URL(path, "https://cense.test"))).toBe(name);
   });
 });
 

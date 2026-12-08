@@ -15,8 +15,8 @@ export const BILL_COPY: Record<Bill, { label: string; question: string; amountLa
 // "Split" asks for the student's own part, so no 50/50 is assumed.
 export const SHARE_LABEL = "Your share each month";
 export const SEMESTER_SHARE_LABEL = "Your share each semester";
-// The day a monthly bill is due: safe to spend keeps back only the bills
-// still to come this month.
+// The day a monthly bill is due: safe to spend keeps back each date that falls
+// in the next 30 days.
 export const DUE_DAY_LABEL = "Due on day";
 
 export const COVERED_BY_LABELS: Record<CoveredBy, string> = {
@@ -35,25 +35,45 @@ export const SAFE_TO_SPEND_COPY = {
   inviteBody: "A daily number from a sandbox bank. No real bank data.",
   inviteBodyLive: "A daily number from your bank. Read only.",
   // "Link your bank" (Flow 5 C1, 821:9643; the same screen as Flow 1 E1,
-  // 821:8502). Up to 2 years: D46, Nov 18.
+  // 821:8502). Reads up to 2 years at link and keeps it while linked (Ben,
+  // Nov 22; #134 and #135). Merge this right after #135.
   connectTitle: "Link your bank",
   connectBody: "So Cense can find your next step and what’s safe to spend.",
   consent: [
     {
       title: "Read only",
-      body: "We read balances and keep up to 2 years of transactions to find your bills and income. We can’t move money.",
+      body: "We read balances and up to 2 years of transactions to find your bills and income. We can’t move money.",
     },
     { title: "Private", body: "We never see your bank login." },
-    { title: "Yours to delete", body: "Disconnect anytime and we delete it all." },
+    { title: "Yours to delete", body: "We keep it only while you’re linked. Disconnect anytime and we delete it all." },
   ],
   connectAction: "Link your bank",
   connectSkip: "Skip for now",
   securedBy: "Secured by Plaid.",
+  // By the Link button (Ben, Dec 4): who takes the sign-in. Plaid Link takes
+  // it, or for OAuth banks (Chase, Bank of America and most large banks) hands
+  // it to the bank's own site; either way it never reaches Cense. The Private
+  // row above already says we never see the login.
+  connectTrust: "You sign in to your bank through Plaid or your bank, never Cense.",
+  // Plaid's notice (its launch checklist asks apps to give one before Link).
+  plaidPrivacy: "How Plaid handles your data",
+  // Home, in production, for a student who cannot link a bank yet. One quiet
+  // line, no button (Ben, Dec 4). linkSoon: outside the pilot. linkFull: in
+  // the pilot with no room left (their own allowance or the team's budget),
+  // so "opening to more students" would not be true for them.
+  linkSoon: "Bank linking is opening to more students soon.",
+  linkFull: "To link a bank, ask the Cense team for a new pilot spot.",
+  // The footer's second sentence (821:9662), ending in the policy link.
+  privacyAgree: "By continuing you agree to the",
+  privacyPolicy: "Privacy Policy",
   familyNote: "Family support counts as income.",
   setAsideTitle: "Anything to keep aside each month?",
   // D4 (Flow D, 709:1427).
   setAsideBody: "Savings or a cushion. We leave this out of your Safe to spend.",
   setAsideLabel: "Set aside each month",
+  // Under a $0 when no account is counted (Ben, Dec 4: one line).
+  noneCounted: "No account counted.",
+  noneCountedLink: "Choose in Profile.",
   reconnect: "Your bank needs you to sign in again.",
   relink: "Your bank connection ended.",
   // Production pilot, no room left for a new link (lib/plaid/offer.ts).

@@ -1,4 +1,4 @@
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { Mascot } from "@/components/mascot/mascot";
 
 // "Hold tight!" from Figma 397:933, shown while the result is being worked out.
@@ -16,7 +16,7 @@ export function FindingCards() {
             <p className="text-body-s text-indigo-black/70">Finding the right cards for you</p>
           </div>
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

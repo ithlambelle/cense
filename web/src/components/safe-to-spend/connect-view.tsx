@@ -11,12 +11,16 @@ import { ErrorMessage } from "@/components/ui/error-message";
 import { ListRowText } from "@/components/ui/list-row";
 import { createLinkToken, linkBank } from "@/lib/api-client/safe-to-spend";
 import { openLink } from "@/lib/plaid/link";
-import { ROUTES, safeToSpendSetupPath, signInPath } from "@/lib/routes";
+import { ROUTES, signInPath } from "@/lib/routes";
 import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { cn } from "@/lib/utils";
 
 import styles from "./connect-view.module.css";
+
+// Plaid's End User Privacy Policy, linked before Link opens (Plaid's launch
+// checklist: give any notice its policy needs; Ben, Dec 4).
+const PLAID_END_USER_PRIVACY_URL = "https://plaid.com/legal/#end-user-privacy-policy";
 
 const FAILED = "The bank connection didn’t finish. Please try again.";
 const UNAVAILABLE = "We couldn’t open Plaid. Check your connection, then try again.";
@@ -58,28 +62,31 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
       return done({ kind: "error", text: token.message });
     }
 
-    const outcome = await openLink(token.data.linkToken);
+    const outcome = await openLink(token.data.linkToken, { mode: token.data.mode, studentId: token.data.studentId, expiration: token.data.expiration });
     if (outcome.kind === "cancelled") return done({ kind: "info", text: "No bank connected. Try again when you’re ready." });
     if (outcome.kind === "failed") return done({ kind: "error", text: FAILED });
     if (outcome.kind === "unavailable") return done({ kind: "error", text: UNAVAILABLE });
 
-    const linked = await linkBank(outcome.publicToken);
+    const linked = await linkBank(outcome.publicToken, outcome.institutionId);
     if (linked.kind === "signed-out") return router.replace(signInPath(ROUTES.safeToSpendConnect));
     if (linked.kind === "failed") {
       if (linked.code === "already_linked") return router.replace(ROUTES.safeToSpend);
       return done({ kind: "error", text: linked.message });
     }
-    // Stays pending while the questions load. Replace: the bank is linked, so
-    // Back never returns to this finished screen.
-    router.replace(safeToSpendSetupPath());
+    // Stays pending while the reading screen loads. Replace: the bank is
+    // linked, so Back never returns to this finished screen.
+    router.replace(ROUTES.safeToSpendReading);
   }
 
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       <div className="flex w-full max-w-phone flex-col">
         {/* App header (821:9651): Penny's small avatar (371:3344) on the light
-            blue tint, as drawn, with no back arrow: Skip for now leaves. */}
-        <header className="box-content flex h-12 items-center px-6 pt-8">
+            blue tint, as drawn, with no back arrow: Skip for now leaves.
+            On short screens (600px tall or less) the space above it and
+            between the rows tightens, so Link your bank is wholly on a
+            320x568 screen; taller screens are as drawn. */}
+        <header className="box-content flex h-12 items-center px-6 pt-8 [@media(max-height:600px)]:pt-4">
           <Image
             src="/mascot/astro-pig/avatar.png"
             alt=""
@@ -93,7 +100,7 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
           <h1 className="font-heading text-h1 font-medium text-navy">{SAFE_TO_SPEND_COPY.connectTitle}</h1>
           <p className="text-body-m text-indigo-black">{SAFE_TO_SPEND_COPY.connectBody}</p>
           {/* Three List rows, Divider, no chevron (371:3199). */}
-          <ul aria-label="What Cense reads and keeps" className="flex flex-col gap-4">
+          <ul aria-label="What Cense reads and keeps" className="flex flex-col gap-4 [@media(max-height:600px)]:gap-2">
             {SAFE_TO_SPEND_COPY.consent.map((row) => (
               <li key={row.title} className="flex items-center gap-3 border-b border-off-white py-3.5">
                 <ListRowText title={row.title} subtitle={row.body} />
@@ -123,12 +130,35 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
           >
             {SAFE_TO_SPEND_COPY.connectSkip}
           </Link>
-          {/* The frame's footer (821:9662), without its Privacy Policy line
-              until a public policy page exists. Preview stays; the sandbox
-              note only on test banks. They sit here, in the footer's own
-              type, so the rest of the frame is as drawn. */}
+          {/* The frame's footer (821:9662), with its Privacy Policy line.
+              Preview stays; the sandbox note only on test banks. They sit
+              here, in the footer's own type, so the rest of the frame is as
+              drawn. */}
           <div className="flex flex-col text-[13px] leading-[18px] text-indigo-black/70">
-            <p>{SAFE_TO_SPEND_COPY.securedBy}</p>
+            <p>
+              {SAFE_TO_SPEND_COPY.securedBy} {SAFE_TO_SPEND_COPY.privacyAgree}{" "}
+              <Link
+                href={ROUTES.privacyPolicy}
+                className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                {SAFE_TO_SPEND_COPY.privacyPolicy}
+              </Link>
+              .
+            </p>
+            {/* Who takes the bank sign-in (Ben, Dec 4), and Plaid's End User
+                Privacy Policy in the frame's Privacy Policy slot (Plaid's launch
+                checklist). Here, under the button, so they never push it down. */}
+            <p>{SAFE_TO_SPEND_COPY.connectTrust}</p>
+            <p>
+              <a
+                href={PLAID_END_USER_PRIVACY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {SAFE_TO_SPEND_COPY.plaidPrivacy}
+              </a>
+            </p>
             <p className="flex items-center gap-2">
               <PreviewLabel className="leading-[18px]" />
               {sandbox ? <span>{SAFE_TO_SPEND_COPY.sandboxNote}</span> : null}

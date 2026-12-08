@@ -14,6 +14,7 @@ import { legacyCard } from "@/components/legacy/answer-card";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { TextField } from "@/components/ui/text-field";
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE } from "@/lib/analytics";
 import { saveSpendLimit } from "@/lib/api-client/applications";
 import { centsToInput, dollarsToCents, moneyAmount } from "@/lib/money";
@@ -26,9 +27,17 @@ import {
   type CardOrigin,
   type SpendLimitOrigin,
 } from "@/lib/routes";
+import { useIsMounted } from "@/lib/use-is-mounted";
 import { cn } from "@/lib/utils";
 
-import { FRAME_FIELD, InfoCallout, SetupHeading, SetupScreen, Spacer } from "./setup-parts";
+import { FRAME_FIELD, InfoCallout, SAVED_PAUSE_MS, SavedLimitStatus, SetupHeading, SetupScreen, Spacer } from "./setup-parts";
+
+// True when the amount picked, or typed in "Another amount", is over the 30%
+// suggestion. An amount that cannot be read yet is not.
+export function overSuggestion(picked: number | null, other: string, suggestedCents: number): boolean {
+  const cents = picked ?? dollarsToCents(other, { minCents: 1, maxCents: Number.MAX_SAFE_INTEGER });
+  return cents !== null && cents > suggestedCents;
+}
 
 export function SpendLimitPick({
   applicationId,
@@ -54,6 +63,9 @@ export function SpendLimitPick({
   cardFrom?: CardOrigin;
 }) {
   const router = useRouter();
+  const isMounted = useIsMounted();
+  // The limit just saved, said before the screen moves on.
+  const [justSaved, setJustSaved] = useState<number | null>(null);
   const choices = [
     ...(tighterCents === null ? [] : [{ cents: tighterCents, label: `${moneyAmount(tighterCents)} a month, tighter` }]),
     { cents: suggestedCents, label: `${moneyAmount(suggestedCents)} a month, ${SPEND_LIMIT_PERCENT}% of your limit` },
@@ -80,7 +92,11 @@ export function SpendLimitPick({
     setFailed(null);
     setSaving(true);
     const result = await saveSpendLimit(applicationId, cents);
+    if (!isMounted()) return;
     if (result.kind === "ok") {
+      setJustSaved(cents);
+      await new Promise((resolve) => setTimeout(resolve, SAVED_PAUSE_MS));
+      if (!isMounted()) return;
       // In place of this screen, so Back does not reopen a saved form. Stays
       // pending while that screen loads, so Save cannot go twice.
       router.replace(spendLimitBackLink(applicationId, from, cardId, cardFrom).href);
@@ -126,8 +142,9 @@ export function SpendLimitPick({
           hint="Per month"
           value={other}
           onChange={(event) => {
-            setOther(event.target.value);
-            setPicked(event.target.value.trim() === "" ? suggestedCents : null);
+            const typed = typedAmount(event);
+            setOther(typed);
+            setPicked(typed.trim() === "" ? suggestedCents : null);
             setError(null);
           }}
           error={error ?? undefined}
@@ -137,12 +154,17 @@ export function SpendLimitPick({
           labelClassName={FRAME_FIELD.labelClassName}
         />
         <Spacer />
-        <div className={SENSITIVE}>
-          <InfoCallout title={`Above ${moneyAmount(suggestedCents)}`}>
-            That is over {SPEND_LIMIT_PERCENT}% of your limit. It can raise the balance your issuer reports.
-          </InfoCallout>
-        </div>
+        {/* Only while the amount is over the suggestion: it showed while a
+            student typed $100 of $1,000 (persona walk, Nov 25). */}
+        {overSuggestion(picked, other, suggestedCents) ? (
+          <div className={SENSITIVE}>
+            <InfoCallout title={`Above ${moneyAmount(suggestedCents)}`}>
+              That is over {SPEND_LIMIT_PERCENT}% of your limit. It can raise the balance your issuer reports.
+            </InfoCallout>
+          </div>
+        ) : null}
         {failed ? <ErrorMessage>{failed}</ErrorMessage> : null}
+        <SavedLimitStatus cents={justSaved} />
         <Button type="submit" pending={saving}>
           Save my limit
         </Button>

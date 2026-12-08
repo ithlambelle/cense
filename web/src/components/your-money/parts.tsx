@@ -4,14 +4,16 @@
 // built from (Figma 709:1520 Today, 709:1769 This month, 709:1865 Short):
 // the designers' navy hero (371:13007), the two tabs, read-only rows, rows
 // with an amount the student edits in place, and the total row.
+import ChevronRight from "@gravity-ui/icons/ChevronRight";
 import Image from "next/image";
 import Link from "next/link";
 import { createContext, useContext, type ReactNode } from "react";
 
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE } from "@/lib/analytics";
 import type { BillAnswer } from "@/lib/api-client/safe-to-spend";
 import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
-import { moneyAmount } from "@/lib/money";
+import { centsToInput } from "@/lib/money";
 import { yourMoneyPath, type YourMoneyTab } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -165,11 +167,15 @@ export function GroupHeading({ id, children }: { id?: string; children: ReactNod
 }
 
 // A row from the bank, read only (709:1541): label left, amount right, an
-// Off-white line under it.
-export function ReadRow({ label, value }: { label: string; value: string }) {
+// Off-white line under it, and a quiet line under the label as EditRow's.
+export function ReadRow({ label, sub, value }: { label: string; sub?: string | null; value: string }) {
   return (
     <li className="flex min-h-14 items-center gap-3 border-b border-off-white py-2 text-body-m text-indigo-black [&:has(+[data-total])]:border-b-0">
-      <span className="min-w-0 flex-1">{label}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span>{label}</span>
+        {/* An account's name is the student's: masked in session replay. */}
+        {sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-indigo-black/70")}>{sub}</span> : null}
+      </span>
       <span className={cn(SENSITIVE, "shrink-0 tabular-nums", NUMBER_EDGE)}>{value}</span>
     </li>
   );
@@ -188,7 +194,7 @@ export function TotalRow({ label, value }: { label: string; value: string }) {
 // An amount as its field shows it: thousands commas, cents only when not
 // whole dollars. 180000 -> "1,800", 1250 -> "12.50". The parsers read it back.
 export function amountInput(cents: number | null): string {
-  return cents === null ? "" : moneyAmount(cents).slice(1);
+  return centsToInput(cents);
 }
 
 // A row the student edits in place (709:1548): the label and a quiet line
@@ -198,6 +204,8 @@ export function amountInput(cents: number | null): string {
 // Every row is at least 56px with the box centred, 8px clear of the lines
 // above and below, and every box is at least 88px wide (a four-digit amount)
 // with its number set right, so the boxes line up in one column.
+// `onOpen` makes the label a button that opens what is behind the number
+// (This month's payments, D44), with a small chevron so it reads as one.
 export function EditRow({
   id,
   label,
@@ -208,12 +216,14 @@ export function EditRow({
   error,
   pending,
   action,
+  onOpen,
   onChange,
   onCommit,
 }: {
   id: string;
   label: string;
-  sub?: string | null;
+  // The quiet line under the label: text, or a link (the savings goal's).
+  sub?: ReactNode;
   // What a screen reader hears for the field: "Rent each month".
   fieldLabel: string;
   value: string;
@@ -221,6 +231,7 @@ export function EditRow({
   error?: string | null;
   pending?: boolean;
   action?: ReactNode;
+  onOpen?: () => void;
   onChange: (value: string) => void;
   onCommit: () => void;
 }) {
@@ -230,10 +241,25 @@ export function EditRow({
   return (
     <li className={cn(SENSITIVE, "flex min-h-14 flex-col justify-center border-b border-off-white [&:has(+[data-total])]:border-b-0")}>
       <div className="flex items-center gap-3 py-2">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="text-body-m text-indigo-black">{label}</span>
-          {sub ? <span className="text-[13px] leading-[18px] text-indigo-black/70">{sub}</span> : null}
-        </div>
+        {onOpen ? (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={onOpen}
+            className="-my-1 -ml-1 flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-[10px] py-1 pl-1 text-left hover:bg-off-white/60 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <span className="flex items-center gap-1 text-body-m text-indigo-black">
+              {label}
+              <ChevronRight aria-hidden="true" width={14} height={14} className="shrink-0 text-violet" />
+            </span>
+            {sub ? <span className="text-[13px] leading-[18px] text-indigo-black/70">{sub}</span> : null}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="text-body-m text-indigo-black">{label}</span>
+            {sub ? <span className="text-[13px] leading-[18px] text-indigo-black/70">{sub}</span> : null}
+          </div>
+        )}
         {action}
         <label
           className={cn(
@@ -254,7 +280,7 @@ export function EditRow({
             aria-invalid={invalid || undefined}
             aria-describedby={error ? errorId : undefined}
             value={value}
-            onChange={(event) => onChange(event.target.value)}
+            onChange={(event) => onChange(typedAmount(event))}
             onBlur={onCommit}
             onKeyDown={(event) => {
               if (event.key === "Enter") event.currentTarget.blur();

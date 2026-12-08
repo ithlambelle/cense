@@ -1,14 +1,17 @@
 import Wallet from "@gravity-ui/icons/Wallet";
 import Link from "next/link";
+import { BankUpdateNotice } from "./bank-update-notice";
 
+import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { RefreshWhenStale } from "@/components/safe-to-spend/refresh-when-stale";
-import { PreviewLabel } from "@/components/safe-to-spend/parts";
+import { NoneCounted, PreviewLabel } from "@/components/safe-to-spend/parts";
 import { UpdatedTime } from "@/components/safe-to-spend/updated-time";
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { MoneyHero } from "@/components/your-money/parts";
-import type { SafeToSpend } from "@/lib/api/safe-to-spend";
+import { todayDate, type SafeToSpend } from "@/lib/api/safe-to-spend";
 import { moneyAmount } from "@/lib/money";
-import { ROUTES, safeToSpendSetupPath } from "@/lib/routes";
+import { ROUTES } from "@/lib/routes";
+import { noneCounted } from "@/lib/safe-to-spend/compute";
 import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 
 // The link under a broken bank's notice: 44px tall to tap.
@@ -41,16 +44,6 @@ export function SafeToSpendHome({
       />
     );
   }
-  if (!safeToSpend.answered) {
-    return (
-      <QuietCard
-        title="Finish safe to spend"
-        body="Say who covers your bills, then see your number."
-        action={{ href: safeToSpendSetupPath(), label: "Continue" }}
-        preview={preview}
-      />
-    );
-  }
   // A broken link shows what to do, never the last number as if current, the
   // way Your money's hero says it.
   if (safeToSpend.status !== "active") {
@@ -69,23 +62,46 @@ export function SafeToSpendHome({
       />
     );
   }
+  if (!safeToSpend.answered) {
+    return (
+      <>
+      <BankUpdateNotice updatedAt={safeToSpend.bankUpdateAt} />
+      <QuietCard
+        title="Finish safe to spend"
+        body="Penny reads your bank, then you see your number."
+        action={{ href: ROUTES.safeToSpendReading, label: "Continue" }}
+        preview={preview}
+      />
+      </>
+    );
+  }
   // The designers' hero, as D1 draws it (709:1470): the number in Unbounded
   // Bold 44, "For the next 30 days" and when the bank was last read. The whole
   // card opens Your money (D1 decided: tapping the card opens D2, no separate
   // button). No Preview label on the number (Ben, 2026-11-14); the invite and
   // setup cards keep it.
   return (
+    <>
+    <BankUpdateNotice updatedAt={safeToSpend.bankUpdateAt} />
     <MoneyHero
       ariaLabel="Safe to spend"
       label="Safe to spend today:"
       amount={moneyAmount(safeToSpend.dailyCents)}
       unit=" a day"
-      left={`For the next ${safeToSpend.days} days`}
+      left={noneCounted(safeToSpend.accounts) ? <NoneCounted /> : `For the next ${safeToSpend.days} days`}
       right={<UpdatedTime refreshedAt={safeToSpend.refreshedAt} />}
       link={{ href: ROUTES.safeToSpend, label: "Your money" }}
     >
+      {/* The working behind the number, one tap away and open at $0. */}
+      <HowItAddsUp
+        sum={safeToSpend}
+        cardCount={safeToSpend.accounts.filter((account) => account.kind === "card").length}
+        bills={safeToSpend.bills}
+        today={todayDate()}
+      />
       <RefreshWhenStale refreshedAt={safeToSpend.refreshedAt} />
     </MoneyHero>
+    </>
   );
 }
 

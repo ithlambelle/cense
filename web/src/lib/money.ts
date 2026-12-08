@@ -24,9 +24,26 @@ export function dollarsToCents(value: string, { minCents, maxCents }: { minCents
   return Number.isSafeInteger(cents) && cents >= minCents && cents <= maxCents ? cents : null;
 }
 
-// Cents as a student would type them back into a field: no cents when it is
-// whole dollars, two digits when it is not. 65000 -> "650", 4050 -> "40.50".
+// Cents as an amount field shows them: commas every three digits, no cents
+// when it is whole dollars, two digits when it is not. 65000 -> "650",
+// 1000000 -> "10,000", 4050 -> "40.50". dollarsToCents reads it back.
 export function centsToInput(cents: number | null): string {
   if (cents === null) return "";
-  return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
+  return groupTypedDollars(cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2));
+}
+
+// An amount field's text as the student types, with commas put in every three
+// digits, the way the amount is written everywhere else in the app (Ben,
+// Dec 5): "1000000" -> "1,000,000", "$2500.5" -> "$2,500.5", and after a
+// digit is deleted "1,00" -> "100". Text that is not an amount being typed
+// ("abc", "-5", "1.234") is left as it is, so the field's own check still
+// says what is wrong.
+const TYPING_DOLLARS = /^(\$?\s*)([\d,]*)(\.\d{0,2})?$/;
+
+export function groupTypedDollars(value: string): string {
+  const match = TYPING_DOLLARS.exec(value);
+  if (!match) return value;
+  const [, sign, digits, decimals = ""] = match;
+  const plain = digits.replace(/,/g, "").replace(/^0+(?=\d)/, "");
+  return `${sign}${plain.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${decimals}`;
 }
