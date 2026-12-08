@@ -139,6 +139,9 @@ export const PLAN_COPY = {
   onHand: "Counting only money you have now",
   // The pay row for "the least you're sure you'll make in a month" (Dec 7).
   leastPay: "The least you’re sure you’ll make",
+  // Numbers typed on Your money's This month count here too (Ben, Dec 8).
+  typedOnThisMonth: "You typed on This month",
+  typedNeeds: "You typed on This month",
   // Ben's copy (Dec 7): underestimating is fine, it just means extra money.
   leastNote: "If you make more, it’s extra.",
   // Monthly payments found in the bank that no answer covers.
@@ -284,6 +287,12 @@ const GENERIC_FOUND = "Recurring payment";
 // "Recurring payment and Spotify": the found bills by name, each name once
 // (two transfers are "Recurring payment", never "Recurring payment and
 // Recurring payment").
+// "Rent and bills and Groceries": the need lines typed on This month.
+export function typedNeedsLine(lines: readonly string[]): string {
+  const words = lines.map((line, index) => (index === 0 ? line : line.toLowerCase()));
+  return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
 export function foundBillsLine(plan: SafeToSpendPlan): string | null {
   const names = [...new Set(plan.foundBills.map((bill) => bill.name))];
   if (names.length === 0) return null;

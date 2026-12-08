@@ -1305,6 +1305,11 @@ export interface components {
                 nextPayday: string;
             }[];
             leastMonthlyCents: number | null;
+            typedIncomeMonthlyCents: number | null;
+            typedNeeds: {
+                lines: string[];
+                adjustCents: number;
+            } | null;
             incomeMonthlyCents: number;
             billsMonthlyCents: number;
             foundBills: {

@@ -36,6 +36,7 @@ import {
   BILL_COPY,
   cushionDaysLine,
   foundBillsLine,
+  typedNeedsLine,
   cushionLine,
   incomeLine,
   leftForDays,
@@ -142,13 +143,20 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
   const month = plan.rollover;
   const cushion = plan.cushion;
   // With no paycheck on a schedule, the least the student is sure to make (Dec 7).
-  const pay: Line[] = plan.streams.length > 0
+  // Income typed on This month is the income counted (Dec 8, option 2).
+  const pay: Line[] = plan.typedIncomeMonthlyCents !== null
+    ? [{ label: PLAN_COPY.pay, sub: PLAN_COPY.typedOnThisMonth, value: moneyAmount(plan.typedIncomeMonthlyCents) }]
+    : plan.streams.length > 0
     ? plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) }))
     : plan.leastMonthlyCents !== null
       ? [{ label: PLAN_COPY.pay, sub: PLAN_COPY.leastPay, value: moneyAmount(plan.leastMonthlyCents) }]
       : [{ label: PLAN_COPY.pay, sub: incomeLine(plan, asking), value: moneyAmount(0) }];
   const found: Line[] = plan.foundBills.length > 0 ? [{ label: PLAN_COPY.foundBills, sub: foundBillsLine(plan), value: minus(plan.foundBillsMonthlyCents) }] : [];
   // Bills every 3, 6 or 12 months, by name, at their share of a month (Dec 7).
+  // Need lines typed on This month, as the change they make to the bills (Dec 8).
+  const typedNeeds: Line[] = plan.typedNeeds && plan.typedNeeds.adjustCents !== 0
+    ? [{ label: PLAN_COPY.typedNeeds, sub: typedNeedsLine(plan.typedNeeds.lines), value: signedMoney(-plan.typedNeeds.adjustCents) }]
+    : [];
   const long: Line[] = plan.longBills.length > 0 ? [{ label: PLAN_COPY.longBills, sub: longBillsLine(plan), value: minus(plan.longBillsMonthlyCents) }] : [];
   return {
     lines: [
@@ -156,6 +164,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
       { label: PLAN_COPY.billsEachMonth, sub: paidBillsLine(bills), value: minus(plan.billsMonthlyCents) },
       ...found,
       ...long,
+      ...typedNeeds,
       { label: YOUR_MONEY_COPY.setAside, value: minus(plan.savingsMonthlyCents) },
     ],
     total: { label: PLAN_COPY.leftEachMonth, value: signedMoney(left) },

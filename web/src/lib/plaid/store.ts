@@ -17,7 +17,7 @@ import {
 import { addDays } from "@/lib/reminders/schedule";
 import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
 import { safeToSpendModel } from "@/lib/safe-to-spend/model";
-import { spentThisMonth, type FoundBill, type IncomeStream, type LongBill, type Payment } from "@/lib/safe-to-spend/plan";
+import { NEED_LINES, spentThisMonth, type FoundBill, type IncomeStream, type LongBill, type Payment, type TypedAmounts } from "@/lib/safe-to-spend/plan";
 import { answeredIncome, countedAccountIds, incomeFromTransactions, monthIncomeFromTransactions, monthTransactions, withCountedFrom, type AnsweredPayer, type IncomeQuestions } from "@/lib/safe-to-spend/plan-inputs";
 import { createServiceClient } from "@/lib/supabase/service";
 
@@ -118,16 +118,21 @@ async function planInputs(
   monthIncome: IncomeStream[];
   longBills: LongBill[];
   leastMonthlyCents: number | null;
+  typed: TypedAmounts;
   questions: IncomeQuestions | null;
   answered: AnsweredPayer[];
   askedAccountId: string | null;
 }> {
-  const [rows, month, long, answers] = await Promise.all([
+  const [rows, month, long, answers, typedRows] = await Promise.all([
     recentTransactions(student, V2_READ_DAYS + Number(today.slice(8)) - 1),
     monthTransactionRows(student, `${today.slice(0, 7)}-01`),
     readLongBills(student),
     readIncomeAnswers(student),
+    student.supabase.from("budget_amounts").select("line, amount_cents, updated_at").eq("student_id", student.studentId),
   ]);
+  // A failed read of the typed numbers leaves them out: the bank's, as before.
+  if (typedRows.error) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "budget_amounts" }));
+  const typed = typedAmounts((typedRows.error ? [] : (typedRows.data ?? [])) as TypedRow[]);
   // Not applied yet (missing): no answers and nothing asked, as before.
   if (!answers.ok && !answers.missing) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "income_answers" }));
   // Not applied yet (missing) or not read: no bills every few months, as before.
@@ -155,9 +160,27 @@ async function planInputs(
     longBills,
     // Only while money with no schedule still comes in, at most its average now (Dec 8).
     leastMonthlyCents: answered.leastCountedCents,
+    typed,
     questions: answered.questions,
     answered: answered.answered,
     askedAccountId: answered.askedAccountId,
+  };
+}
+
+type TypedRow = { line: string; amount_cents: number | string; updated_at: string | null };
+
+// The numbers typed on This month that safe to spend counts (option 2, Dec
+// 8): income, with the day it was typed, and the need lines. Wants are left out.
+export function typedAmounts(rows: readonly TypedRow[]): TypedAmounts {
+  const cents = (row: TypedRow) => Number(row.amount_cents);
+  const ok = (row: TypedRow) => Number.isSafeInteger(cents(row)) && cents(row) >= 0;
+  const income = rows.find((row) => row.line === "income" && ok(row));
+  const at = income?.updated_at ? new Date(income.updated_at) : null;
+  const needs: TypedAmounts["needs"] = {};
+  for (const row of rows) if ((NEED_LINES as string[]).includes(row.line) && ok(row)) needs[row.line as keyof TypedAmounts["needs"]] = cents(row);
+  return {
+    income: income && at && Number.isFinite(at.getTime()) ? { monthlyCents: cents(income), typedOn: todayDate(at) } : null,
+    needs,
   };
 }
 

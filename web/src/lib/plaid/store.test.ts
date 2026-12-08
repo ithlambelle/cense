@@ -11,7 +11,7 @@ import type { Student } from "@/lib/api/auth";
 import { todayDate } from "@/lib/api/safe-to-spend";
 import { addDays } from "@/lib/reminders/schedule";
 
-import { loadSafeToSpend, readSafeToSpend } from "./store";
+import { loadSafeToSpend, readSafeToSpend, typedAmounts } from "./store";
 
 const BANK = "11111111-1111-4111-8111-111111111111";
 const TABLES: Record<string, unknown> = {
@@ -261,5 +261,23 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
     vi.stubEnv("SAFE_TO_SPEND_MODEL", "");
     const loaded = await loadSafeToSpend(student(() => ({ data: [], error: null })));
     expect(loaded.ok && loaded.value?.plan).toBeUndefined();
+  });
+});
+
+// Option 2 (Ben, Dec 8): the numbers typed on This month that safe to spend counts.
+describe("typedAmounts", () => {
+  it("keeps income with the day it was typed, and need lines; leaves wants out", () => {
+    const typed = typedAmounts([
+      { line: "income", amount_cents: "50000", updated_at: "2026-12-08T17:00:00Z" },
+      { line: "rent_and_bills", amount_cents: 43_000, updated_at: "2026-12-08T17:00:00Z" },
+      { line: "groceries", amount_cents: 4_990, updated_at: null },
+      { line: "eating_out", amount_cents: 9_000, updated_at: null },
+    ]);
+    expect(typed.income).toEqual({ monthlyCents: 50_000, typedOn: todayDate(new Date("2026-12-08T17:00:00Z")) });
+    expect(typed.needs).toEqual({ rent_and_bills: 43_000, groceries: 4_990 });
+  });
+
+  it("nothing typed: none", () => {
+    expect(typedAmounts([])).toEqual({ income: null, needs: {} });
   });
 });
