@@ -12,6 +12,7 @@ import { ChoiceCard } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { TextField } from "@/components/ui/text-field";
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE } from "@/lib/analytics";
 import {
   parseAmount,
@@ -219,7 +220,7 @@ export function SetupFlow({
                 value={setAside}
                 onChange={(event) => {
                   setError(null);
-                  setSetAside(event.target.value);
+                  setSetAside(typedAmount(event));
                 }}
                 error={stepError?.field === "amount" ? stepError.text : undefined}
                 disabled={pending}
@@ -308,7 +309,7 @@ function BillStep({
           autoComplete="off"
           placeholder="$0"
           value={answer.amount}
-          onChange={(event) => onChange({ amount: event.target.value })}
+          onChange={(event) => onChange({ amount: typedAmount(event) })}
           error={error?.field === "amount" ? error.text : undefined}
         />
       ) : null}

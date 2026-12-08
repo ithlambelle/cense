@@ -80,5 +80,8 @@ export const PLAN_COPY = {
   // Accept found the goal saved again in another tab; the plan reloads.
   changed: "Your plan changed in another tab. Here it is now.",
   accept: "Accept plan",
+  // Seen again after it was accepted: nothing left to accept.
+  saved: "This plan is set. Tap Edit to change your goal.",
+  done: "Done",
   edit: "Edit",
 } as const;

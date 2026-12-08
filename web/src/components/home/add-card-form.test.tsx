@@ -100,6 +100,18 @@ describe("AddCardScreen", () => {
     },
   );
 
+  it("puts the commas in as the limit is typed, and saves the amount", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchFn);
+    render(<AddCardScreen catalog={CATALOG} />);
+    const field = screen.getByLabelText("Credit limit (optional)") as HTMLInputElement;
+    for (const digit of "10000") fireEvent.input(field, { target: { value: field.value + digit }, inputType: "insertText" });
+    expect(field.value).toBe("10,000");
+    addCard("Student Cash Card");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/home"));
+    expect(JSON.parse(String(fetchFn.mock.calls[0][1]?.body)).creditLimitCents).toBe(1_000_000);
+  });
+
   it.each(["abc", "-500", "0", "0.50", "1,25", "500.001", "100001"])(
     "refuses an invalid limit of %s before saving",
     async (limit) => {

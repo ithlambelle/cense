@@ -285,8 +285,8 @@ test("Link your bank: the three rows survive a reload, and Skip for now goes Hom
   await page.getByRole("region", { name: "Link your bank", exact: true }).getByRole("link", { name: "Link your bank" }).click();
   await expect(page).toHaveURL(/\/safe-to-spend\/connect$/);
 
-  // The frame's words (821:9643). No Privacy Policy line until the policy
-  // page is public; Preview and the sandbox note stay until real banks do.
+  // The frame's words (821:9643), with its Privacy Policy line now that
+  // /privacy is public; Preview and the sandbox note stay until real banks do.
   const rows = page.getByRole("list", { name: "What Cense reads and keeps" }).getByRole("listitem");
   const screenAsDrawn = async () => {
     await expect(page.getByRole("heading", { level: 1, name: "Link your bank" })).toBeVisible();
@@ -302,9 +302,9 @@ test("Link your bank: the three rows survive a reload, and Skip for now goes Hom
       await expect(rows.nth(index)).toContainText(body);
     }
     await expect(page.getByRole("button", { name: "Link your bank" })).toBeVisible();
-    await expect(page.getByText("Secured by Plaid.")).toBeVisible();
+    await expect(page.getByText("Secured by Plaid. By continuing you agree to the Privacy Policy.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
     await expect(page.getByText("Sandbox only, no live data")).toBeVisible();
-    await expect(page.getByText(/Privacy Policy/)).toHaveCount(0);
   };
   await screenAsDrawn();
   await checkA11y("safe to spend: link your bank");
