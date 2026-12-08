@@ -89,21 +89,25 @@ describe("rolloverLine", () => {
   });
 });
 
-// Audit, Dec 8 (simA: 41,604 days, head-overspent-from-pay and 3,719 at $0):
-// a number cut by overspending earlier this month said "From your pay".
-describe("the headline names overspending", () => {
+// Audit, Dec 8 (simA: 41,604 days, 3,719 at $0): a $0 from overspending
+// earlier this month said "From your pay". Ben, Dec 8: students will not know
+// what "pace" is, so Home never says why the number went down; a $0 says the
+// month's spending money is used up, and the reason is a note under How it
+// adds up for a student who looks.
+describe("overspending earlier this month", () => {
   const job4 = (spentThisMonthCents: number) => plan({ accounts: [cash(500_000)], income: [job("2026-12-11")], spentThisMonthCents });
-  it("under 75% of the month's pace, or $0: the overspending, once, never From your pay", () => {
+  it("a lower number: no reason on Home, the reason under How it adds up; a $0: used up", () => {
     // $600 spent by Dec 4: 9,867 − 60,000 = −50,133¢; (101,959 − 60,000) ÷ 28
     // = 1,498.5 → $14.98, under 75% of $32.89 ($24.67).
     const over = job4(60_000);
     expect(over.dailyCents).toBe(1_498);
-    expect(planHeadline(over)).toBe("Lowered by $501 you spent over pace this month");
-    expect(planNotes(over)).not.toContain("Lowered by $501 you spent over pace this month");
+    expect(planHeadline(over)).toBe("From your pay");
+    expect(planNotes(over)).toContain("Lowered by $501 you spent over pace this month");
     // $1,100 spent: more than the month's $1,019.59, so $0.
     const zero = job4(110_000);
     expect(zero.dailyCents).toBe(0);
-    expect(planHeadline(zero)).toBe("Lowered by $1,001 you spent over pace this month");
+    expect(planHeadline(zero)).toBe("This month’s spending money is used up");
+    expect(planNotes(zero)).toContain("Lowered by $1,001 you spent over pace this month");
   });
   it("$0 because the pay found on the 1st did not cover the bills: says so, never From your pay", () => {
     // Pay found as of Dec 1: $250 a month, rent $300: this month's pace $0.
@@ -114,7 +118,7 @@ describe("the headline names overspending", () => {
     expect(planHeadline(result)).toBe("Bills and savings are more than your pay");
   });
 
-  it("on the month's last day, and under a dollar over: the cents", () => {
+  it("on the month's last day, and under a dollar over: no line anywhere", () => {
     // Dec 31: 3,289 × 30 = 98,670¢ of pace before today; $987 spent is 30¢
     // over: (101,959 − 98,700) ÷ 1 = $32.59, the pace or more: From your pay.
     expect(planHeadline(plan({ today: "2026-12-31", accounts: [cash(500_000)], income: [job("2027-01-08")], spentThisMonthCents: 98_700 }))).toBe("From your pay");
@@ -122,7 +126,9 @@ describe("the headline names overspending", () => {
     // Dec 31 and $30.50 spent leaves (3,100 − 3,050) ÷ 1 = 50¢, half the pace.
     const small = plan({ today: "2026-12-31", accounts: [cash(500_000)], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 96_960, dueDay: 1 }], income: [job("2027-01-08")], spentThisMonthCents: 3_050 });
     expect(small).toMatchObject({ paceDailyCents: 100, dailyCents: 50 });
-    expect(planHeadline(small)).toBe("Lowered by $0.50 you spent over pace this month");
+    // Under $5 over is under the note's floor (ROLLOVER_NOTE_MIN_CENTS).
+    expect(planHeadline(small)).toBe("From your pay");
+    expect(planNotes(small).some((note) => note.startsWith("Lowered by"))).toBe(false);
   });
 });
 

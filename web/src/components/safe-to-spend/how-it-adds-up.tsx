@@ -312,7 +312,7 @@ export function HowItAddsUp({
                 <span>{PLAN_COPY.billCushion}</span>
                 {working.cushion.sub ? (
                   <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>
-                    {plan ? <WithCushionInfo plan={plan} text={working.cushion.sub} /> : working.cushion.sub}
+                    {plan ? <WithCushionInfo plan={plan} text={working.cushion.sub} place="how_it_adds_up" /> : working.cushion.sub}
                   </span>
                 ) : null}
               </span>
@@ -344,7 +344,7 @@ export function HowItAddsUp({
           <ul aria-label={YOUR_MONEY_COPY.aboutNumber} className={cn(SENSITIVE, "mt-1 flex flex-col gap-1 border-t border-white/25 pt-2 pb-1 text-[13px] leading-[18px] text-white/85")}>
             {/* The cushion line has its "i" here too (Ben, Dec 7: education built in). */}
             {working.notes.map((note) => (
-              <li key={note}>{plan ? <WithCushionInfo plan={plan} text={note} /> : note}</li>
+              <li key={note}>{plan ? <WithCushionInfo plan={plan} text={note} place="how_it_adds_up" /> : note}</li>
             ))}
           </ul>
         ) : null}

@@ -35,6 +35,8 @@ const fitTier = z.enum(["likely_fit", "stretch", "not_yet"]);
 // need to edit"). Never the payer, an amount or a date.
 const paycheckQuestion = z.enum(["confirm", "frequency"]);
 const paycheckPlace = z.enum(["home", "your_money"]);
+const cushionInfoPlace = z.enum(["home", "your_money", "how_it_adds_up"]);
+export type CushionInfoPlace = z.infer<typeof cushionInfoPlace>;
 const payrollCue = z.enum(["bank_line", "category", "both"]);
 const reminderKind = z.enum(["statement_closing", "payment_due", "check_autopay", "reapply", "heard_back", "letter_check"]);
 
@@ -254,6 +256,13 @@ export const EVENTS = {
     owner: "Ben",
     addedIn: 8,
     properties: z.strictObject({ step: z.enum(NEXT_STEP_IDS) }),
+  },
+  bill_cushion_info_viewed: {
+    question:
+      "Safe to spend v2.1: do students open the bill cushion's \"i\" (what a bill cushion is, how it is built, why), and from where? Few opens with many cushions shown means the line alone is understood, or that the \"i\" is not found (Ben, Dec 8). Never an amount.",
+    owner: "Ben",
+    addedIn: 9,
+    properties: z.strictObject({ place: cushionInfoPlace }),
   },
   paycheck_question_viewed: {
     question:

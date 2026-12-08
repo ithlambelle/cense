@@ -90,7 +90,7 @@ export function SafeToSpendHome({
       unit=" a day"
       // Nothing counted says so first; v2 says why the number is what it is;
       // today's model, its 30 days. A bill cushion line has its "i" (Ben, Dec 7).
-      left={noneCounted(safeToSpend.accounts) ? <NoneCounted /> : safeToSpend.plan ? <PlanHeadline plan={safeToSpend.plan} asking={Boolean(safeToSpend.income?.paycheckQuestion)} /> : `For the next ${safeToSpend.days} days`}
+      left={noneCounted(safeToSpend.accounts) ? <NoneCounted /> : safeToSpend.plan ? <PlanHeadline plan={safeToSpend.plan} asking={Boolean(safeToSpend.income?.paycheckQuestion)} place="home" /> : `For the next ${safeToSpend.days} days`}
       right={<UpdatedTime refreshedAt={safeToSpend.refreshedAt} />}
       link={{ href: ROUTES.safeToSpend, label: "Your money" }}
     >
