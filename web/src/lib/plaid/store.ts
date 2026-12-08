@@ -10,11 +10,15 @@ import {
   type BankAccountRow,
   type BankItemRow,
   type BankLinkRow,
+  todayDate,
   type BillCoverageRow,
   type SafeToSpend,
 } from "@/lib/api/safe-to-spend";
 import type { RecurringTransaction } from "@/lib/budget/recurring";
-import type { BalanceRow } from "@/lib/safe-to-spend/compute";
+import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
+import { safeToSpendModel } from "@/lib/safe-to-spend/model";
+import { spentThisMonth, type FoundBill, type IncomeStream, type Payment } from "@/lib/safe-to-spend/plan";
+import { countedAccountIds, incomeFromTransactions, monthTransactions, type MyTransactionRow } from "@/lib/safe-to-spend/plan-inputs";
 import { createServiceClient } from "@/lib/supabase/service";
 
 import type { PlaidConfig } from "./config";
@@ -45,9 +49,44 @@ export async function loadSafeToSpend(student: Student): Promise<StoreResult<Saf
   if (error) return { ok: false, error };
   const bankRows = (banks.data ?? []) as BankItemRow[];
   if (!link.data || bankRows.length === 0) return { ok: true, value: null };
+  const linkRow = link.data as BankLinkRow;
+  const accountRows = (accounts.data ?? []) as BankAccountRow[];
+  const coverageRows = (coverage.data ?? []) as BillCoverageRow[];
+  const today = todayDate();
+  const v1 = safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today);
+  if (safeToSpendModel() !== "v2" || !v1.answered) return { ok: true, value: v1 };
+  const v2 = await planInputs(student, today, v1.bills, countedAccountIds(v1.accounts));
+  return { ok: true, value: safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today, v2) };
+}
+
+// How far back v2 reads for pay schedules: the detector needs three sightings
+// of a monthly paycheck, as the bank findings do (findings.ts).
+const V2_READ_DAYS = 124;
+
+// What safe to spend v2 needs beyond the stored balances and answers: the
+// income streams and monthly bills the detector finds in the student's own
+// transactions, their payments from the last few days (a bill already paid),
+// and spending since the 1st by This month's rule (my_transactions()). A failed
+// transactions read is income unknown ("We couldn't read your latest pay"),
+// never a fall back to today's model, which counts savings. A failed
+// spending read only leaves out the over-pace line.
+async function planInputs(
+  student: Student,
+  today: string,
+  bills: BillAnswer[],
+  // Only pay into these accounts counts (countedAccountIds); null: all pay.
+  countedAccounts: ReadonlySet<string> | null,
+): Promise<{ income: IncomeStream[]; foundBills: FoundBill[]; payments: Payment[]; incomeRead: "ok" | "failed" | "too_new"; spentThisMonthCents: number | null }> {
+  const [rows, month] = await Promise.all([
+    recentTransactions(student, V2_READ_DAYS),
+    student.supabase.rpc("my_transactions", { p_month: `${today.slice(0, 7)}-01` }),
+  ]);
+  if (!rows.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "transactions" }));
+  if (month.error) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "month" }));
+  const income = rows.ok ? incomeFromTransactions(rows.value, today, countedAccounts) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
   return {
-    ok: true,
-    value: safeToSpendFromRows(link.data as BankLinkRow, bankRows, (accounts.data ?? []) as BankAccountRow[], (coverage.data ?? []) as BillCoverageRow[]),
+    ...income,
+    spentThisMonthCents: month.error ? null : spentThisMonth(monthTransactions((month.data ?? []) as MyTransactionRow[]), bills, income.foundBills),
   };
 }
 

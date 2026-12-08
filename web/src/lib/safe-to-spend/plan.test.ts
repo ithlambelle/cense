@@ -1,0 +1,962 @@
+// Created with Claude Code (2026-12-04). Safe to spend v2's planner, checked
+// by hand. Every expected number has its arithmetic beside it. Shorthand:
+// "s" is the savings goal taken a day (monthly ÷ 30.4), and a look-ahead
+// bound on day k is (cash − cards + money in − bills so far − k × s) ÷ k,
+// with today as day 1. The safe number is the smallest bound; the number is
+// the smaller of that and the pace, rounded down to the cent.
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import { detectRecurringTransactions, type RecurringTransaction } from "@/lib/budget/recurring";
+import { addDays, datesOnDay } from "@/lib/reminders/schedule";
+
+import type { BillAnswer } from "./compute";
+import { planHeadline } from "./copy";
+import {
+  DAYS_PER_MONTH,
+  incomeStreams,
+  LOOKAHEAD_DAYS,
+  PAYCHECKS_PER_MONTH,
+  paydaysBetween,
+  planSafeToSpend,
+  spentThisMonth,
+  PAYCHECK_AMOUNT,
+  foundBillsFrom,
+  uncoveredFoundBills,
+  type FoundBill,
+  withPendingPaychecks,
+  type IncomeStream,
+  type MonthTransaction,
+  type Payday,
+  type Payment,
+  type PlanInput,
+} from "./plan";
+
+const cash = (balanceCents: number) => ({ kind: "cash" as const, counted: true, balanceCents });
+const due = (bill: BillAnswer["bill"], monthlyCents: number, dueDay: number | null): BillAnswer => ({ bill, coveredBy: "me", monthlyCents, dueDay });
+const plan = (input: Partial<PlanInput> & Pick<PlanInput, "today">) =>
+  planSafeToSpend({ accounts: [], bills: [], savingsMonthlyCents: 0, income: [], spentThisMonthCents: null, ...input });
+
+it("keeps the open constants where Ben can change them", () => {
+  expect(DAYS_PER_MONTH).toBe(30.4);
+  expect(LOOKAHEAD_DAYS).toBe(35);
+});
+
+// Maya: $500 every other Friday (Dec 11, Dec 25, Jan 8 ...), rent $500 on the
+// 1st, phone $40 on the 15th, saves $50 a month.
+// Income = 2 × $500 = $1,000 a month. Left = 1,000 − 540 − 50 = $410.
+// Pace = 41,000¢ ÷ 30.4 = 1,348.68¢ → $13.48 a day. s = 5,000 ÷ 30.4 = 164.47¢.
+describe("Maya, paid every two weeks", () => {
+  const job = (nextDate: string): IncomeStream => ({ name: "Campus cafe", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate });
+  const maya = (today: string, checking: number, nextDate: string) =>
+    plan({ today, accounts: [cash(checking)], bills: [due("rent", 50_000, 1), due("phone", 4_000, 15)], savingsMonthlyCents: 5_000, income: [job(nextDate)] });
+
+  it("Dec 4, $620 in checking: the pace, and the cash beyond the cushion shown, not spent", () => {
+    const result = maya("2026-12-04", 62_000, "2026-12-11");
+    expect(result).toMatchObject({
+      incomeFound: true,
+      incomeMonthlyCents: 100_000,
+      billsMonthlyCents: 54_000,
+      leftMonthlyCents: 41_000,
+      paceDailyCents: 1_348,
+      // Day 35 is Jan 7; the first payday on or after it is Fri Jan 8: 36 days.
+      windowEnd: "2027-01-08",
+      windowDays: 36,
+      // Tightest day Jan 7 (day 35, the day before Jan 8's pay):
+      // 620 + 500 + 500 − 40 − 500 = $1,080; (108,000 − 35 × 164.47) ÷ 35 = 2,921.2¢.
+      safetyDailyCents: 2_921,
+      dailyCents: 1_348,
+      limitedBy: "pace",
+      protecting: null,
+      // Spending the pace, the lowest balance is Dec 10, before the first pay:
+      // 62,000 − 7 × (1,348.68 + 164.47) = 51,407.9¢.
+      beyondCushionCents: 51_407,
+      // Phone Dec 15 + rent Jan 1 = $540; savings 36 × 164.47 = 5,921.05 → 5,922¢.
+      heldInWindowCents: 59_922,
+    });
+    expect(result.streams).toEqual([
+      { name: "Campus cafe", familySupport: false, cadence: "biweekly", amountCents: 50_000, paychecksPerMonth: 2, monthlyCents: 100_000, nextPayday: "2026-12-11" },
+    ]);
+  });
+
+  it("Dec 31, $560 after overspending: lowered to keep rent on Jan 1 covered", () => {
+    const result = maya("2026-12-31", 56_000, "2027-01-08");
+    // Day 35 is Feb 3; the first payday on or after it is Feb 5: 37 days.
+    expect(result.windowEnd).toBe("2027-02-05");
+    expect(result.windowDays).toBe(37);
+    // Jan 7 (day 8, before Jan 8's pay): (56,000 − 50,000 − 8 × 164.47) ÷ 8 = 585.5¢.
+    // Jan 1 (day 2): (6,000 − 328.9) ÷ 2 = 2,835¢. Feb 4 (day 36): (6,000 + 50,000
+    // − 4,000 + 50,000 − 50,000 − 36 × 164.47) ÷ 36 = 1,279.9¢. All above 585.5.
+    expect(result).toMatchObject({
+      safetyDailyCents: 585,
+      dailyCents: 585,
+      limitedBy: "safety",
+      protecting: { kind: "bill", bill: "rent", amountCents: 50_000, date: "2027-01-01" },
+      beyondCushionCents: null,
+    });
+  });
+
+  it("Jan 8, payday posted, $560: back on the pace with a small cushion", () => {
+    const result = maya("2027-01-08", 56_000, "2027-01-22");
+    // Day 35 is Feb 11; the first payday on or after it is Feb 19: 43 days.
+    expect(result.windowEnd).toBe("2027-02-19");
+    // Feb 4 (day 28): (56,000 − 4,000 + 50,000 − 50,000 − 28 × 164.47) ÷ 28 = 1,692.7¢.
+    expect(result.safetyDailyCents).toBe(1_692);
+    expect(result.dailyCents).toBe(1_348);
+    // Lowest balance at the pace, Feb 4: 52,000 − 28 × 1,513.16 = 9,631.6¢.
+    expect(result.beyondCushionCents).toBe(9_631);
+  });
+});
+
+// Jordan: gig payouts at no regular interval, rent $600 on the 1st, $900 in checking.
+describe("Jordan, gig pay with no schedule", () => {
+  const payouts: [string, number][] = [
+    ["2026-09-03", 4_200], ["2026-09-12", 8_800], ["2026-09-17", 3_100], ["2026-10-01", 12_500],
+    ["2026-10-04", 2_900], ["2026-10-19", 7_400], ["2026-11-02", 5_600], ["2026-11-06", 9_900],
+    ["2026-11-21", 3_800], ["2026-12-01", 6_100],
+  ];
+  const rows: RecurringTransaction[] = payouts.map(([posted_on, cents]) => ({
+    transaction_id: `gig:${posted_on}`, account_id: "checking", posted_on, amount_cents: -cents, pending: false,
+    category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: "DoorDash",
+  }));
+
+  it("the detector finds no paycheck, so no income is assumed", () => {
+    expect(incomeStreams(detectRecurringTransactions(rows, "2026-12-04"))).toEqual([]);
+  });
+
+  it("with no paycheck found the number is $0: cash is never spread as a budget (Ben, Dec 4)", () => {
+    const result = plan({
+      today: "2026-12-04",
+      accounts: [cash(90_000)],
+      bills: [due("rent", 60_000, 1)],
+      income: incomeStreams(detectRecurringTransactions(rows, "2026-12-04")),
+      spentThisMonthCents: 5_000,
+    });
+    // No income: pay is $0, so left each month is −$600 and the number $0.
+    // The look-ahead still runs (35 days, Dec 4 to Jan 7) to name what cash holds.
+    expect(result).toMatchObject({
+      incomeFound: false,
+      limitedBy: "no_income",
+      incomeMonthlyCents: 0,
+      leftMonthlyCents: -60_000,
+      paceDailyCents: null,
+      windowEnd: "2027-01-07",
+      windowDays: 35,
+      heldInWindowCents: 60_000,
+      windowLeftCents: 30_000,
+      safetyDailyCents: 857,
+      dailyCents: 0,
+      protecting: { kind: "bill", bill: "rent", amountCents: 60_000, date: "2027-01-01" },
+      beyondCushionCents: null,
+      // No pace to be over.
+      overPaceCents: null,
+    });
+  });
+
+  it("is $0 and names the bill when the cash cannot cover it", () => {
+    const result = plan({ today: "2026-12-04", accounts: [cash(40_000)], bills: [due("rent", 60_000, 1)] });
+    expect(result).toMatchObject({ dailyCents: 0, windowLeftCents: -20_000, protecting: { bill: "rent", date: "2027-01-01" } });
+  });
+});
+
+// Sam: $1,000 on the 1st and 15th, rent $700 on the 1st, saves $100 a month,
+// $15,500 counted (checking and a cash management account), $20,000 in a
+// savings account that is not counted.
+describe("Sam, a big cushion", () => {
+  const sam = (spentThisMonthCents: number | null) =>
+    plan({
+      today: "2026-12-04",
+      accounts: [cash(50_000), cash(1_500_000), { kind: "other", counted: false, balanceCents: 2_000_000 }],
+      bills: [due("rent", 70_000, 1)],
+      savingsMonthlyCents: 10_000,
+      income: [{ name: "Payroll", familySupport: false, amountCents: 100_000, cadence: "semimonthly", paydayDays: [1, 15], nextDate: "2026-12-15" }],
+      spentThisMonthCents,
+    });
+
+  it("lives on income: about $39 a day, and the rest of the cash is named, not counted", () => {
+    const result = sam(null);
+    // Income 2 × $1,000 = $2,000. Left 2,000 − 700 − 100 = $1,200.
+    // Pace 120,000 ÷ 30.4 = 3,947.4¢ → $39.47.
+    expect(result).toMatchObject({ cashCents: 1_550_000, incomeMonthlyCents: 200_000, leftMonthlyCents: 120_000, paceDailyCents: 3_947, dailyCents: 3_947, limitedBy: "pace" });
+    // Window Dec 4 to Jan 15 (the first payday on or after Jan 7): 43 days.
+    // At the pace a day costs 3,947.37 + 328.95 (savings) = 4,276.32¢. Lowest
+    // balance Jan 14 (day 42): 1,550,000 + 100,000 + 100,000 − 70,000
+    // − 42 × 4,276.32 = 1,500,394.7¢: $15,003 beyond the cushion.
+    expect(result.windowEnd).toBe("2027-01-15");
+    expect(result.beyondCushionCents).toBe(1_500_394);
+  });
+
+  it("over pace this month: spending since the 1st against the pace, never below $0", () => {
+    // Dec 4 is day 4: 4 × 3,947.37 = 15,789.5¢ of pace. $300 spent: 14,210.5¢ over.
+    expect(sam(30_000).overPaceCents).toBe(14_210);
+    // $100 spent is under the pace: $0 over, never negative.
+    expect(sam(10_000).overPaceCents).toBe(0);
+    // Over pace never lowers the number on a big cushion (living on income).
+    expect(sam(300_000).dailyCents).toBe(3_947);
+  });
+});
+
+describe("schedules", () => {
+  it("twice a month on the 15th and the last day, through February", () => {
+    const stream: IncomeStream = { name: "Payroll", familySupport: false, amountCents: 60_000, cadence: "semimonthly", paydayDays: [15, "last"], nextDate: "2027-02-15" };
+    expect(paydaysBetween(stream, "2027-02-10", "2027-03-31")).toEqual(["2027-02-15", "2027-02-28", "2027-03-15", "2027-03-31"]);
+    const result = plan({
+      today: "2027-02-10",
+      accounts: [cash(30_000)],
+      // Phone on the 31st falls on Feb 28.
+      bills: [due("rent", 80_000, 1), due("phone", 4_000, 31)],
+      income: [stream],
+    });
+    // Income 2 × $600 = $1,200. Left 1,200 − 840 = $360. Pace 36,000 ÷ 30.4 = 1,184.2¢.
+    // Day 35 is Mar 16; the first payday on or after it is Mar 31: 50 days.
+    // Bounds: Feb 14 (day 5) 30,000 ÷ 5 = 6,000; Mar 1 (day 20) (30,000 + 60,000
+    // + 60,000 − 4,000 − 80,000) ÷ 20 = 3,300; Mar 14 (day 33) 66,000 ÷ 33 = 2,000.
+    expect(result).toMatchObject({ paceDailyCents: 1_184, windowEnd: "2027-03-31", windowDays: 50, safetyDailyCents: 2_000, dailyCents: 1_184, heldInWindowCents: 88_000 });
+  });
+
+  it("weekly pay counts 4 paychecks a month, a rent day that is also payday included", () => {
+    const result = plan({
+      today: "2026-12-04",
+      accounts: [cash(20_000)],
+      bills: [due("rent", 50_000, 1)],
+      income: [{ name: "Shifts", familySupport: false, amountCents: 15_000, cadence: "weekly", nextDate: "2026-12-11" }],
+    });
+    // Income 4 × $150 = $600, never 52 ÷ 12. Pace (600 − 500) ÷ 30.4 = 328.9¢.
+    // Window to Fri Jan 8 (36 days). Jan 1 is a Friday: $150 lands as $500 leaves.
+    // Jan 7 (day 35): (20,000 + 4 × 15,000 − 50,000) ÷ 35 = 857.1¢ (Jan 1, day 29: 30,000 ÷ 29 = 1,034.5).
+    expect(result).toMatchObject({ incomeMonthlyCents: 60_000, paceDailyCents: 328, windowEnd: "2027-01-08", safetyDailyCents: 857, dailyCents: 328 });
+  });
+
+  it("monthly pay with rent the same day: the paycheck covers it", () => {
+    const stream: IncomeStream = { name: "Payroll", familySupport: false, amountCents: 120_000, cadence: "monthly", nextDate: "2027-01-01" };
+    const result = plan({ today: "2026-12-31", accounts: [cash(4_000)], bills: [due("rent", 70_000, 1)], income: [stream] });
+    // Pace (1,200 − 700) ÷ 30.4 = 1,644.7¢. Window Dec 31 to Mar 1 (day 35 is
+    // Feb 3). Bounds: Dec 31 4,000 ÷ 1; Jan 1 (4,000 + 120,000 − 70,000) ÷ 2 =
+    // 27,000; Jan 31 54,000 ÷ 32 = 1,687.5; Feb 28 104,000 ÷ 60 = 1,733.3.
+    expect(result).toMatchObject({ windowEnd: "2027-03-01", safetyDailyCents: 1_687, paceDailyCents: 1_644, dailyCents: 1_644, limitedBy: "pace" });
+  });
+
+  it("a paycheck not posted yet today is not counted, so rent due today with an empty account is $0", () => {
+    const stream: IncomeStream = { name: "Payroll", familySupport: false, amountCents: 120_000, cadence: "monthly", nextDate: "2027-01-01" };
+    const result = plan({ today: "2027-01-01", accounts: [cash(4_000)], bills: [due("rent", 70_000, 1)], income: [stream] });
+    // Day 1: 4,000 − 70,000 is below zero.
+    expect(result).toMatchObject({ dailyCents: 0, limitedBy: "safety", protecting: { kind: "bill", bill: "rent", date: "2027-01-01" } });
+  });
+
+  it("monthly pay on the last day of the month keeps the month's end", () => {
+    const stream: IncomeStream = { name: "Payroll", familySupport: false, amountCents: 1_000, cadence: "monthly", nextDate: "2027-01-31" };
+    expect(paydaysBetween(stream, "2027-01-01", "2027-04-30")).toEqual(["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]);
+  });
+
+  it("two incomes: family money counts, and the window follows the bigger one", () => {
+    const result = plan({
+      today: "2026-12-04",
+      accounts: [cash(30_000)],
+      bills: [due("rent", 60_000, 1)],
+      income: [
+        { name: "Family support", familySupport: true, amountCents: 40_000, cadence: "monthly", nextDate: "2027-01-01" },
+        { name: "Library", familySupport: false, amountCents: 30_000, cadence: "biweekly", nextDate: "2026-12-11" },
+      ],
+    });
+    // Income 400 + 2 × 300 = $1,000. Main: the library job ($600 a month), so the
+    // window ends on its first payday on or after Jan 7: Jan 8.
+    expect(result).toMatchObject({ incomeMonthlyCents: 100_000, windowEnd: "2027-01-08" });
+    expect(result.streams.map((stream) => stream.familySupport)).toEqual([true, false]);
+  });
+
+  it("bills and savings above income: $0 a day, the shortfall shown as a negative month", () => {
+    const result = plan({
+      today: "2026-12-04",
+      accounts: [cash(500_000)],
+      bills: [due("rent", 90_000, 1)],
+      income: [{ name: "Job", familySupport: false, amountCents: 40_000, cadence: "biweekly", nextDate: "2026-12-11" }],
+    });
+    expect(result).toMatchObject({ leftMonthlyCents: -10_000, paceDailyCents: 0, dailyCents: 0, limitedBy: "pace" });
+  });
+
+  it("subtracts card balances up front and names them when nothing else comes first", () => {
+    const result = plan({ today: "2026-12-04", accounts: [cash(10_000), { kind: "card", counted: null, balanceCents: 30_000 }] });
+    expect(result).toMatchObject({ cardCents: 30_000, dailyCents: 0, protecting: { kind: "cards", amountCents: 30_000 } });
+  });
+
+  it("spreads a bill with no date (tuition) and the savings goal day by day", () => {
+    const result = plan({ today: "2026-12-04", accounts: [cash(100_000)], bills: [due("tuition", 30_400, null)], savingsMonthlyCents: 3_040 });
+    // 33,440 ÷ 30.4 = 1,100¢ a day for 35 days = 38,500. (100,000 − 38,500) ÷ 35 = 1,757.1¢.
+    expect(result).toMatchObject({ heldInWindowCents: 38_500, windowLeftCents: 61_500, safetyDailyCents: 1_757 });
+  });
+});
+
+// Review of #191 (Dec 4): a paycheck that posted before its payday was
+// counted again on the payday. Each case runs the detector on the real
+// posting dates, as the server does.
+describe("a paycheck that posted early is counted once", () => {
+  let id = 0;
+  const pay = (posted_on: string, cents: number): RecurringTransaction => ({
+    transaction_id: `early:${id++}`, account_id: "checking", posted_on, amount_cents: -cents, pending: false,
+    category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: "Acme Payroll",
+  });
+  const streamsFrom = (dates: string[], cents: number, today: string) => incomeStreams(detectRecurringTransactions(dates.map((date) => pay(date, cents)), today));
+
+  it("every two weeks: Friday Dec 4's $500 posted Thursday Dec 3", () => {
+    const income = streamsFrom(["2026-10-23", "2026-11-06", "2026-11-20", "2026-12-03"], 50_000, "2026-12-03");
+    // The detector already expects the next one, Dec 18; Dec 4 is never projected again.
+    expect(income[0].nextDate).toBe("2026-12-18");
+    expect(paydaysBetween(income[0], "2026-12-03", "2027-01-20")).toEqual(["2026-12-18", "2027-01-01", "2027-01-15"]);
+    const result = plan({ today: "2026-12-03", accounts: [cash(70_000)], bills: [due("rent", 60_000, 13)], income });
+    // $700, rent $600 on Dec 13, nothing in until Dec 18. Tightest day Dec 17
+    // (day 15): (70,000 − 60,000) ÷ 15 = 666.7¢. It showed $13.15 (the pace).
+    expect(result).toMatchObject({ paceDailyCents: 1_315, dailyCents: 666, limitedBy: "safety", protecting: { kind: "bill", bill: "rent", date: "2026-12-13" } });
+    expect(result.streams[0].nextPayday).toBe("2026-12-18");
+  });
+
+  it("twice a month: Sunday Nov 15's $500 posted Friday Nov 13", () => {
+    const income = streamsFrom(["2026-09-15", "2026-09-30", "2026-10-15", "2026-10-30", "2026-11-13"], 50_000, "2026-11-14");
+    expect(income[0].nextDate).toBe("2026-11-30");
+    const result = plan({ today: "2026-11-14", accounts: [cash(70_000)], bills: [due("rent", 60_000, 25)], income });
+    // $700, rent $600 on Nov 25, next pay Nov 30. Tightest Nov 29 (day 16):
+    // 10,000 ÷ 16 = 625¢. It showed $13.15.
+    expect(result).toMatchObject({ dailyCents: 625, limitedBy: "safety" });
+    expect(result.streams[0].nextPayday).toBe("2026-11-30");
+  });
+
+  it("monthly: Sunday Nov 1's $1,000 posted Friday Oct 30", () => {
+    const income = streamsFrom(["2026-09-01", "2026-10-01", "2026-10-30"], 100_000, "2026-10-31");
+    expect(income[0].nextDate).toBe("2026-12-01");
+    const result = plan({ today: "2026-10-31", accounts: [cash(90_000)], bills: [due("rent", 70_000, 1), due("phone", 4_000, 10)], income });
+    // $900, rent $700 Nov 1, phone $40 Nov 10, next pay Dec 1. Tightest Nov 30
+    // (day 31): (90,000 − 70,000 − 4,000) ÷ 31 = 516.1¢. It showed $8.55 (the pace,
+    // (1,000 − 740) ÷ 30.4). The biggest bill before that day is named.
+    expect(result).toMatchObject({ paceDailyCents: 855, dailyCents: 516, protecting: { kind: "bill", bill: "rent", date: "2026-11-01" } });
+  });
+});
+
+describe("a pending paycheck already in the balance", () => {
+  const stream: IncomeStream = { name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2026-12-04" };
+  it("moves the stream past a pending deposit within 2 days of payday, for about its paycheck", () => {
+    // Pending $495 on Dec 3 for the Dec 4 payday: the next one counted is Dec 18.
+    expect(withPendingPaychecks([stream], [{ posted_on: "2026-12-03", amount_cents: -49_500 }])[0].nextDate).toBe("2026-12-18");
+    // Too far from payday (Nov 30, 4 days), or too far from the paycheck ($200): not it.
+    expect(withPendingPaychecks([stream], [{ posted_on: "2026-11-30", amount_cents: -50_000 }])[0].nextDate).toBe("2026-12-04");
+    expect(withPendingPaychecks([stream], [{ posted_on: "2026-12-04", amount_cents: -20_000 }])[0].nextDate).toBe("2026-12-04");
+    // A pending charge (money out) is never a paycheck.
+    expect(withPendingPaychecks([stream], [{ posted_on: "2026-12-04", amount_cents: 50_000 }])[0].nextDate).toBe("2026-12-04");
+  });
+
+  it("so $700 that already includes it is not topped up by it again", () => {
+    const moved = withPendingPaychecks([stream], [{ posted_on: "2026-12-03", amount_cents: -50_000 }]);
+    const result = plan({ today: "2026-12-03", accounts: [cash(70_000)], bills: [due("rent", 60_000, 13)], income: moved });
+    // As the early case: (70,000 − 60,000) ÷ 15 = 666.7¢, not the $13.15 pace.
+    expect(result.dailyCents).toBe(666);
+  });
+});
+
+describe("income unknown", () => {
+  const job: IncomeStream = { name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2026-12-11" };
+  it.each([
+    ["failed", "read_failed"],
+    ["too_new", "reading"],
+  ] as const)("a %s read uses no income, so $0, and says so", (incomeRead, incomeStatus) => {
+    const found = [{ name: "Spotify", amountCents: 1_200, nextDate: "2026-12-14", categoryDetailed: null }];
+    const result = plan({ today: "2026-12-04", accounts: [cash(90_000)], bills: [due("rent", 60_000, 1)], income: [job], foundBills: found, incomeRead });
+    // Never today's model's savings-inflated number, and found bills wait for a read too.
+    expect(result).toMatchObject({ incomeStatus, incomeFound: false, limitedBy: "no_income", dailyCents: 0, streams: [], foundBills: [] });
+  });
+
+  it("a read with no paycheck found is not_found", () => {
+    expect(plan({ today: "2026-12-04", accounts: [cash(90_000)] }).incomeStatus).toBe("not_found");
+    expect(plan({ today: "2026-12-04", accounts: [cash(90_000)], income: [job] }).incomeStatus).toBe("found");
+  });
+});
+
+describe("decisions for Ben, one place each", () => {
+  it("no paycheck found: $15,500 counted is $0 a day, never $451 (Ben, Dec 4: \"unacceptable\")", () => {
+    const result = plan({ today: "2026-12-04", accounts: [{ kind: "other", counted: true, balanceCents: 1_550_000 }, cash(30_000)] });
+    expect(result).toMatchObject({ dailyCents: 0, limitedBy: "no_income", incomeStatus: "not_found" });
+    // No cliff: $200 a month of family money and no income at all both give $0.
+    const family: IncomeStream = { name: "Family support", familySupport: true, amountCents: 20_000, cadence: "monthly", nextDate: "2026-12-20" };
+    expect(plan({ today: "2026-12-04", accounts: [cash(1_580_000)], bills: [due("groceries", 27_000, null)], income: [family] }).dailyCents).toBe(0);
+  });
+
+  it("a paycheck is the lowest the detector matched (Ben, Dec 4)", () => {
+    expect(PAYCHECK_AMOUNT).toBe("lowest");
+    expect(
+      incomeStreams([{ key: "a", accountId: "chk", name: "Cafe", kind: "income", amountCents: 52_000, lowestCents: 40_000, nextDate: "2026-12-04", occurrences: 3, cadence: "biweekly" }])[0].amountCents,
+    ).toBe(40_000);
+  });
+});
+
+describe("what the number is keeping back", () => {
+  const job = (nextDate: string): IncomeStream => ({ name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate });
+  it("a balance below $0 comes first", () => {
+    const result = plan({ today: "2026-12-04", accounts: [cash(-2_000)], income: [job("2026-12-11")] });
+    expect(result).toMatchObject({ dailyCents: 0, limitedBy: "safety", protecting: { kind: "overdrawn", amountCents: 2_000 } });
+  });
+  it("the savings goal, when cash covers the pace but the goal taken each day does not", () => {
+    // $300, a $100 goal (328.95¢ a day), pay Dec 14. Pace (100,000 − 10,000)
+    // ÷ 30.4 = 2,960.5¢. Dec 13 (day 10): cash alone is 30,000 ÷ 10 = 3,000¢
+    // a day, above the pace; with the goal (30,000 − 10 × 328.95) ÷ 10 = 2,671¢.
+    const result = plan({ today: "2026-12-04", accounts: [cash(30_000)], savingsMonthlyCents: 10_000, income: [job("2026-12-14")] });
+    expect(result).toMatchObject({ dailyCents: 2_671, protecting: { kind: "savings", amountCents: 10_000 } });
+  });
+  it("a bill with no date, by its monthly amount", () => {
+    // Tuition $300 a month is 986.8¢ a day; pace (100,000 − 30,000) ÷ 30.4 =
+    // 2,302.6¢. Cash alone, 25,000 ÷ 10 = 2,500¢, covers it; with tuition 1,513¢.
+    const result = plan({ today: "2026-12-04", accounts: [cash(25_000)], bills: [due("tuition", 30_000, null)], income: [job("2026-12-14")] });
+    expect(result).toMatchObject({ dailyCents: 1_513, protecting: { kind: "undated", bill: "tuition", amountCents: 30_000 } });
+  });
+  // Audit of #191: $20 to last until Dec 14 is short of the pace with no goal
+  // at all, so the gap to payday is what holds the number down, not the goal.
+  it("a short gap to payday, when cash alone is short of the pace until money comes in", () => {
+    const result = plan({ today: "2026-12-04", accounts: [cash(2_000)], savingsMonthlyCents: 10_000, income: [job("2026-12-14")] });
+    expect(result).toMatchObject({ dailyCents: 0, protecting: { kind: "payday", date: "2026-12-14" } });
+    // A $10 card is the difference: (33,000 − 1,000) ÷ 10 = 3,200¢ is short of
+    // the 3,289.5¢ pace, 33,000 ÷ 10 = 3,300¢ is not. So the cards are named.
+    const card = plan({ today: "2026-12-04", accounts: [cash(33_000), { kind: "card", counted: false, balanceCents: 1_000 }], income: [job("2026-12-14")] });
+    expect(card.protecting).toEqual({ kind: "cards", amountCents: 1_000 });
+  });
+});
+
+describe("spentThisMonth", () => {
+  const row = (postedOn: string, amountCents: number, category: string | null, categoryDetailed: string | null, inSpending = true): MonthTransaction => ({
+    postedOn, amountCents, category, categoryDetailed, inSpending,
+  });
+  it("counts spending outside the bills the student pays, refunds subtracted", () => {
+    const bills = [due("rent", 50_000, 1), due("groceries", 20_000, null), { bill: "phone" as const, coveredBy: "family" as const, monthlyCents: null, dueDay: null }];
+    expect(
+      spentThisMonth(
+        [
+          row("2026-12-02", 6_000, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"), // eating out
+          row("2026-12-03", -1_000, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT"), // $10 refunded: 5,000
+          row("2026-12-01", 50_000, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT"), // rent: budgeted
+          row("2026-12-02", 9_000, "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"), // groceries: budgeted
+          row("2026-12-02", 4_000, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_TELEPHONE"), // family pays the phone: counts
+          row("2026-12-02", 30_000, "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"), // a card payment is not spending
+          row("2026-12-01", -50_000, "INCOME", "INCOME_WAGES"), // income is not a refund
+          row("2026-12-03", 7_000, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER", false), // own money moved: not This month's spending
+        ],
+        bills,
+      ),
+    ).toBe(9_000);
+  });
+
+  it("is never below $0, and a refund never offsets another category", () => {
+    expect(spentThisMonth([row("2026-12-02", -4_000, "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES")], [])).toBe(0);
+    // Shopping $50, eating out refunded $20 with nothing spent there: eating out
+    // stays at $0, so $50, not $30 (each category kept at or above $0, as This month's lines are).
+    expect(
+      spentThisMonth(
+        [row("2026-12-02", 5_000, "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES"), row("2026-12-03", -2_000, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT")],
+        [],
+      ),
+    ).toBe(5_000);
+  });
+
+  it("leaves out rent sent by Zelle: a transfer within 10% of a bill and 5 days of its due day", () => {
+    const bills = [due("rent", 90_000, 1)];
+    const zelleRent = row("2026-12-01", 90_000, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER");
+    const dinner = row("2026-12-03", 3_000, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT");
+    // Rent $900 on Dec 1 matches; the $30 dinner is all that is spent.
+    expect(spentThisMonth([zelleRent, dinner], bills)).toBe(3_000);
+    // Income $800 every two weeks: pace (1,600 − 900) ÷ 30.4 = 2,302.6¢; Dec 4 is
+    // day 4: 9,210.5¢ of pace, so $30 spent is not over (it was $837 over before).
+    const result = plan({
+      today: "2026-12-04",
+      accounts: [cash(200_000)],
+      bills,
+      income: [{ name: "Job", familySupport: false, amountCents: 80_000, cadence: "biweekly", nextDate: "2026-12-11" }],
+      spentThisMonthCents: spentThisMonth([zelleRent, dinner], bills),
+    });
+    expect(result.overPaceCents).toBe(0);
+    // $990 is more than 10% over $900, and Dec 9 is more than 5 days after the 1st: both count.
+    expect(spentThisMonth([row("2026-12-01", 99_100, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER")], bills)).toBe(99_100);
+    expect(spentThisMonth([row("2026-12-09", 90_000, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER")], bills)).toBe(90_000);
+    // One bill matches one transfer: a second $900 Zelle the same week counts.
+    expect(spentThisMonth([zelleRent, row("2026-12-02", 90_000, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER")], bills)).toBe(90_000);
+  });
+});
+
+// Properties, over six simulated months. The student spends exactly the
+// number every day. Paychecks follow their true schedule, written out here
+// on its own (never with paydaysBetween, which is what is being tested), and
+// post early as banks do: `early` days before the payday, then back to the
+// Friday when that is a weekend. The detector's nextDate is the first payday
+// not yet posted. Bills leave on their dates and the savings goal a little
+// each day (as the walk assumes).
+type SimPay = { amountCents: number; early: number; familySupport?: boolean } & (
+  | { cadence: "weekly" | "biweekly"; anchor: string }
+  | { cadence: "semimonthly"; paydayDays: readonly [Payday, Payday] }
+  | { cadence: "monthly"; day: number | "last" }
+);
+type Sim = { name: string; checking: number; bills: BillAnswer[]; savings: number; pays: SimPay[] };
+
+const lastDay = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+const onDay = (year: number, month: number, day: number | "last") =>
+  `${year}-${String(month).padStart(2, "0")}-${String(day === "last" ? lastDay(year, month) : Math.min(day, lastDay(year, month))).padStart(2, "0")}`;
+
+function trueSchedule(pay: SimPay, from: string, to: string): string[] {
+  const dates: string[] = [];
+  if (pay.cadence === "weekly" || pay.cadence === "biweekly") {
+    for (let date = pay.anchor; date <= to; date = addDays(date, pay.cadence === "weekly" ? 7 : 14)) if (date >= from) dates.push(date);
+    return dates;
+  }
+  const days: readonly Payday[] = "paydayDays" in pay ? pay.paydayDays : "day" in pay ? [pay.day] : [];
+  let [year, month] = from.split("-").map(Number);
+  for (let i = 0; i < 14; i += 1) {
+    for (const day of days) {
+      const date = onDay(year, month, day);
+      if (date >= from && date <= to) dates.push(date);
+    }
+    month += 1;
+    if (month === 13) [year, month] = [year + 1, 1];
+  }
+  return dates.sort();
+}
+
+// When the bank posts a payday: `early` days before, then the Friday before a weekend.
+function postedOn(date: string, early: number): string {
+  let posted = addDays(date, -early);
+  const weekday = new Date(`${posted}T00:00:00Z`).getUTCDay();
+  if (weekday === 6) posted = addDays(posted, -1);
+  if (weekday === 0) posted = addDays(posted, -2);
+  return posted;
+}
+
+function simStream(pay: SimPay, nextDate: string): IncomeStream {
+  const base = { name: "Job", familySupport: pay.familySupport ?? false, amountCents: pay.amountCents, nextDate };
+  return pay.cadence === "semimonthly" ? { ...base, cadence: "semimonthly", paydayDays: pay.paydayDays } : { ...base, cadence: pay.cadence };
+}
+
+function simulate({ checking, bills, savings, pays }: Sim, from: string, days: number) {
+  let balance = checking;
+  const schedules = pays.map((pay) => trueSchedule(pay, addDays(from, -20), addDays(from, days + 100)));
+  const out: { date: string; dailyCents: number; balance: number; paid: boolean }[] = [];
+  for (let d = 0; d < days; d += 1) {
+    const today = addDays(from, d);
+    let paid = false;
+    const income = pays.map((pay, index) => {
+      for (const date of schedules[index]) {
+        if (date >= from && postedOn(date, pay.early) === today) {
+          balance += pay.amountCents;
+          paid = true;
+        }
+      }
+      // The detector expects the first payday not posted yet.
+      return simStream(pay, schedules[index].find((date) => postedOn(date, pay.early) > today)!);
+    });
+    const result = planSafeToSpend({ today, accounts: [cash(Math.floor(balance))], bills, savingsMonthlyCents: savings, income, spentThisMonthCents: null });
+    for (const answer of bills) {
+      if (answer.dueDay !== null && datesOnDay(answer.dueDay, today, today).length > 0) balance -= answer.monthlyCents ?? 0;
+    }
+    const undated = bills.filter((answer) => answer.dueDay === null).reduce((sum, answer) => sum + (answer.monthlyCents ?? 0), 0);
+    balance -= result.dailyCents + (undated + savings) / DAYS_PER_MONTH;
+    out.push({ date: today, dailyCents: result.dailyCents, balance, paid });
+  }
+  return out;
+}
+
+const SIMS: Sim[] = [
+  // Every other Friday from Dec 11, posted a day early (early direct deposit).
+  { name: "Maya, every two weeks, paid a day early", checking: 62_000, bills: [due("rent", 50_000, 1), due("phone", 4_000, 15)], savings: 5_000,
+    pays: [{ amountCents: 50_000, cadence: "biweekly", anchor: "2026-12-11", early: 1 }] },
+  { name: "twice a month, 1st and 15th, weekends paid Friday", checking: 40_000, bills: [due("rent", 70_000, 1), due("phone", 4_500, 20)], savings: 10_000,
+    pays: [{ amountCents: 60_000, cadence: "semimonthly", paydayDays: [1, 15], early: 0 }] },
+  { name: "twice a month, 15th and last, two days early", checking: 30_000, bills: [due("rent", 80_000, 1), due("phone", 4_000, 31)], savings: 0,
+    pays: [{ amountCents: 60_000, cadence: "semimonthly", paydayDays: [15, "last"], early: 2 }] },
+  { name: "weekly", checking: 20_000, bills: [due("rent", 50_000, 1), due("groceries", 12_000, null)], savings: 2_000,
+    pays: [{ amountCents: 18_000, cadence: "weekly", anchor: "2026-12-11", early: 0 }] },
+  { name: "monthly on the 1st, weekends paid Friday", checking: 90_000, bills: [due("rent", 70_000, 1), due("phone", 4_000, 10)], savings: 5_000,
+    pays: [{ amountCents: 100_000, cadence: "monthly", day: 1, early: 0 }] },
+  { name: "monthly family money and a biweekly job", checking: 80_000, bills: [due("rent", 65_000, 5), due("tuition", 25_000, null)], savings: 5_000,
+    pays: [
+      { amountCents: 60_000, cadence: "monthly", day: 28, early: 0, familySupport: true },
+      { amountCents: 25_000, cadence: "biweekly", anchor: "2026-12-18", early: 0 },
+    ] },
+];
+
+describe("properties over six months", () => {
+  it.each(SIMS)("$name: spending exactly the number never takes a day below $0", (sim) => {
+    for (const day of simulate(sim, "2026-12-04", 182)) expect(day.balance, day.date).toBeGreaterThanOrEqual(-1e-6);
+  });
+
+  it.each(SIMS)("$name: with no new money, the number never moves more than $3 overnight", (sim) => {
+    const days = simulate(sim, "2026-12-04", 182);
+    for (let d = 1; d < days.length; d += 1) {
+      if (days[d].paid) continue;
+      expect(Math.abs(days[d].dailyCents - days[d - 1].dailyCents), days[d].date).toBeLessThanOrEqual(300);
+    }
+  });
+
+  it.each(SIMS)("$name: on a payday the number only rises, and by the most measured", (sim) => {
+    // Measured, not chosen: a paycheck can lift a number the look-ahead was
+    // holding down. The biggest rise in these six months is $4.07, the family
+    // money and library student on Dec 18 ($0.86 to $4.93, their pace), after
+    // starting with $800 and rent of $650 on Dec 5.
+    const days = simulate(sim, "2026-12-04", 182);
+    for (let d = 1; d < days.length; d += 1) {
+      if (!days[d].paid) continue;
+      const change = days[d].dailyCents - days[d - 1].dailyCents;
+      expect(change, days[d].date).toBeGreaterThanOrEqual(-300);
+      expect(change, days[d].date).toBeLessThanOrEqual(407);
+    }
+  });
+
+  it("with no income the number is $0 every day, however much cash", () => {
+    // No money comes in, so nothing is spread: the cash is a cushion.
+    const sim: Sim = { name: "no income", checking: 400_000, bills: [due("rent", 60_000, 1), due("phone", 4_000, 12)], savings: 5_000, pays: [] };
+    const days = simulate(sim, "2026-12-04", 182);
+    for (const day of days.slice(0, LOOKAHEAD_DAYS)) expect(day.balance, day.date).toBeGreaterThanOrEqual(-1e-6);
+    for (const day of days) expect(day.dailyCents, day.date).toBe(0);
+  });
+
+  it("random students: never below $0 when the first day can be covered", () => {
+    let seed = 7;
+    const random = () => ((seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648);
+    const pick = <T,>(values: readonly T[]) => values[Math.floor(random() * values.length)];
+    let checked = 0;
+    for (let run = 0; run < 80; run += 1) {
+      const cadence = pick(["weekly", "biweekly", "semimonthly", "monthly"] as const);
+      const amountCents = 10_000 + Math.floor(random() * 90_000);
+      const from = addDays("2026-11-01", Math.floor(random() * 120));
+      const early = pick([0, 0, 1, 2] as const);
+      const pay: SimPay =
+        cadence === "semimonthly"
+          ? { amountCents, cadence, paydayDays: pick([[1, 15], [15, "last"], [5, 20]] as const), early }
+          : cadence === "monthly"
+            ? { amountCents, cadence, day: 1 + Math.floor(random() * 28), early }
+            : { amountCents, cadence, anchor: addDays(from, -Math.floor(random() * (cadence === "weekly" ? 7 : 14))), early };
+      const monthly = amountCents * PAYCHECKS_PER_MONTH[cadence];
+      const sim: Sim = {
+        name: `run ${run} (${cadence}, ${early} early)`,
+        checking: Math.floor(random() * 150_000),
+        bills: [due("rent", Math.floor(monthly * (0.3 + random() * 0.4)), 1 + Math.floor(random() * 31)), due("phone", 4_000, 1 + Math.floor(random() * 28))],
+        savings: Math.floor(random() * 0.1 * monthly),
+        pays: [pay],
+      };
+      const first = simulate(sim, from, 1)[0];
+      if (first.dailyCents === 0) continue;
+      checked += 1;
+      for (const day of simulate(sim, from, 150)) expect(day.balance, `${sim.name} ${day.date}`).toBeGreaterThanOrEqual(-1e-6);
+    }
+    expect(checked).toBeGreaterThan(30);
+  });
+});
+
+describe("incomeStreams", () => {
+  it("keeps income suggestions and their schedule, never bills", () => {
+    expect(
+      incomeStreams([
+        { key: "a", accountId: "chk", name: "Payroll", kind: "income", amountCents: 60_000, lowestCents: 58_000, nextDate: "2026-12-15", occurrences: 6, cadence: "semimonthly", paydayDays: [1, 15] },
+        { key: "b", accountId: "chk", name: "Family support", kind: "income", familySupport: true, amountCents: 30_000, lowestCents: 30_000, nextDate: "2027-01-01", occurrences: 3, cadence: "monthly" },
+        { key: "c", accountId: "chk", name: "Netflix", kind: "bill", amountCents: 1_500, lowestCents: 1_500, nextDate: "2026-12-20", occurrences: 3, cadence: "monthly" },
+      ]),
+    ).toEqual([
+      // Counted at the lowest; the typical (median) paycheck rides along for matching a pending deposit.
+      { name: "Payroll", familySupport: false, amountCents: 58_000, typicalCents: 60_000, nextDate: "2026-12-15", cadence: "semimonthly", paydayDays: [1, 15] },
+      { name: "Family support", familySupport: true, amountCents: 30_000, typicalCents: 30_000, nextDate: "2027-01-01", cadence: "monthly" },
+    ]);
+  });
+});
+
+// Walk, Dec 4: rent sent by Zelle is not one of the reading's five bills, so
+// "Looks right" left it out and the number was $30.59 a day instead of
+// $9.21. The detector found it as a monthly bill; the planner now counts
+// every monthly bill found that no answer covers.
+describe("bills found in the bank", () => {
+  const zelleRent: FoundBill = { name: "Recurring payment", amountCents: 65_000, nextDate: "2027-01-01", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" };
+  const spotify: FoundBill = { name: "Spotify", amountCents: 1_200, nextDate: "2026-12-14", categoryDetailed: "ENTERTAINMENT_MUSIC_AND_AUDIO" };
+  const job: IncomeStream = { name: "Campus Dining", familySupport: false, amountCents: 60_000, cadence: "biweekly", nextDate: "2026-12-11" };
+  const groceries: BillAnswer = { bill: "groceries", coveredBy: "me", monthlyCents: 27_000, dueDay: null };
+
+  it("only monthly bills: weekly and every-two-weeks habits are left to the number", () => {
+    expect(
+      foundBillsFrom([
+        { key: "a", accountId: "chk", name: "Recurring payment", kind: "bill", amountCents: 65_000, lowestCents: 65_000, nextDate: "2027-01-01", occurrences: 5, cadence: "monthly", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" },
+        { key: "b", accountId: "chk", name: "Trader Joe's", kind: "bill", amountCents: 5_500, lowestCents: 5_000, nextDate: "2026-12-08", occurrences: 16, cadence: "weekly" },
+        { key: "c", accountId: "chk", name: "Campus Dining", kind: "income", amountCents: 60_000, lowestCents: 60_000, nextDate: "2026-12-11", occurrences: 9, cadence: "biweekly" },
+      ]),
+    ).toEqual([zelleRent]);
+  });
+
+  it("the walk's student: $1,200 pay − $270 groceries − $650 Zelle rent − $12 Spotify = $268 a month, $8.81 a day", () => {
+    const result = plan({ today: "2026-12-04", accounts: [cash(64_000), { kind: "card", counted: false, balanceCents: 31_000 }], bills: [groceries], income: [job], foundBills: [zelleRent, spotify] });
+    // 26,800 ÷ 30.4 = 881.57¢.
+    expect(result).toMatchObject({ foundBillsMonthlyCents: 66_200, leftMonthlyCents: 26_800, paceDailyCents: 881 });
+    expect(result.foundBills).toEqual([
+      { name: "Recurring payment", amountCents: 65_000, nextDate: "2027-01-01" },
+      { name: "Spotify", amountCents: 1_200, nextDate: "2026-12-14" },
+    ]);
+    // The look-ahead takes Spotify on Dec 14 and Jan 14 and rent on Jan 1.
+    expect(result.heldInWindowCents).toBeGreaterThanOrEqual(65_000 + 2 * 1_200);
+    expect(result.dailyCents).toBeLessThanOrEqual(881);
+  });
+
+  it("is the answered bill when the student answered for it: by category, or within 10% and 5 days", () => {
+    const rent = due("rent", 65_000, 1);
+    expect(uncoveredFoundBills([zelleRent], [rent])).toEqual([]);
+    // $680 on the 3rd is still the $650 rent due the 1st. $800 on the 1st is
+    // rent too, counted once at $800 (coverFoundBills, audit of Dec 6); $800
+    // on the 15th is not rent.
+    expect(uncoveredFoundBills([{ ...zelleRent, amountCents: 68_000, nextDate: "2027-01-03" }], [rent])).toEqual([]);
+    expect(uncoveredFoundBills([{ ...zelleRent, amountCents: 80_000 }], [rent])).toEqual([]);
+    expect(uncoveredFoundBills([{ ...zelleRent, amountCents: 80_000, nextDate: "2027-01-15" }], [rent])).toHaveLength(1);
+    // Day 30 and day 2 are 3 days apart around the month's end.
+    expect(uncoveredFoundBills([{ ...zelleRent, nextDate: "2026-12-30" }], [due("rent", 65_000, 2)])).toEqual([]);
+    // The phone bill on its own category, even at another amount (the student pays $80 and is paid back half).
+    const verizon: FoundBill = { name: "Verizon", amountCents: 8_000, nextDate: "2026-12-20", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" };
+    expect(uncoveredFoundBills([verizon], [{ bill: "phone", coveredBy: "split", monthlyCents: 4_000, dueDay: 20 }])).toEqual([]);
+    // Family covering the phone is still an answer for it.
+    expect(uncoveredFoundBills([verizon], [{ bill: "phone", coveredBy: "family", monthlyCents: null, dueDay: null }])).toEqual([]);
+    // One answer covers one found bill: two $650 payments are one rent and one more bill.
+    expect(uncoveredFoundBills([zelleRent, { ...zelleRent, name: "Other" }], [rent])).toHaveLength(1);
+  });
+
+  it("a found bill already late is kept back today, and names itself when it holds the number down", () => {
+    const result = plan({ today: "2026-12-04", accounts: [cash(70_000)], income: [job], foundBills: [{ ...zelleRent, nextDate: "2026-12-02" }] });
+    // Held today, named by the day it was due: "Keeping $650 for a payment due Dec 2".
+    expect(result.protecting).toEqual({ kind: "found", name: "Recurring payment", amountCents: 65_000, date: "2026-12-02" });
+    expect(result.limitedBy).toBe("safety");
+    expect(planHeadline(result)).toBe("Keeping $650 for a payment due Dec 2");
+  });
+
+  it("spending this month leaves out payments of found bills, which the pace already budgets", () => {
+    const rows: MonthTransaction[] = [
+      { postedOn: "2026-12-01", amountCents: 65_000, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER", inSpending: true },
+      { postedOn: "2026-12-02", amountCents: 1_800, category: "FOOD_AND_DRINK", categoryDetailed: "FOOD_AND_DRINK_RESTAURANT", inSpending: true },
+    ];
+    expect(spentThisMonth(rows, [], [zelleRent])).toBe(1_800);
+    expect(spentThisMonth(rows, [], [])).toBe(66_800);
+  });
+
+  it("adding a found bill never raises the number", () => {
+    for (const balance of [0, 20_000, 64_000, 300_000, 1_550_000]) {
+      const base = plan({ today: "2026-12-04", accounts: [cash(balance)], bills: [groceries], income: [job] });
+      const more = plan({ today: "2026-12-04", accounts: [cash(balance)], bills: [groceries], income: [job], foundBills: [zelleRent, spotify] });
+      expect(more.dailyCents, String(balance)).toBeLessThanOrEqual(base.dailyCents);
+    }
+  });
+});
+
+// Audit of #191 (Dec 4): one test per finding fixed in the planner.
+describe("audit of #191", () => {
+  // Maya: $500 every other Friday (next Jan 8), rent $500 on the 1st, phone
+  // $40 on the 15th, $50 a month saved. Dec 31 with $560 the number is $5.85,
+  // keeping rent. Rent posts on Jan 1, leaving $54.15.
+  const maya = (today: string, checking: number, payments: Payment[] = []) =>
+    plan({
+      today,
+      accounts: [cash(checking)],
+      bills: [due("rent", 50_000, 1), due("phone", 4_000, 15)],
+      savingsMonthlyCents: 5_000,
+      income: [{ name: "Campus cafe", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2027-01-08" }],
+      payments,
+    });
+  const zelle = (postedOn: string, amountCents: number): Payment => ({ postedOn, amountCents, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" });
+
+  it("rent day after rent posted: not kept back a second time, so the days run smooth", () => {
+    const rentPaid = [{ postedOn: "2027-01-01", amountCents: 50_000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_RENT" }];
+    const before = maya("2026-12-31", 56_000);
+    const rentDay = maya("2027-01-01", 5_415, rentPaid);
+    const after = maya("2027-01-02", 5_415, rentPaid);
+    expect(before.dailyCents).toBe(585);
+    // Jan 1 to Jan 7, 7 days: 5,415 ÷ 7 − 164.47 = 609.1¢. Jan 2, 6 days: 738¢.
+    expect(rentDay).toMatchObject({ dailyCents: 609, protecting: { kind: "payday", date: "2027-01-08" } });
+    expect(after.dailyCents).toBe(738);
+    // Without the posted payment it cannot know, and keeps rent back.
+    expect(maya("2027-01-01", 5_415).dailyCents).toBe(0);
+  });
+
+  it("rent paid three days early by Zelle is not kept back again until its due day", () => {
+    // Dec 29: $500 sent, $60 left. Dec 29 to Jan 7 is 10 days: 6,000 ÷ 10 − 164.47 = 435.5¢.
+    expect(maya("2026-12-29", 6_000, [zelle("2026-12-29", 50_000)]).dailyCents).toBe(435);
+    // Two halves (Zelle's daily limit) are the rent too.
+    expect(maya("2026-12-29", 6_000, [zelle("2026-12-28", 25_000), zelle("2026-12-29", 25_000)]).dailyCents).toBe(435);
+    // A transfer more than 10% off, or more than 10 days before the 1st (rent's
+    // early window, audit of Dec 6), is not rent.
+    expect(maya("2026-12-29", 6_000, [zelle("2026-12-29", 30_000)]).dailyCents).toBe(0);
+    expect(maya("2026-12-29", 6_000, [zelle("2026-12-21", 50_000)]).dailyCents).toBe(0);
+    // $500 moved to the student's own savings is not rent.
+    expect(maya("2026-12-29", 6_000, [{ ...zelle("2026-12-29", 50_000), categoryDetailed: "TRANSFER_OUT_SAVINGS" }]).dailyCents).toBe(0);
+    // A $30 parking charge (the car's own category) never pays a $300 car payment.
+    const car = plan({
+      today: "2026-12-04", accounts: [cash(32_000)], bills: [due("car", 30_000, 5)],
+      income: [{ name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2026-12-11" }],
+      payments: [{ postedOn: "2026-12-03", amountCents: 3_000, category: "TRANSPORTATION", categoryDetailed: "TRANSPORTATION_PARKING" }],
+    });
+    expect(car.protecting).toMatchObject({ kind: "bill", bill: "car", date: "2026-12-05" });
+  });
+
+  it("a found bill paid on its date is not kept back again", () => {
+    const spotify: FoundBill = { name: "Spotify", amountCents: 1_200, nextDate: "2026-12-14", categoryDetailed: "ENTERTAINMENT_MUSIC_AND_AUDIO" };
+    const input = { today: "2026-12-14", accounts: [cash(1_000)], income: [{ name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly" as const, nextDate: "2026-12-18" }], foundBills: [spotify] };
+    expect(plan(input).heldInWindowCents).toBeGreaterThanOrEqual(2 * 1_200);
+    const paid = plan({ ...input, payments: [{ postedOn: "2026-12-14", amountCents: 1_200, category: "ENTERTAINMENT", categoryDetailed: "ENTERTAINMENT_MUSIC_AND_AUDIO" }] });
+    expect(paid.heldInWindowCents).toBe(plan(input).heldInWindowCents - 1_200);
+  });
+
+  it("a payday on the 28th, seen in February, stays on the 28th in March", () => {
+    const job: IncomeStream = { name: "Office", familySupport: false, amountCents: 150_000, cadence: "monthly", nextDate: "2027-02-28" };
+    expect(paydaysBetween(job, "2027-02-10", "2027-04-30")).toEqual(["2027-02-28", "2027-03-28", "2027-04-28"]);
+    // The detector decides "last" from every paycheck seen: the 28th stays the 28th...
+    const pay = (dates: string[]) =>
+      dates.map((posted_on): RecurringTransaction => ({ transaction_id: posted_on, account_id: "chk", posted_on, amount_cents: -150_000, pending: false, category: "INCOME", category_detailed: "INCOME_WAGES", merchant_name: "Office" }));
+    const on28 = incomeStreams(detectRecurringTransactions(pay(["2026-11-28", "2026-12-28", "2027-01-28"]), "2027-02-10"));
+    expect(on28).toMatchObject([{ cadence: "monthly", paydayDay: 28, nextDate: "2027-02-28" }]);
+    expect(paydaysBetween(on28[0], "2027-02-10", "2027-04-30")).toEqual(["2027-02-28", "2027-03-28", "2027-04-28"]);
+    // ...and a payer on the last day stays on the last day.
+    const last = incomeStreams(detectRecurringTransactions(pay(["2026-09-30", "2026-10-31", "2026-11-30"]), "2026-12-10"));
+    expect(last).toMatchObject([{ cadence: "monthly", paydayDay: "last" }]);
+    expect(paydaysBetween(last[0], "2026-12-10", "2027-02-28")).toEqual(["2026-12-31", "2027-01-31", "2027-02-28"]);
+  });
+
+  it("a pending deposit goes to the stream it is closest to, whatever the order", () => {
+    // Job $500 and Mom $400, both due Dec 11; Mom's $400 is pending.
+    const job: IncomeStream = { name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2026-12-11" };
+    const mom: IncomeStream = { name: "Mom", familySupport: true, amountCents: 40_000, cadence: "biweekly", nextDate: "2026-12-11" };
+    const pending = [{ posted_on: "2026-12-10", amount_cents: -40_000 }];
+    for (const streams of [[job, mom], [mom, job]]) {
+      const moved = withPendingPaychecks(streams, pending);
+      expect(moved.find((s) => s.name === "Mom")!.nextDate).toBe("2026-12-25");
+      expect(moved.find((s) => s.name === "Job")!.nextDate).toBe("2026-12-11");
+    }
+    // One deposit moves one stream, even when two match it equally.
+    expect(withPendingPaychecks([job, { ...job, name: "Job 2" }], [{ posted_on: "2026-12-11", amount_cents: -50_000 }]).filter((s) => s.nextDate !== "2026-12-11")).toHaveLength(1);
+  });
+
+  it("groceries saved with day 31 (older readings) are spread through the month, as Today shows them", () => {
+    const income = [{ name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly" as const, nextDate: "2026-12-11" }];
+    const legacy = plan({ today: "2026-12-04", accounts: [cash(20_000)], bills: [{ bill: "groceries", coveredBy: "me", monthlyCents: 40_000, dueDay: 31 }], income });
+    const spread = plan({ today: "2026-12-04", accounts: [cash(20_000)], bills: [{ bill: "groceries", coveredBy: "me", monthlyCents: 40_000, dueDay: null }], income });
+    expect(legacy).toEqual(spread);
+  });
+
+  it("unticking an overdrawn account never raises the number: a bank balance below $0 always counts", () => {
+    const income = [{ name: "Job", familySupport: false, amountCents: 100_000, cadence: "biweekly" as const, nextDate: "2026-12-11" }];
+    const counted = plan({ today: "2026-12-04", accounts: [{ kind: "cash", counted: true, balanceCents: -17_129 }, cash(50_000)], income });
+    const unticked = plan({ today: "2026-12-04", accounts: [{ kind: "cash", counted: false, balanceCents: -17_129 }, cash(50_000)], income });
+    expect(unticked).toEqual(counted);
+    expect(counted.cashCents).toBe(32_871);
+    // An unticked savings account above $0 still does not count.
+    expect(plan({ today: "2026-12-04", accounts: [{ kind: "other", counted: false, balanceCents: 90_000 }], income }).cashCents).toBe(0);
+  });
+
+  it("never gives the same payday twice (semimonthly days that collide)", () => {
+    const semi = (paydayDays: readonly [Payday, Payday], nextDate: string): IncomeStream => ({ name: "x", familySupport: false, amountCents: 1_000, cadence: "semimonthly", paydayDays, nextDate });
+    for (const [days, next] of [[[15, 15], "2026-12-15"], [[30, "last"], "2027-01-30"], [[29, "last"], "2027-01-29"]] as const) {
+      const dates = paydaysBetween(semi(days, next), "2027-01-01", "2027-03-31");
+      expect(new Set(dates).size, JSON.stringify(days)).toBe(dates.length);
+    }
+  });
+
+  it("a non-finite input never gives a non-finite number", () => {
+    const base: PlanInput = { today: "2026-12-04", accounts: [cash(100_000)], bills: [], savingsMonthlyCents: 0, income: [], spentThisMonthCents: null };
+    for (const variant of [{ savingsMonthlyCents: NaN }, { accounts: [cash(NaN)] }, { bills: [due("rent", Infinity, 1)] }, { spentThisMonthCents: NaN }] as Partial<PlanInput>[]) {
+      const result = planSafeToSpend({ ...base, ...variant });
+      for (const [key, value] of Object.entries(result)) if (typeof value === "number") expect(Number.isFinite(value), `${JSON.stringify(variant)} ${key}`).toBe(true);
+    }
+  });
+
+  it("over pace: rent sent as two Zelle halves, or next month's rent sent early, is not spending", () => {
+    const tx = (postedOn: string, amountCents: number): MonthTransaction => ({ postedOn, amountCents, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER", inSpending: true });
+    expect(spentThisMonth([tx("2026-12-01", 60_000), tx("2026-12-02", 60_000)], [due("rent", 120_000, 1)])).toBe(0);
+    expect(spentThisMonth([tx("2026-12-01", 65_000), tx("2026-12-29", 65_000)], [due("rent", 65_000, 1)])).toBe(0);
+    // A third payment in the month is still spending, and so are two small transfers.
+    expect(spentThisMonth([tx("2026-12-01", 65_000), tx("2026-12-15", 65_000), tx("2026-12-29", 65_000)], [due("rent", 65_000, 1)])).toBe(65_000);
+    expect(spentThisMonth([tx("2026-12-01", 20_000), tx("2026-12-02", 20_000)], [due("rent", 120_000, 1)])).toBe(40_000);
+  });
+});
+
+// Ben, Dec 6: the line under the number named rent even when rent was not what
+// held it down, and the step from pace to the number was not shown.
+describe("what the look-ahead shows and names", () => {
+  // $2,000 every two weeks (next Dec 14) = $4,000 a month; rent $50 on the 7th;
+  // saves $1,500. Left = 4,000 − 50 − 1,500 = $2,450; pace = 245,000 ÷ 30.4 =
+  // 8,059.21¢. Cash $1,000. Through Dec 13 (10 days): 100,000 − 5,000 −
+  // 10 × 4,934.21 (the goal a day) = 45,657.9¢ → $45.65 a day, under the pace.
+  const input = {
+    today: "2026-12-04",
+    accounts: [cash(100_000)],
+    bills: [due("rent", 5_000, 7)],
+    savingsMonthlyCents: 150_000,
+    income: [{ name: "Job", familySupport: false, amountCents: 200_000, cadence: "biweekly" as const, nextDate: "2026-12-14" }],
+  };
+
+  it("names the savings goal, not a small bill the cash covers easily", () => {
+    const result = plan(input);
+    expect(result.limitedBy).toBe("safety");
+    expect(result.dailyCents).toBe(4_565);
+    // Without the goal, (100,000 − 5,000) ÷ 10 = $95 a day, over the pace: rent is not the reason.
+    expect(result.protecting).toEqual({ kind: "savings", amountCents: 150_000 });
+  });
+
+  it("shows the cash side to the tightest day, and its rows add up to the number", () => {
+    const { lookAhead, dailyCents, cashCents, cardCents } = plan(input);
+    expect(lookAhead).toEqual({ through: "2026-12-13", days: 10, payInCents: 0, billsCents: 5_000, setAsideCents: 49_343, leftCents: 45_657 });
+    expect(cashCents - cardCents + lookAhead!.payInCents - lookAhead!.billsCents - lookAhead!.setAsideCents).toBe(lookAhead!.leftCents);
+    expect(Math.floor(lookAhead!.leftCents / lookAhead!.days)).toBe(dailyCents);
+  });
+
+  it("still names the bill when the bill is what holds the number down", () => {
+    // Rent $900 on the 7th: (100,000 − 90,000) ÷ 10 = $10 a day, under the pace even with nothing set aside.
+    const result = plan({ ...input, bills: [due("rent", 90_000, 7)] });
+    expect(result.protecting).toEqual({ kind: "bill", bill: "rent", amountCents: 90_000, date: "2026-12-07" });
+  });
+
+  it("has no look-ahead working when the pace is the number", () => {
+    const result = plan({ ...input, accounts: [cash(5_000_000)] });
+    expect(result.limitedBy).toBe("pace");
+    expect(result.lookAhead).toBeNull();
+  });
+});
+
+// Audit of Dec 6, findings 2 and 3: rent sent early by transfer, or for more
+// than the student answered, was counted twice.
+describe("rent sent early or for more than answered is counted once", () => {
+  const job: IncomeStream = { name: "Job", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2026-12-11" };
+  const rentZelle = (amountCents: number, nextDate: string): FoundBill => ({ name: "Recurring payment", amountCents, nextDate, categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" });
+  const zelle = (postedOn: string, amountCents: number): Payment => ({ postedOn, amountCents, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" });
+
+  it("is measured on the real calendar: Feb 26 is 3 days before Mar 1, not 6", () => {
+    // Before, |26 − 1| = 25 and 31 − 25 = 6 days apart, over 5: counted again.
+    expect(uncoveredFoundBills([rentZelle(50_000, "2027-02-26")], [due("phone", 50_000, 1)])).toEqual([]);
+  });
+
+  it("rent sent by Zelle 8 days before the 1st is the rent; a phone bill 8 days early is not", () => {
+    // Dec 24 is 8 days before Jan 1: inside rent's 10 days, outside other bills' 5.
+    expect(uncoveredFoundBills([rentZelle(50_000, "2026-12-24")], [due("rent", 50_000, 1)])).toEqual([]);
+    expect(uncoveredFoundBills([rentZelle(50_000, "2026-12-24")], [due("phone", 50_000, 1)])).toHaveLength(1);
+    // The audit's student: $1,000 pay − $500 rent − $50 saved = $450, 1,480.2¢ a day.
+    // Before, the Zelle was a second $500 bill: −$50 a month and $0 a day.
+    const result = plan({ today: "2026-12-05", accounts: [cash(80_000)], bills: [due("rent", 50_000, 1)], savingsMonthlyCents: 5_000, income: [job], foundBills: [rentZelle(50_000, "2026-12-24")] });
+    expect(result).toMatchObject({ foundBillsMonthlyCents: 0, leftMonthlyCents: 45_000, paceDailyCents: 1_480 });
+  });
+
+  it("rent sent 7 days early is not kept back again on the 1st, nor spending this month", () => {
+    // $500 rent on the 1st sent Dec 25, $560 left, next pay Jan 8. Pace
+    // (100,000 − 50,000) ÷ 30.4 = 1,644.7¢. Dec 25 to Jan 7 (14 days):
+    // 56,000 ÷ 14 = 4,000¢, over the pace, so the pace.
+    const input = { today: "2026-12-25", accounts: [cash(56_000)], bills: [due("rent", 50_000, 1)], income: [{ ...job, nextDate: "2027-01-08" }] };
+    expect(plan({ ...input, payments: [zelle("2026-12-25", 50_000)] }).dailyCents).toBe(1_644);
+    // Without the payment it keeps rent back: (56,000 − 50,000) ÷ 14 = 428.5¢.
+    expect(plan(input).dailyCents).toBe(428);
+    const tx: MonthTransaction = { postedOn: "2026-11-23", amountCents: 50_000, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER", inSpending: true };
+    // Nov 23 is 8 days before Dec 1: December's rent, not November spending.
+    expect(spentThisMonth([tx], [due("rent", 50_000, 1)])).toBe(0);
+  });
+
+  it("rent answered as $500 with a $650 Zelle each 1st (rent and utilities) is $650 once, not $1,150", () => {
+    const bills = [due("rent", 50_000, 1)];
+    const found = [rentZelle(65_000, "2027-01-01")];
+    // $1,000 pay − $650 = $350 a month, 1,151.3¢ a day. Before: $500 answered
+    // plus a $650 found bill, −$150 a month and $0 a day.
+    const result = plan({ today: "2026-12-05", accounts: [cash(200_000)], bills, income: [job], foundBills: found });
+    expect(result).toMatchObject({ billsMonthlyCents: 65_000, foundBillsMonthlyCents: 0, foundBills: [], leftMonthlyCents: 35_000, paceDailyCents: 1_151 });
+    // The $650 payment on Jan 1 pays it: Jan 1 with $100 left and pay Jan 8 is
+    // not held for rent again. 10,000 ÷ 7 = 1,428.5¢, over the pace: the pace.
+    expect(plan({ today: "2027-01-01", accounts: [cash(10_000)], bills, income: [{ ...job, nextDate: "2027-01-08" }], foundBills: found, payments: [zelle("2027-01-01", 65_000)] }).dailyCents).toBe(1_151);
+    // Over pace this month: the $650 is the rent, not spending.
+    expect(spentThisMonth([{ postedOn: "2026-12-01", amountCents: 65_000, category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER", inSpending: true }], bills, found)).toBe(0);
+    // A $300 transfer on the 1st is less than the rent: its own bill, as before.
+    expect(uncoveredFoundBills([rentZelle(30_000, "2027-01-01")], bills)).toHaveLength(1);
+  });
+});

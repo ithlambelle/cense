@@ -13,6 +13,11 @@
 // number above it (lib/safe-to-spend/compute.ts), never worked out again
 // here: cash − card − bills − set aside = left, and left ÷ 30, rounded down
 // and never below $0, is the number a day.
+//
+// Safe to spend v2 (SAFE_TO_SPEND_MODEL=v2): with `plan`, every line is a
+// field of the planner's output instead (lib/safe-to-spend/plan.ts): pay -
+// bills - bills we found - savings goal = left each month, then / 30.4 days.
+// With no paycheck found, pay is $0 and so is the number.
 import ChevronDown from "@gravity-ui/icons/ChevronDown";
 import { useId, useState } from "react";
 
@@ -20,8 +25,9 @@ import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
 import { SENSITIVE } from "@/lib/analytics";
 import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
-import { BILL_COPY } from "@/lib/safe-to-spend/copy";
+import { BILL_COPY, foundBillsLine, incomeLine, lookAheadLeft, lookAheadTitle, PLAN_COPY, perDayLine, planNotes, protectingLine, streamLine } from "@/lib/safe-to-spend/copy";
 import { billCents, billTimesDue, type BillAnswer, type SafeToSpendSum } from "@/lib/safe-to-spend/compute";
+import type { SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 import { cn } from "@/lib/utils";
 
 // Which bills make up "Bills due in 30 days", by the sum's own billCents():
@@ -41,31 +47,132 @@ export function dueBillsLine(bills: BillAnswer[], today: string): string | null 
 // $0 is never "−$0".
 const minus = (cents: number) => (cents === 0 ? moneyAmount(0) : minusMoney(cents));
 
+// The bills the student pays, by name: "Rent, phone and groceries".
+function paidBillsLine(bills: BillAnswer[]): string | null {
+  const names = bills
+    .filter((answer) => (answer.coveredBy === "me" || answer.coveredBy === "split") && (answer.monthlyCents ?? 0) > 0)
+    .map((answer, index) => (index === 0 ? BILL_COPY[answer.bill].label : BILL_COPY[answer.bill].label.toLowerCase()));
+  if (names.length === 0) return null;
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+type Line = { label: string; sub?: string | null; value: string };
+// pace: shown only when the look-ahead lowered the number below it, so the
+// step from "left each month" to the number is never hidden.
+// lookAhead: v2 only, when cash until the tightest day is what lowers the
+// number under the pace: the cash side of the working, so the step from
+// "Your pace" to the number is never one unexplained line (Ben, Dec 6).
+type Working = {
+  lines: Line[];
+  total: { label: string; value: string };
+  pace?: { cents: number; sub: string };
+  lookAhead?: { title: string; lines: Line[]; total: { label: string; value: string } };
+  daily: { cents: number; sub: string };
+  notes: string[];
+};
+
+// The sum's working (today's model).
+function sumWorking(sum: SafeToSpendSum, cardCount: number, bills: BillAnswer[], today: string): Working {
+  return {
+    lines: [
+      { label: YOUR_MONEY_COPY.cash, value: signedMoney(sum.cashCents) },
+      { label: cardCount > 1 ? YOUR_MONEY_COPY.cards : YOUR_MONEY_COPY.card, value: minus(sum.cardCents) },
+      { label: YOUR_MONEY_COPY.billsDue, sub: dueBillsLine(bills, today), value: minus(sum.billsCents) },
+      { label: YOUR_MONEY_COPY.setAside, value: minus(sum.setAsideCents) },
+    ],
+    total: { label: YOUR_MONEY_COPY.leftFor30, value: signedMoney(sum.leftCents) },
+    daily: { cents: sum.dailyCents, sub: sum.leftCents < 0 ? YOUR_MONEY_COPY.neverBelowZero : YOUR_MONEY_COPY.perDayLine },
+    notes: [],
+  };
+}
+
+// Bills with no date (tuition, groceries through the month) and the savings
+// goal, by name: "Groceries and savings goal". Null when none.
+function setAsideLine(plan: SafeToSpendPlan, bills: BillAnswer[]): string | null {
+  const names = bills
+    .filter((answer) => (answer.coveredBy === "me" || answer.coveredBy === "split") && (answer.monthlyCents ?? 0) > 0)
+    .filter((answer) => answer.dueDay === null || !(answer.dueDay >= 1 && answer.dueDay <= 31) || (answer.bill === "groceries" && answer.dueDay === 31))
+    .map((answer) => BILL_COPY[answer.bill].label.toLowerCase());
+  if (plan.savingsMonthlyCents > 0) names.push("savings goal");
+  if (names.length === 0) return null;
+  const line = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+// The v2 plan's working: every amount is one of its fields. With no paycheck
+// found, pay is $0 and the number is $0 (Ben, Dec 4): cash is never spread.
+function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: number): Working {
+  const left = plan.leftMonthlyCents;
+  const lookAhead = plan.limitedBy === "safety" ? plan.lookAhead : null;
+  const pay: Line[] = plan.incomeFound
+    ? plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) }))
+    : [{ label: PLAN_COPY.pay, sub: incomeLine(plan), value: moneyAmount(0) }];
+  const found: Line[] = plan.foundBills.length > 0 ? [{ label: PLAN_COPY.foundBills, sub: foundBillsLine(plan), value: minus(plan.foundBillsMonthlyCents) }] : [];
+  return {
+    lines: [
+      ...pay,
+      { label: PLAN_COPY.billsEachMonth, sub: paidBillsLine(bills), value: minus(plan.billsMonthlyCents) },
+      ...found,
+      { label: YOUR_MONEY_COPY.setAside, value: minus(plan.savingsMonthlyCents) },
+    ],
+    total: { label: PLAN_COPY.leftEachMonth, value: signedMoney(left) },
+    pace: plan.limitedBy === "safety" && plan.paceDailyCents !== null ? { cents: plan.paceDailyCents, sub: perDayLine(plan.daysPerMonth) } : undefined,
+    lookAhead: lookAhead
+      ? {
+          title: lookAheadTitle(lookAhead.through),
+          lines: [
+            { label: YOUR_MONEY_COPY.cash, value: signedMoney(plan.cashCents) },
+            ...(plan.cardCents !== 0 ? [{ label: cardCount > 1 ? YOUR_MONEY_COPY.cards : YOUR_MONEY_COPY.card, value: minus(plan.cardCents) }] : []),
+            ...(lookAhead.payInCents > 0 ? [{ label: PLAN_COPY.payIn, value: `+${moneyAmount(lookAhead.payInCents)}` }] : []),
+            ...(lookAhead.billsCents > 0 ? [{ label: PLAN_COPY.billsDue, value: minus(lookAhead.billsCents) }] : []),
+            ...(lookAhead.setAsideCents > 0 ? [{ label: PLAN_COPY.setAsideDaily, sub: setAsideLine(plan, bills), value: minus(lookAhead.setAsideCents) }] : []),
+          ],
+          total: { label: lookAheadLeft(lookAhead.through), value: signedMoney(lookAhead.leftCents) },
+        }
+      : undefined,
+    daily: {
+      cents: plan.dailyCents,
+      sub:
+        plan.limitedBy === "no_income"
+          ? incomeLine(plan)
+          : lookAhead
+            ? lookAhead.leftCents < 0
+              ? YOUR_MONEY_COPY.neverBelowZero
+              : perDayLine(lookAhead.days)
+          : plan.limitedBy === "safety"
+            ? (protectingLine(plan) ?? perDayLine(plan.daysPerMonth))
+            : left < 0
+              ? YOUR_MONEY_COPY.neverBelowZero
+              : perDayLine(plan.daysPerMonth),
+    },
+    notes: planNotes(plan),
+  };
+}
+
 // `bills` and `today` are the answers and the day the sum was worked out
 // with, so the bills line can say which bills it is. `openAtZero` false is for
 // Your money, Today, whose rows under the hero already show the working open.
+// `plan`: safe to spend v2's output, shown in place of the sum when present.
 export function HowItAddsUp({
   sum,
   cardCount,
   bills,
   today,
   openAtZero = true,
+  plan,
 }: {
   sum: SafeToSpendSum;
   cardCount: number;
   bills: BillAnswer[];
   today: string;
   openAtZero?: boolean;
+  plan?: SafeToSpendPlan;
 }) {
   const id = useId();
+  const working = plan ? planWorking(plan, bills, cardCount) : sumWorking(sum, cardCount, bills, today);
   // Open on arrival when the number is $0; the student can still close it.
-  const [open, setOpen] = useState(openAtZero && sum.dailyCents === 0);
-  const lines: { label: string; sub?: string | null; value: string }[] = [
-    { label: YOUR_MONEY_COPY.cash, value: signedMoney(sum.cashCents) },
-    { label: cardCount > 1 ? YOUR_MONEY_COPY.cards : YOUR_MONEY_COPY.card, value: minus(sum.cardCents) },
-    { label: YOUR_MONEY_COPY.billsDue, sub: dueBillsLine(bills, today), value: minus(sum.billsCents) },
-    { label: YOUR_MONEY_COPY.setAside, value: minus(sum.setAsideCents) },
-  ];
+  const [open, setOpen] = useState(openAtZero && working.daily.cents === 0);
+  const lines = working.lines;
   return (
     // Above Home's card link, so a tap here opens the working, not Your money.
     <div className="relative z-10 -mx-1 mt-2">
@@ -83,8 +190,9 @@ export function HowItAddsUp({
       <div id={id} hidden={!open} className="px-1 pb-1 motion-safe:animate-fade-in">
         {open ? (
         <ul aria-label={YOUR_MONEY_COPY.howItAddsUp} className="flex flex-col text-body-s leading-5">
-          {lines.map((line) => (
-            <li key={line.label} className="flex items-baseline justify-between gap-3 py-1">
+          {/* Two paychecks are both "Pay": the index keeps each row's key apart. */}
+          {lines.map((line, index) => (
+            <li key={`${index}-${line.label}`} className="flex items-baseline justify-between gap-3 py-1">
               <span className="flex min-w-0 flex-col">
                 <span>{line.label}</span>
                 {line.sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>{line.sub}</span> : null}
@@ -93,20 +201,60 @@ export function HowItAddsUp({
             </li>
           ))}
           <li className="mt-1 flex items-baseline justify-between gap-3 border-t border-white/25 pt-2 pb-1 font-semibold">
-            <span className="min-w-0">{YOUR_MONEY_COPY.leftFor30}</span>
-            <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{signedMoney(sum.leftCents)}</span>
+            <span className="min-w-0">{working.total.label}</span>
+            <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{working.total.value}</span>
           </li>
+          {working.pace ? (
+            <li className="flex items-baseline justify-between gap-3 py-1">
+              <span className="flex min-w-0 flex-col">
+                <span>{PLAN_COPY.pace}</span>
+                <span className="text-[13px] leading-[18px] text-white/75">{working.pace.sub}</span>
+              </span>
+              <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>
+                {moneyAmount(working.pace.cents)}
+                {" a day"}
+              </span>
+            </li>
+          ) : null}
+          {working.lookAhead ? (
+            <>
+              <li className="mt-1 border-t border-white/25 pt-2 pb-1 font-semibold">
+                <span>{working.lookAhead.title}</span>
+              </li>
+              {working.lookAhead.lines.map((line, index) => (
+                <li key={`ahead-${index}-${line.label}`} className="flex items-baseline justify-between gap-3 py-1">
+                  <span className="flex min-w-0 flex-col">
+                    <span>{line.label}</span>
+                    {line.sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>{line.sub}</span> : null}
+                  </span>
+                  <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{line.value}</span>
+                </li>
+              ))}
+              <li className="mt-1 flex items-baseline justify-between gap-3 border-t border-white/25 pt-2 pb-1 font-semibold">
+                <span className="min-w-0">{working.lookAhead.total.label}</span>
+                <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{working.lookAhead.total.value}</span>
+              </li>
+            </>
+          ) : null}
           <li className="flex items-baseline justify-between gap-3 py-1">
             <span className="flex min-w-0 flex-col">
               <span className="font-semibold">{YOUR_MONEY_COPY.safeToSpend}</span>
-              <span className="text-[13px] leading-[18px] text-white/75">{sum.leftCents < 0 ? YOUR_MONEY_COPY.neverBelowZero : YOUR_MONEY_COPY.perDayLine}</span>
+              <span className="text-[13px] leading-[18px] text-white/75">{working.daily.sub}</span>
             </span>
             <span className={cn(SENSITIVE, "shrink-0 font-semibold text-light-blue tabular-nums")}>
-              {moneyAmount(sum.dailyCents)}
+              {moneyAmount(working.daily.cents)}
               {" a day"}
             </span>
           </li>
         </ul>
+        ) : null}
+        {open && working.notes.length > 0 ? (
+          // v2: what the number keeps back or leaves out, at most three lines.
+          <ul aria-label={YOUR_MONEY_COPY.aboutNumber} className={cn(SENSITIVE, "mt-1 flex flex-col gap-1 border-t border-white/25 pt-2 pb-1 text-[13px] leading-[18px] text-white/85")}>
+            {working.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
         ) : null}
       </div>
     </div>
