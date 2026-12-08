@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { accountKind, balanceRows, billCents, billTimesDue, computeSafeToSpend, isStale, monthlyFromSemester, semesterFromMonthly, STALE_AFTER_MS, type BankAccountInput } from "./compute";
+import { accountKind, balanceRows, billCents, billTimesDue, computeSafeToSpend, isCounted, isStale, monthlyFromSemester, semesterFromMonthly, STALE_AFTER_MS, type BankAccountInput } from "./compute";
 
 const account = (overrides: Partial<BankAccountInput> & { type: string; subtype: string | null }, available: number | null, current: number | null): BankAccountInput => ({
+  account_id: `acc-${overrides.subtype ?? "none"}`,
   balances: { available, current, iso_currency_code: "USD" },
   mask: "0000",
   name: "Account",
@@ -108,6 +109,32 @@ describe("accountKind", () => {
   });
 });
 
+describe("what counts (Dec 4)", () => {
+  it("counts only the accounts the student counts, at any bank, and every card", () => {
+    const sum = computeSafeToSpend({
+      accounts: [
+        { name: "Checking", mask: "0000", kind: "cash", balanceCents: 100_000, counted: true },
+        { name: "Cash management", mask: "1234", kind: "cash", balanceCents: 1_550_000, counted: false },
+        { name: "Savings", mask: "1111", kind: "other", balanceCents: 50_000, counted: true },
+        { name: "Card", mask: "3333", kind: "card", balanceCents: 31_000, counted: null },
+        { name: "Other card", mask: "4444", kind: "card", balanceCents: 9_000, counted: null },
+      ],
+      bills: [],
+      setAsideCents: 0,
+      today: "2026-11-01",
+    });
+    expect(sum).toMatchObject({ cashCents: 150_000, cardCents: 40_000, leftCents: 110_000 });
+  });
+
+  it("with no choice, counts everyday cash and not savings, as before; a card is never cash", () => {
+    expect(isCounted({ kind: "cash" })).toBe(true);
+    expect(isCounted({ kind: "other" })).toBe(false);
+    expect(isCounted({ kind: "card", counted: true })).toBe(false);
+    expect(isCounted({ kind: "other", counted: true })).toBe(true);
+    expect(isCounted({ kind: "cash", counted: false })).toBe(false);
+  });
+});
+
 describe("balanceRows", () => {
   it("keeps what is available to spend for cash and savings, and what is owed for a card", () => {
     const rows = balanceRows([
@@ -116,10 +143,16 @@ describe("balanceRows", () => {
       account({ type: "credit", subtype: "credit card", name: "Plaid Credit Card", mask: "3333" }, 1590, 410),
     ]);
     expect(rows).toEqual([
-      { name: "Plaid Checking", mask: "0000", kind: "cash", balanceCents: 10_000 },
-      { name: "Plaid Saving", mask: "1111", kind: "other", balanceCents: 20_000 },
-      { name: "Plaid Credit Card", mask: "3333", kind: "card", balanceCents: 41_000 },
+      { name: "Plaid Checking", mask: "0000", kind: "cash", balanceCents: 10_000, accountId: "acc-checking", subtype: "checking" },
+      { name: "Plaid Saving", mask: "1111", kind: "other", balanceCents: 20_000, accountId: "acc-savings", subtype: "savings" },
+      { name: "Plaid Credit Card", mask: "3333", kind: "card", balanceCents: 41_000, accountId: null, subtype: "credit card" },
     ]);
+  });
+
+  it("keeps Plaid's account id and subtype, so the student's choice for the account survives a refresh", () => {
+    const [row] = balanceRows([{ ...account({ type: "depository", subtype: "money market" }, 1, 1), account_id: "BxBXxLj1m4HMXBm9WZZmCWVbPjX16EHwv99vp" }]);
+    expect(row).toMatchObject({ accountId: "BxBXxLj1m4HMXBm9WZZmCWVbPjX16EHwv99vp", subtype: "money market", kind: "other" });
+    expect(balanceRows([{ ...account({ type: "depository", subtype: "checking" }, 1, 1), account_id: "not an id!" }])[0].accountId).toBeNull();
   });
 
   it("falls back to the current balance when none is available", () => {

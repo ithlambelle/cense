@@ -5,9 +5,9 @@ select plan(10);
 insert into auth.users (id,email) values
  ('b0d90000-0000-4000-8000-000000000031','findings-ana@example.test'),
  ('b0d90000-0000-4000-8000-000000000032','findings-bo@example.test');
-insert into public.bank_links(student_id,institution_name,linked_at) values
- ('b0d90000-0000-4000-8000-000000000031','Ana bank','2026-11-29T10:00:00Z'),
- ('b0d90000-0000-4000-8000-000000000032','Bo bank','2026-11-29T10:00:00Z');
+insert into public.bank_links(student_id,linked_at) values
+ ('b0d90000-0000-4000-8000-000000000031','2026-11-29T10:00:00Z'),
+ ('b0d90000-0000-4000-8000-000000000032','2026-11-29T10:00:00Z');
 select ok(not has_function_privilege('anon','public.initialize_safe_to_spend_answers(jsonb,bigint,timestamptz)','execute'),'anonymous callers cannot initialize');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"b0d90000-0000-4000-8000-000000000031","role":"authenticated"}';

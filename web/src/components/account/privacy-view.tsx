@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useSyncExternalStore } from "react";
 
@@ -7,6 +8,7 @@ import { DeleteAccount } from "@/components/account/delete-account";
 import { AppHeader } from "@/components/ui/app-header";
 import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { ErrorMessage } from "@/components/ui/error-message";
+import { ListRowChevron } from "@/components/ui/list-row";
 import { Switch } from "@/components/ui/switch";
 import { applyAnalyticsChoice, browserAsksNotToTrack } from "@/lib/analytics";
 import { apiRequest, failureMessage, isUnauthorized } from "@/lib/api-client/client";
@@ -90,6 +92,19 @@ export function PrivacyView({ analyticsOn: initial, studentId, isInternal }: Pro
             />
           </div>
           {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+
+          {/* The public policy (Ben, Dec 6), in the same card as the switch
+              above, with the List row's chevron for a row that opens a page. */}
+          <Link
+            href={ROUTES.privacyPolicy}
+            className="flex items-center gap-3 rounded-card border-[1.5px] border-off-white bg-white px-5 py-3.5 hover:bg-off-white/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-body-m text-navy">Privacy Policy</span>
+              <span className="text-body-s break-words text-indigo-black/75">What we keep, why, and how to delete it.</span>
+            </span>
+            <ListRowChevron />
+          </Link>
 
           <div className="flex-1" />
           <DeleteAccount />

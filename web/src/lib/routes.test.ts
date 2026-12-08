@@ -40,6 +40,7 @@ describe("allowedNext", () => {
     "/safe-to-spend",
     "/safe-to-spend/connect",
     "/safe-to-spend/setup",
+    "/safe-to-spend/setup?from=account",
     "/start/goal",
     "/start/plan",
     "/settings",
@@ -69,6 +70,15 @@ describe("allowedNext", () => {
     "/cards/a/b",
     "/cards/UPPER",
     "/safe-to-spend/setup?step=2",
+    // Only the exact address the questions from Profile sign in with.
+    "/safe-to-spend/setup?from=account&step=2",
+    "/safe-to-spend/setup?step=2&from=account",
+    "/safe-to-spend/setup?from=evil",
+    "/safe-to-spend/setup?from=account&next=//evil.example",
+    "/safe-to-spend/setup?from=account#x",
+    "/safe-to-spend/setup?from=account/",
+    "/safe-to-spend/setup?from=ACCOUNT",
+    "/settings?from=account",
     "/safe-to-spend/other",
     "/settings/x",
     "/home?reminder=other",
@@ -100,6 +110,12 @@ describe("safeToSpendSetupPath", () => {
     expect(safeToSpendSetupPath()).toBe("/safe-to-spend/setup");
     expect(safeToSpendSetupPath(1)).toBe("/safe-to-spend/setup");
     expect(safeToSpendSetupPath(6)).toBe("/safe-to-spend/setup?step=6");
+  });
+
+  it("adds from=account when opened from Profile, and sign-in keeps it", () => {
+    expect(safeToSpendSetupPath(1, true)).toBe("/safe-to-spend/setup?from=account");
+    expect(safeToSpendSetupPath(6, true)).toBe("/safe-to-spend/setup?step=6&from=account");
+    expect(signInPath(safeToSpendSetupPath(1, true))).toBe("/sign-in?next=%2Fsafe-to-spend%2Fsetup%3Ffrom%3Daccount");
   });
 });
 

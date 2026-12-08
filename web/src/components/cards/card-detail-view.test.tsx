@@ -22,7 +22,7 @@ function catalogCard(id: string) {
 }
 
 const DISCOVER = "discover-it-student-cash-back";
-const N1 = "This issuer has no preapproval check, so applying is the only way to find out.";
+const N1 = "This card has no preapproval check, so applying is the only way to find out.";
 const N2 = "This card has no credit check to apply.";
 const ID = "00000000-0000-4000-8000-000000000001";
 
@@ -434,7 +434,9 @@ describe("CardDetailView, the student's own card (K1)", () => {
         card={catalogCard("chime-card")}
         signedIn
         tracked={{ ...TRACKED, cardId: "chime-card", status: "applied" }}
-        rewards={cardRewards("chime-card")}
+        // Every catalog card has art now (Chime's since Dec 5), so the
+        // fallback is checked on a card whose art is taken away.
+        rewards={{ ...cardRewards("chime-card")!, image: null }}
       />,
     );
     expect(within(screen.getByRole("region", { name: "Your status" })).getByTestId("card-art-fallback")).toBeTruthy();

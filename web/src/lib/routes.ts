@@ -50,9 +50,15 @@ export const ROUTES = {
   // Security and privacy (the "Soon" row of Profile, Figma 222:2282): the
   // Analytics switch and Delete my account.
   privacy: "/settings/privacy",
+  // The public privacy policy, open signed out (linked from sign-up and Link
+  // your bank).
+  privacyPolicy: "/privacy",
   // Accounts (Figma E4, 709:1609): the linked bank's Refresh now, Change your
   // answers and Disconnect bank, opened from Profile once a bank is linked.
   accounts: "/settings/accounts",
+  // Safe to spend (Ben, Dec 4): every linked account, with "Count this
+  // account in safe to spend" for each. Opened from Profile once a bank is linked.
+  countedAccounts: "/settings/safe-to-spend",
   // Where a student lands, signed out, once their account is deleted.
   accountDeleted: "/account-deleted",
   // Where Log out and Switch account land (Flow F, F8): Welcome back, with
@@ -84,8 +90,11 @@ export function yourMoneyPath(tab: YourMoneyTab = "today"): string {
 }
 
 // One step of who covers which bills (1 to 5), or the set-aside (6).
-export function safeToSpendSetupPath(step = 1): string {
-  return step === 1 ? ROUTES.safeToSpendSetup : `${ROUTES.safeToSpendSetup}?step=${step}`;
+// `fromAccount` when opened from Profile's Budget answers row: Back on the
+// first step and Save return to Profile, not Your money or Home.
+export function safeToSpendSetupPath(step = 1, fromAccount = false): string {
+  const query = [step === 1 ? null : `step=${step}`, fromAccount ? `from=account` : null].filter(Boolean).join("&");
+  return query ? `${ROUTES.safeToSpendSetup}?${query}` : ROUTES.safeToSpendSetup;
 }
 
 // Keeps the tracked card with the student as they move between screens.
@@ -391,12 +400,17 @@ const NEXT_ALLOW_LIST: readonly string[] = [
   ROUTES.safeToSpend,
   ROUTES.safeToSpendConnect,
   ROUTES.safeToSpendSetup,
+  // The questions opened from Profile's Budget answers row, so signing in
+  // comes back to them and Back and Save still return to Profile. This exact
+  // address only: no other step or query.
+  safeToSpendSetupPath(1, true),
   ROUTES.safeToSpendReading,
   ROUTES.startGoal,
   ROUTES.startPlan,
   ROUTES.settings,
   ROUTES.reminderSettings,
   ROUTES.accounts,
+  ROUTES.countedAccounts,
   ROUTES.learn,
   ROUTES.penny,
   ROUTES.updates,

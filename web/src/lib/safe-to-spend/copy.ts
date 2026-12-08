@@ -50,11 +50,30 @@ export const SAFE_TO_SPEND_COPY = {
   connectAction: "Link your bank",
   connectSkip: "Skip for now",
   securedBy: "Secured by Plaid.",
+  // By the Link button (Ben, Dec 4): who takes the sign-in. Plaid Link takes
+  // it, or for OAuth banks (Chase, Bank of America and most large banks) hands
+  // it to the bank's own site; either way it never reaches Cense. The Private
+  // row above already says we never see the login.
+  connectTrust: "You sign in to your bank through Plaid or your bank, never Cense.",
+  // Plaid's notice (its launch checklist asks apps to give one before Link).
+  plaidPrivacy: "How Plaid handles your data",
+  // Home, in production, for a student who cannot link a bank yet. One quiet
+  // line, no button (Ben, Dec 4). linkSoon: outside the pilot. linkFull: in
+  // the pilot with no room left (their own allowance or the team's budget),
+  // so "opening to more students" would not be true for them.
+  linkSoon: "Bank linking is opening to more students soon.",
+  linkFull: "To link a bank, ask the Cense team for a new pilot spot.",
+  // The footer's second sentence (821:9662), ending in the policy link.
+  privacyAgree: "By continuing you agree to the",
+  privacyPolicy: "Privacy Policy",
   familyNote: "Family support counts as income.",
   setAsideTitle: "Anything to keep aside each month?",
   // D4 (Flow D, 709:1427).
   setAsideBody: "Savings or a cushion. We leave this out of your Safe to spend.",
   setAsideLabel: "Set aside each month",
+  // Under a $0 when no account is counted (Ben, Dec 4: one line).
+  noneCounted: "No account counted.",
+  noneCountedLink: "Choose in Profile.",
   reconnect: "Your bank needs you to sign in again.",
   relink: "Your bank connection ended.",
   // Production pilot, no room left for a new link (lib/plaid/offer.ts).

@@ -24,6 +24,16 @@ describe("previousScreen", () => {
     expect(previousScreen(at("/api/v1/auth/callback", "/home"), 1, ORIGIN)).toBeNull();
   });
 
+  it("returns from the Privacy Policy to the sign-up or sign-in form it was opened from", () => {
+    expect(previousScreen(at("/sign-up?next=%2Fquiz", "/privacy"), 1, ORIGIN)?.href).toBe(`${ORIGIN}/sign-up?next=%2Fquiz`);
+    expect(previousScreen(at("/sign-in", "/privacy"), 1, ORIGIN)?.pathname).toBe("/sign-in");
+    expect(screenName(new URL(`${ORIGIN}/sign-up`))).toBe("Sign up");
+    expect(screenName(new URL(`${ORIGIN}/sign-in`))).toBe("Log in");
+    // Only the policy: other screens, and other signing-in steps, still go to the parent.
+    expect(previousScreen(at("/sign-up", "/home"), 1, ORIGIN)).toBeNull();
+    expect(previousScreen(at("/forgot-password", "/privacy"), 1, ORIGIN)).toBeNull();
+  });
+
   it("never leaves Cense, and ignores the same address twice or an unreadable entry", () => {
     expect(previousScreen([{ url: "https://mail.example.com/inbox" }, { url: `${ORIGIN}/plan` }], 1, ORIGIN)).toBeNull();
     expect(previousScreen(at("/settings", "/settings"), 1, ORIGIN)).toBeNull();

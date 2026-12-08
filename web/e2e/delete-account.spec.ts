@@ -94,6 +94,16 @@ async function openPrivacy(page: Page) {
   await expect(page.getByRole("heading", { level: 1, name: "Security and privacy" })).toBeVisible();
 }
 
+test("Security and privacy opens the Privacy Policy, and its back arrow returns there", async ({ page }) => {
+  await signUp(page, uniqueEmail("policy"), async () => {});
+  await openPrivacy(page);
+  await page.getByRole("link", { name: /^Privacy Policy/ }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy Policy" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to Security and privacy" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Security and privacy" })).toBeVisible();
+});
+
 test("a student deletes their account: confirm, signed out, and nothing of theirs is left", async ({ page, browser }) => {
   const checkA11y = axeChecker(page);
   const { email, id } = await studentWithData(page, "delete");
