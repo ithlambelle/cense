@@ -208,7 +208,7 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
     entries.length === 0 ? null : (
       <section aria-labelledby={id} className="flex flex-col gap-2">
         <GroupHeading id={id}>{heading}</GroupHeading>
-        <ul aria-labelledby={id} className="flex flex-col gap-2">
+        <ul aria-labelledby={id} className="flex flex-col">
           {entries.map(row)}
         </ul>
       </section>
@@ -230,7 +230,7 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
         />
       )}
       <MoneyTabs active="month" />
-      <ul aria-label="Income" className="flex flex-col">
+      <ul aria-label="Income" className="flex flex-col pt-2">
         {row(lines.income)}
       </ul>
       {group("needs", YOUR_MONEY_COPY.needs, lines.needs)}
