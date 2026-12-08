@@ -669,3 +669,15 @@ describe("Your money, switching tabs while a save is on its way", () => {
     expect(last.setAsideCents).toBe(30000);
   });
 });
+
+// Dec 7 (safe to spend v2.1, phase 3): Your money, Today asks the same one
+// income question as Home, under the tabs, and tracks it as Your money's.
+describe("the income question on Today", () => {
+  it("asks New job? with its five choices", () => {
+    const question = { kind: "frequency" as const, key: "a".repeat(64), name: "Acme", amountCents: 61_000, date: "2026-11-04", cue: "both" as const };
+    render(<YourMoneyView tab="today" data={{ ...DATA, income: { irregular: null, leastMonthlyCents: null, paycheckQuestion: question } }} budget={null} today="2026-11-05" />);
+    const card = screen.getByRole("region", { name: "New job? How often are you paid?" });
+    expect(within(card).getAllByRole("button")).toHaveLength(5);
+    expect(track).toHaveBeenCalledWith("paycheck_question_viewed", { question: "frequency", place: "your_money", cue: "both" });
+  });
+});

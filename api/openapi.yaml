@@ -907,6 +907,10 @@ components:
             - 30
         dailyCents:
           type: integer
+        plan:
+          $ref: "#/components/schemas/SafeToSpendPlan"
+        income:
+          $ref: "#/components/schemas/IncomeQuestions"
       required:
         - institutionName
         - status
@@ -1000,6 +1004,520 @@ components:
         - subtype
         - balanceCents
         - counted
+      additionalProperties: false
+    SafeToSpendPlan:
+      type: object
+      properties:
+        model:
+          type: string
+          enum:
+            - v2
+        today:
+          type: string
+          format: date
+        dailyCents:
+          type: integer
+          minimum: 0
+        limitedBy:
+          type: string
+          enum:
+            - pace
+            - safety
+            - no_income
+        incomeFound:
+          type: boolean
+        incomeStatus:
+          type: string
+          enum:
+            - found
+            - not_found
+            - read_failed
+            - reading
+        streams:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              familySupport:
+                type: boolean
+              cadence:
+                type: string
+                enum:
+                  - weekly
+                  - biweekly
+                  - semimonthly
+                  - monthly
+              amountCents:
+                type: integer
+              paychecksPerMonth:
+                type: integer
+              monthlyCents:
+                type: integer
+              nextPayday:
+                type: string
+                format: date
+            required:
+              - name
+              - familySupport
+              - cadence
+              - amountCents
+              - paychecksPerMonth
+              - monthlyCents
+              - nextPayday
+            additionalProperties: false
+        leastMonthlyCents:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+        incomeMonthlyCents:
+          type: integer
+        billsMonthlyCents:
+          type: integer
+        foundBills:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              amountCents:
+                type: integer
+              nextDate:
+                type: string
+                format: date
+            required:
+              - name
+              - amountCents
+              - nextDate
+            additionalProperties: false
+        foundBillsMonthlyCents:
+          type: integer
+        longBills:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              cadence:
+                type: string
+                enum:
+                  - quarterly
+                  - semiannual
+                  - annual
+              amountCents:
+                type: integer
+              nextDue:
+                type: string
+                format: date
+              monthlyCents:
+                type: integer
+              dailyCents:
+                type: integer
+            required:
+              - name
+              - cadence
+              - amountCents
+              - nextDue
+              - monthlyCents
+              - dailyCents
+            additionalProperties: false
+        longBillsMonthlyCents:
+          type: integer
+        savingsMonthlyCents:
+          type: integer
+        leftMonthlyCents:
+          type: integer
+        daysPerMonth:
+          type: number
+        paceDailyCents:
+          type:
+            - integer
+            - "null"
+        cashCents:
+          type: integer
+        cardCents:
+          type: integer
+        windowEnd:
+          type: string
+          format: date
+        windowDays:
+          type: integer
+        heldInWindowCents:
+          type: integer
+        windowLeftCents:
+          type: integer
+        safetyDailyCents:
+          type: integer
+        protecting:
+          oneOf:
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - bill
+                bill:
+                  type: string
+                  enum:
+                    - rent
+                    - phone
+                    - tuition
+                    - groceries
+                    - car
+                amountCents:
+                  type: integer
+                date:
+                  type: string
+                  format: date
+              required:
+                - kind
+                - bill
+                - amountCents
+                - date
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - found
+                name:
+                  type: string
+                amountCents:
+                  type: integer
+                date:
+                  type: string
+                  format: date
+              required:
+                - kind
+                - name
+                - amountCents
+                - date
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - payday
+                date:
+                  type: string
+                  format: date
+              required:
+                - kind
+                - date
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - cards
+                amountCents:
+                  type: integer
+              required:
+                - kind
+                - amountCents
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - overdrawn
+                amountCents:
+                  type: integer
+              required:
+                - kind
+                - amountCents
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - savings
+                amountCents:
+                  type: integer
+              required:
+                - kind
+                - amountCents
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - undated
+                bill:
+                  type: string
+                  enum:
+                    - rent
+                    - phone
+                    - tuition
+                    - groceries
+                    - car
+                amountCents:
+                  type: integer
+              required:
+                - kind
+                - bill
+                - amountCents
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - on_hand
+              required:
+                - kind
+              additionalProperties: false
+            - type: "null"
+        lookAhead:
+          type:
+            - object
+            - "null"
+          properties:
+            through:
+              type: string
+              format: date
+            days:
+              type: integer
+            payInCents:
+              type: integer
+            billsCents:
+              type: integer
+            setAsideCents:
+              type: integer
+            leftCents:
+              type: integer
+          required:
+            - through
+            - days
+            - payInCents
+            - billsCents
+            - setAsideCents
+            - leftCents
+          additionalProperties: false
+        beyondCushionCents:
+          type:
+            - integer
+            - "null"
+        spentThisMonthCents:
+          type:
+            - integer
+            - "null"
+        rollover:
+          type:
+            - object
+            - "null"
+          properties:
+            paceDailyCents:
+              type: integer
+              minimum: 0
+            paceSetOn:
+              type:
+                - string
+                - "null"
+              format: date
+            paceFrom:
+              type:
+                - string
+                - "null"
+              format: date
+            daysInMonth:
+              type: integer
+            daysLeft:
+              type: integer
+            monthSpendingCents:
+              type: integer
+            spentCents:
+              type: integer
+            keptCents:
+              type: integer
+            cushionCents:
+              type: integer
+            leftCents:
+              type: integer
+            dailyCents:
+              type: integer
+              minimum: 0
+            rolledCents:
+              type: integer
+          required:
+            - paceDailyCents
+            - paceSetOn
+            - paceFrom
+            - daysInMonth
+            - daysLeft
+            - monthSpendingCents
+            - spentCents
+            - keptCents
+            - cushionCents
+            - leftCents
+            - dailyCents
+            - rolledCents
+          additionalProperties: false
+        cushion:
+          type:
+            - object
+            - "null"
+          properties:
+            neededCents:
+              type: integer
+            dailyCents:
+              type: integer
+            readyBy:
+              type:
+                - string
+                - "null"
+              format: date
+          required:
+            - neededCents
+            - dailyCents
+            - readyBy
+          additionalProperties: false
+      required:
+        - model
+        - today
+        - dailyCents
+        - limitedBy
+        - incomeFound
+        - incomeStatus
+        - streams
+        - leastMonthlyCents
+        - incomeMonthlyCents
+        - billsMonthlyCents
+        - foundBills
+        - foundBillsMonthlyCents
+        - longBills
+        - longBillsMonthlyCents
+        - savingsMonthlyCents
+        - leftMonthlyCents
+        - daysPerMonth
+        - paceDailyCents
+        - cashCents
+        - cardCents
+        - windowEnd
+        - windowDays
+        - heldInWindowCents
+        - windowLeftCents
+        - safetyDailyCents
+        - protecting
+        - lookAhead
+        - beyondCushionCents
+        - spentThisMonthCents
+        - rollover
+        - cushion
+      additionalProperties: false
+    IncomeQuestions:
+      type: object
+      properties:
+        irregular:
+          type:
+            - object
+            - "null"
+          properties:
+            averageMonthlyCents:
+              type: integer
+              minimum: 0
+            lowestMonthlyCents:
+              type: integer
+              minimum: 0
+            months:
+              type: integer
+              minimum: 1
+              maximum: 3
+            suggestedMonthlyCents:
+              type:
+                - integer
+                - "null"
+              minimum: 0
+          required:
+            - averageMonthlyCents
+            - lowestMonthlyCents
+            - months
+            - suggestedMonthlyCents
+          additionalProperties: false
+        leastMonthlyCents:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+        paycheckQuestion:
+          oneOf:
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - confirm
+                key:
+                  type: string
+                name:
+                  type: string
+                amountCents:
+                  type: integer
+                cadence:
+                  type: string
+                  enum:
+                    - weekly
+                    - biweekly
+                    - semimonthly
+                    - monthly
+                cue:
+                  type: string
+                  enum:
+                    - bank_line
+                    - category
+                    - both
+              required:
+                - kind
+                - key
+                - name
+                - amountCents
+                - cadence
+                - cue
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - frequency
+                key:
+                  type: string
+                name:
+                  type: string
+                amountCents:
+                  type: integer
+                date:
+                  type: string
+                  format: date
+                cue:
+                  type: string
+                  enum:
+                    - bank_line
+                    - category
+                    - both
+              required:
+                - kind
+                - key
+                - name
+                - amountCents
+                - date
+                - cue
+              additionalProperties: false
+            - type: "null"
+      required:
+        - irregular
+        - leastMonthlyCents
+        - paycheckQuestion
       additionalProperties: false
     LinkToken:
       type: object
@@ -1316,6 +1834,39 @@ components:
         - title
         - detail
         - found
+      additionalProperties: false
+    AnsweredPaychecks:
+      type: object
+      properties:
+        paychecks:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+              name:
+                type:
+                  - string
+                  - "null"
+              answer:
+                type: string
+                enum:
+                  - yes
+                  - no
+                  - weekly
+                  - biweekly
+                  - semimonthly
+                  - monthly
+                  - not_sure
+            required:
+              - key
+              - name
+              - answer
+            additionalProperties: false
+      required:
+        - paychecks
       additionalProperties: false
   parameters: {}
   securitySchemes:
@@ -4145,6 +4696,191 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "404":
           description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /safe-to-spend/income:
+    put:
+      operationId: saveLeastIncome
+      summary: Save the least the student is sure to make in a month, for income with
+        no schedule
+      description: "Safe to spend v2.1 (Dec 7): counted as the month's income when no
+        paycheck on a schedule is found. Never above the student's 3-month
+        average, worked out on the server (409 above_average). 409
+        no_irregular_income when there is no income with no schedule to answer
+        about; 503 income_answers_unavailable until
+        20261207130000_income_answers.sql is applied."
+      security:
+        - studentSession: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                leastMonthlyCents:
+                  type: integer
+                  minimum: 0
+                  maximum: 10000000
+              required:
+                - leastMonthlyCents
+              additionalProperties: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafeToSpend"
+        "400":
+          description: Invalid amount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Above the average, or nothing to answer about
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /safe-to-spend/paychecks:
+    put:
+      operationId: savePaycheckAnswer
+      summary: "Answer the question about one payer: is this your paycheck, or how
+        often a new job pays"
+      description: "Safe to spend v2.1 (Dec 7): only the question asked now
+        (income.paycheckQuestion) may be answered, with yes or no for confirm
+        and a frequency for frequency (409 not_asked otherwise). Yes counts the
+        payer's pay from its next payday; no never asks about the payer again
+        and never counts it. 503 income_answers_unavailable until
+        20261207130000_income_answers.sql is applied."
+      security:
+        - studentSession: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                key:
+                  type: string
+                  pattern: ^[0-9a-f]{64}$
+                answer:
+                  type: string
+                  enum:
+                    - yes
+                    - no
+                    - weekly
+                    - biweekly
+                    - semimonthly
+                    - monthly
+                    - not_sure
+              required:
+                - key
+                - answer
+              additionalProperties: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafeToSpend"
+        "400":
+          description: Invalid answer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Not the question asked now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /safe-to-spend/paychecks/{key}:
+    delete:
+      operationId: deletePaycheckAnswer
+      summary: Undo an answer about one payer
+      description: "Safe to spend v2.1 (Dec 8): Profile, Paychecks you answered. The
+        payer may be asked about and counted again. Answers the payers still
+        answered, named from today's reading. 404 not_answered when the student
+        has no answer about that payer; 503 income_answers_unavailable until
+        20261207130000_income_answers.sql is applied."
+      security:
+        - studentSession: []
+      parameters:
+        - schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          required: true
+          name: key
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnsweredPaychecks"
+        "400":
+          description: Invalid payer key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No such answer, or no bank linked
           content:
             application/json:
               schema:

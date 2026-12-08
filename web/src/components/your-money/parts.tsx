@@ -170,13 +170,15 @@ export function GroupHeading({ id, children }: { id?: string; children: ReactNod
 // Off-white line under it, and a quiet line under the label as EditRow's.
 export function ReadRow({ label, sub, value }: { label: string; sub?: string | null; value: string }) {
   return (
-    <li className="flex min-h-14 items-center gap-3 border-b border-off-white py-2 text-body-m text-indigo-black [&:has(+[data-total])]:border-b-0">
-      <span className="flex min-w-0 flex-1 flex-col">
+    <li className="flex min-h-14 flex-wrap items-center gap-x-3 border-b border-off-white py-2 text-body-m text-indigo-black [&:has(+[data-total])]:border-b-0">
+      {/* At large text sizes the amount wraps under the label instead of
+          running into it (phone walk at 200% text, Dec 8). */}
+      <span className="flex min-w-0 flex-[1_1_8rem] flex-col">
         <span>{label}</span>
         {/* An account's name is the student's: masked in session replay. */}
         {sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-indigo-black/70")}>{sub}</span> : null}
       </span>
-      <span className={cn(SENSITIVE, "shrink-0 tabular-nums", NUMBER_EDGE)}>{value}</span>
+      <span className={cn(SENSITIVE, "ml-auto shrink-0 tabular-nums", NUMBER_EDGE)}>{value}</span>
     </li>
   );
 }

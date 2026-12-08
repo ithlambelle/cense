@@ -30,6 +30,9 @@ import { supabaseConfig } from "./config";
 // - saving a new bank link after Plaid's exchange (lib/plaid/store.ts):
 //   save_bank_link_as, with the id of the student in the verified session,
 //   so only the server makes a student's Items.
+// - saving the bills every 3, 6 or 12 months found after a bank link or
+//   refresh (lib/plaid/long-bills.ts): save_long_cycle_bills, with the id of
+//   the student in the verified session.
 // Every other student route uses createStudentClient instead.
 // "server-only" stops this file, and the key, from reaching the browser.
 export function createServiceClient(serviceRoleKey: string) {

@@ -98,3 +98,20 @@ describe("inferring the setup answers from a linked bank", () => {
     expect(gasOnly.bills.find((b) => b.bill === "car")).toEqual({ bill: "car", coveredBy: "me", monthlyCents: 3800, dueDay: null });
   });
 });
+
+// Dec 7 (safe to spend v2.1, phase 3): money in with no set payday is one
+// row of the reading, so Looks right can ask the least the student makes.
+describe("income with no set payday", () => {
+  it("says so with the 3-month average, and only when no paycheck is found", () => {
+    const dash = (date: string, cents: number) => row(date, -cents, "INCOME_OTHER_INCOME", "DoorDash");
+    const rows = [
+      row("2026-08-20", 450, "FOOD_AND_DRINK_COFFEE", "Cafe"),
+      dash("2026-09-03", 30_000), dash("2026-09-11", 41_000), dash("2026-09-14", 18_000), dash("2026-09-26", 35_000),
+      dash("2026-10-02", 22_000), dash("2026-10-15", 39_000), dash("2026-10-27", 37_000),
+      dash("2026-11-04", 51_000), dash("2026-11-08", 16_000), dash("2026-11-19", 44_000), dash("2026-11-30", 30_000),
+    ];
+    // (1,240 + 980 + 1,410) ÷ 3 = $1,210.
+    expect(inferSetup(rows, "2026-12-07").findings[0]).toEqual({ key: "income:irregular", kind: "income", title: "Your pay", detail: "No set payday, about $1,210 a month", found: true });
+    expect(inferSetup(paycheckStudent, "2026-11-21").findings.some((finding) => finding.key === "income:irregular")).toBe(false);
+  });
+});

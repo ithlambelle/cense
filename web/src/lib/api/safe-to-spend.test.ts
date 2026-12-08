@@ -143,6 +143,31 @@ describe("safeToSpendFromRows", () => {
     expect(safeToSpendSchema.safeParse(result).success).toBe(true);
   });
 
+  it("with v2's inputs, carries the plan and shows its number; without them, today's model", () => {
+    const rows: [...Parameters<typeof safeToSpendFromRows>] = [
+      { linked_at: "2026-10-25T16:00:00+00:00", set_aside_cents: "5000", answered_at: "2026-10-25T16:01:00+00:00" },
+      [bankRow()],
+      [account({ account_id: "chk", name: "Checking", balance_cents: 62_000 })],
+      [{ bill: "rent", covered_by: "me", monthly_cents: "50000", due_day: 1 }, { bill: "phone", covered_by: "me", monthly_cents: 4_000, due_day: 15 }],
+      "2026-12-04",
+    ];
+    const v1 = safeToSpendFromRows(...rows);
+    expect(v1.plan).toBeUndefined();
+    const v2 = safeToSpendFromRows(rows[0], rows[1], rows[2], rows[3], rows[4], {
+      income: [{ name: "Campus cafe", familySupport: false, amountCents: 50_000, cadence: "biweekly", nextDate: "2026-12-11" }],
+      incomeRead: "ok",
+      spentThisMonthCents: 2_000,
+    });
+    // Maya (plan.test.ts): (1,000 − 540 − 50) ÷ 30.4 = $13.48 a day, 1,348 × 31
+    // = 41,788¢ for December. $20 spent by Dec 4: (41,788 − 2,000) ÷ 28 days
+    // left = 1,421¢ (Ben, Dec 7: money not spent rolls over).
+    expect(v2.dailyCents).toBe(1_421);
+    expect(v2.plan).toMatchObject({ model: "v2", dailyCents: 1_421, limitedBy: "pace", leftMonthlyCents: 41_000, paceDailyCents: 1_348, rollover: { leftCents: 39_788, daysLeft: 28 } });
+    // The old sum's fields stay as they were for anything still reading them.
+    expect(v2).toMatchObject({ cashCents: v1.cashCents, leftCents: v1.leftCents, days: 30 });
+    expect(safeToSpendSchema.safeParse(v2).success).toBe(true);
+  });
+
   it("is not answered until the questions are saved", () => {
     const result = safeToSpendFromRows(
       { linked_at: "2026-10-25T16:00:00Z", set_aside_cents: 0, answered_at: null },

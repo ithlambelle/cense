@@ -10,14 +10,21 @@ import {
   type BankAccountRow,
   type BankItemRow,
   type BankLinkRow,
+  todayDate,
   type BillCoverageRow,
   type SafeToSpend,
 } from "@/lib/api/safe-to-spend";
-import type { RecurringTransaction } from "@/lib/budget/recurring";
-import type { BalanceRow } from "@/lib/safe-to-spend/compute";
+import { addDays } from "@/lib/reminders/schedule";
+import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
+import { safeToSpendModel } from "@/lib/safe-to-spend/model";
+import { spentThisMonth, type FoundBill, type IncomeStream, type LongBill, type Payment } from "@/lib/safe-to-spend/plan";
+import { answeredIncome, countedAccountIds, incomeFromTransactions, monthIncomeFromTransactions, monthTransactions, withCountedFrom, type AnsweredPayer, type IncomeQuestions } from "@/lib/safe-to-spend/plan-inputs";
 import { createServiceClient } from "@/lib/supabase/service";
 
 import type { PlaidConfig } from "./config";
+import { readIncomeAnswers } from "./income-answers";
+import { readLongBills } from "./long-bills";
+import { monthTransactionRows, recentTransactions } from "./pages";
 import { openToken, sealToken } from "./token-box";
 
 // Every read and write of a student's bank link, with their own session
@@ -34,6 +41,19 @@ export type StoreResult<T> = { ok: true; value: T } | { ok: false; error: Databa
 // Every linked bank with its balances, and the student's answers, or null
 // when no bank is linked.
 export async function loadSafeToSpend(student: Student): Promise<StoreResult<SafeToSpend | null>> {
+  const read = await readSafeToSpend(student);
+  return read.ok ? { ok: true, value: read.value.safeToSpend } : read;
+}
+
+// The same, with what only the server uses (Dec 8), never sent to the
+// browser: the payers the student answered about, named from today's
+// reading, and the bank the payer asked about now is paid into (bankId:
+// bank_items.id, from the account its pay lands in; null when it cannot be
+// told, an account saved before account ids were kept, unless the student
+// has one bank).
+export type SafeToSpendRead = { safeToSpend: SafeToSpend | null; answered: (AnsweredPayer & { bankId: string | null })[]; askedBankId: string | null };
+
+export async function readSafeToSpend(student: Student): Promise<StoreResult<SafeToSpendRead>> {
   const { supabase, studentId } = student;
   const [link, banks, accounts, coverage] = await Promise.all([
     supabase.from("bank_links").select(BANK_LINK_FIELDS).eq("student_id", studentId).maybeSingle(),
@@ -44,10 +64,100 @@ export async function loadSafeToSpend(student: Student): Promise<StoreResult<Saf
   const error = link.error ?? banks.error ?? accounts.error ?? coverage.error;
   if (error) return { ok: false, error };
   const bankRows = (banks.data ?? []) as BankItemRow[];
-  if (!link.data || bankRows.length === 0) return { ok: true, value: null };
+  if (!link.data || bankRows.length === 0) return { ok: true, value: { safeToSpend: null, answered: [], askedBankId: null } };
+  const linkRow = link.data as BankLinkRow;
+  const accountRows = (accounts.data ?? []) as BankAccountRow[];
+  const coverageRows = (coverage.data ?? []) as BillCoverageRow[];
+  const today = todayDate();
+  const v1 = safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today);
+  if (safeToSpendModel() !== "v2" || !v1.answered) return { ok: true, value: { safeToSpend: v1, answered: [], askedBankId: null } };
+  const { questions, answered, askedAccountId, ...v2 } = await planInputs(student, today, v1.bills, countedAccountIds(v1.accounts));
+  const value = safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today, v2);
+  const bankOf = (accountId: string | null) => (accountId === null ? null : (value.accounts.find((account) => account.accountId === accountId)?.bankId ?? null)) ?? (value.banks.length === 1 ? value.banks[0].id : null);
   return {
     ok: true,
-    value: safeToSpendFromRows(link.data as BankLinkRow, bankRows, (accounts.data ?? []) as BankAccountRow[], (coverage.data ?? []) as BillCoverageRow[]),
+    value: {
+      safeToSpend: questions ? { ...value, income: questions } : value,
+      answered: answered.map((payer) => ({ ...payer, bankId: bankOf(payer.accountId) })),
+      askedBankId: questions?.paycheckQuestion ? bankOf(askedAccountId) : null,
+    },
+  };
+}
+
+// How far back v2 reads for pay schedules: the detector needs three sightings
+// of a monthly paycheck, as the bank findings do (findings.ts). The read
+// reaches that far before the 1st as well (up to 30 days more at the month's
+// end), so the pay found as of the 1st, which sets this month's pace (plan.ts,
+// step 8), is read from the same rows every day of the month.
+const V2_READ_DAYS = 124;
+
+// What safe to spend v2 needs beyond the stored balances and answers: the
+// income streams and monthly bills the detector finds in the student's own
+// transactions, their payments from the last few days (a bill already paid),
+// spending since the 1st by This month's rule (my_transactions()), and the
+// bills every few months saved after the last sync (one small row,
+// long_cycle_bills; Dec 7: 2 years are never read here), and the student's
+// income answers (income_answers and paycheck_answers, Dec 7: a payer they
+// said No to is never counted, one they said Yes to is, and with no paycheck
+// on a schedule the least they are sure to make is the income). A failed
+// transactions read is income unknown ("We couldn't read your latest pay"),
+// never a fall back to today's model, which counts savings. A failed
+// spending read only leaves out the rollover: the number is the pace.
+async function planInputs(
+  student: Student,
+  today: string,
+  bills: BillAnswer[],
+  // Only pay into these accounts counts (countedAccountIds); null: all pay.
+  countedAccounts: ReadonlySet<string> | null,
+): Promise<{
+  income: IncomeStream[];
+  foundBills: FoundBill[];
+  payments: Payment[];
+  incomeRead: "ok" | "failed" | "too_new";
+  spentThisMonthCents: number | null;
+  monthIncome: IncomeStream[];
+  longBills: LongBill[];
+  leastMonthlyCents: number | null;
+  questions: IncomeQuestions | null;
+  answered: AnsweredPayer[];
+  askedAccountId: string | null;
+}> {
+  const [rows, month, long, answers] = await Promise.all([
+    recentTransactions(student, V2_READ_DAYS + Number(today.slice(8)) - 1),
+    monthTransactionRows(student, `${today.slice(0, 7)}-01`),
+    readLongBills(student),
+    readIncomeAnswers(student),
+  ]);
+  // Not applied yet (missing): no answers and nothing asked, as before.
+  if (!answers.ok && !answers.missing) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "income_answers" }));
+  // Not applied yet (missing) or not read: no bills every few months, as before.
+  if (!long.ok && !long.missing) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "long_bills" }));
+  const longBills = long.ok ? long.value.bills : [];
+  if (!rows.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "transactions" }));
+  if (rows.ok && rows.partial) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_partial", read: "transactions" }));
+  if (!month.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "month" }));
+  // This month's spending cut at the page cap would be too little spent: not read, so the pace (Dec 8).
+  if (month.ok && month.partial) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_partial", read: "month" }));
+  const monthRead = month.ok && !month.partial;
+  // Today's reading sees the last V2_READ_DAYS only, as before.
+  const recent = rows.ok ? rows.value.filter((row) => row.posted_on >= addDays(today, -V2_READ_DAYS)) : [];
+  const read = rows.ok ? incomeFromTransactions(recent, today, countedAccounts) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
+  const answered = answeredIncome(recent, today, read, answers.ok ? answers.value : null, countedAccounts);
+  // A payer the student said No to never sets this month's pace either.
+  const monthIncome = rows.ok ? monthIncomeFromTransactions(rows.value, today, V2_READ_DAYS, countedAccounts).filter((stream) => !(stream.key && answered.rejected.has(stream.key))) : [];
+  return {
+    ...read,
+    // Pay not found as of the 1st counts in this month's pace from the day it
+    // was counted (Dec 8: a Yes, or the detector finding a new job).
+    income: withCountedFrom(answered.income, monthIncome, recent, today, answers.ok ? answers.value.answeredOn : undefined, countedAccounts),
+    spentThisMonthCents: monthRead ? spentThisMonth(monthTransactions(month.value), bills, read.foundBills, longBills) : null,
+    monthIncome,
+    longBills,
+    // Only while money with no schedule still comes in, at most its average now (Dec 8).
+    leastMonthlyCents: answered.leastCountedCents,
+    questions: answered.questions,
+    answered: answered.answered,
+    askedAccountId: answered.askedAccountId,
   };
 }
 
@@ -237,12 +347,5 @@ export async function initializeAnswers(
   return error ? { ok: false, error } : { ok: true, value: data === true };
 }
 
-// The student's own transactions from the last p_days, in the detector's shape
-// (my_recent_transactions(), 20261121120000). bigint amounts may arrive as
-// strings, so each goes through Number().
-export async function recentTransactions(student: Student, days: number): Promise<StoreResult<RecurringTransaction[]>> {
-  const { data, error } = await student.supabase.rpc("my_recent_transactions", { p_days: days });
-  if (error) return { ok: false, error };
-  const rows = (data ?? []) as (Omit<RecurringTransaction, "amount_cents"> & { amount_cents: number | string })[];
-  return { ok: true, value: rows.map((row) => ({ ...row, amount_cents: Number(row.amount_cents) })) };
-}
+// The transaction reads live beside their pager (pages.ts); findings.ts reads them from here.
+export { recentTransactions } from "./pages";
