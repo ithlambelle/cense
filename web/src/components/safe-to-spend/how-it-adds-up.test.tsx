@@ -221,7 +221,7 @@ describe("How it adds up, v2", () => {
       { label: "Bills each monthRent and phone", value: "−$540" },
       { label: "Savings goal", value: "−$50" },
       { label: "Left each month", value: "$410" },
-      { label: "Your paceLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
+      { label: "Your daily amountLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
       { label: "Your December", value: "Your December" },
       { label: "Spending money$13.48 a day × 31 days", value: "$417.88" },
       { label: "Spent so far", value: "−$300" },
@@ -237,7 +237,7 @@ describe("How it adds up, v2", () => {
     expect(notes()).toEqual([
       "Counted based on a low recent paycheck, so you’re rarely short. Extra pay is a bonus.",
       "Your extra $514 stays as a cushion, not spending money",
-      "Lowered by $259 you spent over pace this month",
+      "Lowered by $259 you overspent this month",
     ]);
   });
 
@@ -258,7 +258,7 @@ describe("How it adds up, v2", () => {
     // $417.88 − $300 − $104.40 − $1.65 = $11.83. The look-ahead under it is
     // lower, so it is the number.
     expect(amounts().slice(-13)).toEqual([
-      { label: "Your paceLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
+      { label: "Your daily amountLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
       { label: "Your December", value: "Your December" },
       { label: "Spending money$13.48 a day × 31 days", value: "$417.88" },
       { label: "Spent so far", value: "−$300" },
@@ -295,9 +295,9 @@ describe("How it adds up, v2", () => {
     render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={bills} today="2026-11-11" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     expect(amounts().slice(-3)).toEqual([
-      { label: "Your paceLeft ÷ 30.4 days", value: "$8.55\u00a0a\u00a0day" },
+      { label: "Your daily amountLeft ÷ 30.4 days", value: "$8.55\u00a0a\u00a0day" },
       { label: "Bill cushionBuilding a $6 bill cushion by Dec 31, so bills never wait on payday", value: "−$0.12\u00a0a\u00a0day" },
-      { label: "Safe to spendYour pace − bill cushion", value: "$8.43\u00a0a\u00a0day" },
+      { label: "Safe to spendYour daily amount − bill cushion", value: "$8.43\u00a0a\u00a0day" },
     ]);
   });
 

@@ -79,7 +79,7 @@ describe("the bill cushion line and its explainer", () => {
     // $6.05 shown as $6 (never more generous than the math); $0.12 a day; Dec 31.
     expect(cushionExplainer(plan)).toEqual([
       "A $6 cushion is money kept in your account, so bills due before payday are paid on time.",
-      "We set aside $0.12 a day until Dec 31. Then your full pace comes back.",
+      "We set aside $0.12 a day until Dec 31. Then your full daily amount comes back.",
       // True for a student with no rent too (review of phase 2, Dec 7).
       "So you’re never waiting on a paycheck to pay your bills.",
     ]);
@@ -89,7 +89,7 @@ describe("the bill cushion line and its explainer", () => {
     // $1,000 on the 28th, rent $990 on the 8th, $0 (plan.test.ts): $996.72 at 16¢ a day.
     const plan = planSafeToSpend({ today: "2026-12-07", accounts: [{ kind: "cash", counted: true, balanceCents: 0 }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 99000, dueDay: 8 }], savingsMonthlyCents: 0, income: [{ name: "Job", familySupport: false, amountCents: 100000, cadence: "monthly", paydayDay: 28, nextDate: "2026-12-28" }], spentThisMonthCents: null });
     expect(cushionLine(plan)).toBe("Building a $996 bill cushion, so bills never wait on payday");
-    expect(cushionExplainer(plan)?.[1]).toBe("We set aside $0.16 a day until it’s built. Then your full pace comes back.");
+    expect(cushionExplainer(plan)?.[1]).toBe("We set aside $0.16 a day until it’s built. Then your full daily amount comes back.");
   });
 
   it("no cushion: no line, no explainer, no button", () => {
