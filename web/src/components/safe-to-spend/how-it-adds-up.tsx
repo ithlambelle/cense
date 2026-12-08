@@ -28,6 +28,7 @@ import ChevronDown from "@gravity-ui/icons/ChevronDown";
 import { useId, useState } from "react";
 
 import { WithCushionInfo } from "@/components/safe-to-spend/bill-cushion-info";
+import { minus, planMonthLines } from "@/components/safe-to-spend/month-lines";
 import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
 import { SENSITIVE } from "@/lib/analytics";
 import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
@@ -35,11 +36,9 @@ import { moneyAmount } from "@/lib/money";
 import {
   BILL_COPY,
   cushionDaysLine,
-  foundBillsLine,
   cushionLine,
   incomeLine,
   leftForDays,
-  longBillsLine,
   lookAheadLeft,
   lookAheadTitle,
   monthSpendingLine,
@@ -48,7 +47,6 @@ import {
   perDayLine,
   planNotes,
   protectingLine,
-  streamLine,
 } from "@/lib/safe-to-spend/copy";
 import { billCents, billTimesDue, type BillAnswer, type SafeToSpendSum } from "@/lib/safe-to-spend/compute";
 import type { SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
@@ -68,17 +66,6 @@ export function dueBillsLine(bills: BillAnswer[], today: string): string | null 
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-// $0 is never "−$0".
-const minus = (cents: number) => (cents === 0 ? moneyAmount(0) : minusMoney(cents));
-
-// The bills the student pays, by name: "Rent, phone and groceries".
-function paidBillsLine(bills: BillAnswer[]): string | null {
-  const names = bills
-    .filter((answer) => (answer.coveredBy === "me" || answer.coveredBy === "split") && (answer.monthlyCents ?? 0) > 0)
-    .map((answer, index) => (index === 0 ? BILL_COPY[answer.bill].label : BILL_COPY[answer.bill].label.toLowerCase()));
-  if (names.length === 0) return null;
-  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
 
 type Line = { label: string; sub?: string | null; value: string };
 type Section = { title: string; lines: Line[]; total: { label: string; value: string } };
@@ -137,28 +124,15 @@ function setAsideLine(plan: SafeToSpendPlan, bills: BillAnswer[]): string | null
 // The v2 plan's working: every amount is one of its fields. With no paycheck
 // found, pay is $0 and the number is $0 (Ben, Dec 4): cash is never spread.
 function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: number, asking: boolean): Working {
-  const left = plan.leftMonthlyCents;
   const lookAhead = plan.limitedBy === "safety" ? plan.lookAhead : null;
   const month = plan.rollover;
   const cushion = plan.cushion;
-  // With no paycheck on a schedule, the least the student is sure to make (Dec 7).
-  const pay: Line[] = plan.streams.length > 0
-    ? plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) }))
-    : plan.leastMonthlyCents !== null
-      ? [{ label: PLAN_COPY.pay, sub: PLAN_COPY.leastPay, value: moneyAmount(plan.leastMonthlyCents) }]
-      : [{ label: PLAN_COPY.pay, sub: incomeLine(plan, asking), value: moneyAmount(0) }];
-  const found: Line[] = plan.foundBills.length > 0 ? [{ label: PLAN_COPY.foundBills, sub: foundBillsLine(plan), value: minus(plan.foundBillsMonthlyCents) }] : [];
-  // Bills every 3, 6 or 12 months, by name, at their share of a month (Dec 7).
-  const long: Line[] = plan.longBills.length > 0 ? [{ label: PLAN_COPY.longBills, sub: longBillsLine(plan), value: minus(plan.longBillsMonthlyCents) }] : [];
+  // The month's lines, shared with Your plan (month-lines.ts), so the two
+  // screens always show the same month.
+  const { lines, total, leftCents: left } = planMonthLines(plan, bills, asking);
   return {
-    lines: [
-      ...pay,
-      { label: PLAN_COPY.billsEachMonth, sub: paidBillsLine(bills), value: minus(plan.billsMonthlyCents) },
-      ...found,
-      ...long,
-      { label: YOUR_MONEY_COPY.setAside, value: minus(plan.savingsMonthlyCents) },
-    ],
-    total: { label: PLAN_COPY.leftEachMonth, value: signedMoney(left) },
+    lines,
+    total,
     pace: (plan.limitedBy === "safety" || month || cushion) && plan.paceDailyCents !== null ? { cents: plan.paceDailyCents, sub: perDayLine(plan.daysPerMonth) } : undefined,
     cushion: cushion && !month ? { cents: cushion.dailyCents, sub: cushionLine(plan) } : undefined,
     month: month
