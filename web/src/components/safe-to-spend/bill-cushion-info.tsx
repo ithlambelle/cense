@@ -16,7 +16,8 @@ import CircleInfo from "@gravity-ui/icons/CircleInfo";
 import { useRef, useState, type ReactNode } from "react";
 
 import { Sheet } from "@/components/ui/sheet";
-import { SENSITIVE } from "@/lib/analytics";
+import { SENSITIVE, track } from "@/lib/analytics";
+import type { CushionInfoPlace } from "@/lib/analytics-catalog";
 import { CUSHION_INFO_TITLE, cushionExplainer, cushionLine, planHeadline } from "@/lib/safe-to-spend/copy";
 import type { SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 import { cn } from "@/lib/utils";
@@ -24,8 +25,10 @@ import { cn } from "@/lib/utils";
 // The "i" and its sheet, or nothing when the plan builds no cushion. The
 // button is 44px to tap but drawn 16px, pulled into the line around it so it
 // never makes the line taller; above Home's card link (relative z-10), so a
-// tap opens the explainer, not Your money.
-export function BillCushionInfo({ plan }: { plan: SafeToSpendPlan }) {
+// tap opens the explainer, not Your money. Each open is counted, with where
+// (Ben, Dec 8): whether students look is what tells design if the line alone
+// is enough.
+export function BillCushionInfo({ plan, place }: { plan: SafeToSpendPlan; place: CushionInfoPlace }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const lines = cushionExplainer(plan);
@@ -37,7 +40,10 @@ export function BillCushionInfo({ plan }: { plan: SafeToSpendPlan }) {
         type="button"
         aria-label={CUSHION_INFO_TITLE}
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setOpen(true);
+          track("bill_cushion_info_viewed", { place });
+        }}
         className="relative z-10 -my-3.5 -mr-3.5 -ml-2.5 inline-flex size-11 items-center justify-center rounded-pill align-middle text-white hover:text-light-blue focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-off-white"
       >
         <CircleInfo aria-hidden="true" width={16} height={16} />
@@ -55,18 +61,18 @@ export function BillCushionInfo({ plan }: { plan: SafeToSpendPlan }) {
 }
 
 // A line from the plan, with the "i" after it when it is the cushion line.
-export function WithCushionInfo({ plan, text }: { plan: SafeToSpendPlan; text: string }): ReactNode {
+export function WithCushionInfo({ plan, text, place }: { plan: SafeToSpendPlan; text: string; place: CushionInfoPlace }): ReactNode {
   if (text !== cushionLine(plan)) return text;
   return (
     <>
       {text}{" "}
-      <BillCushionInfo plan={plan} />
+      <BillCushionInfo plan={plan} place={place} />
     </>
   );
 }
 
 // Under the number on Home and Your money, Today: planHeadline, with the "i"
 // when the cushion is what it says.
-export function PlanHeadline({ plan, asking = false }: { plan: SafeToSpendPlan; asking?: boolean }) {
-  return <WithCushionInfo plan={plan} text={planHeadline(plan, asking)} />;
+export function PlanHeadline({ plan, asking = false, place }: { plan: SafeToSpendPlan; asking?: boolean; place: CushionInfoPlace }) {
+  return <WithCushionInfo plan={plan} text={planHeadline(plan, asking)} place={place} />;
 }

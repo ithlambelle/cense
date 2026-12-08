@@ -130,6 +130,8 @@ export const PLAN_COPY = {
   cushionWhy: "so bills never wait on payday",
   cushionWhyNoPayday: "so bills are paid on time",
   fromPay: "From your pay",
+  // A $0 because spending earlier this month used it all (Ben, Dec 8).
+  usedUp: "This month’s spending money is used up",
   pay: "Pay",
   family: "Family money",
   billsEachMonth: "Bills each month",
@@ -248,22 +250,19 @@ export function rolloverLine(plan: SafeToSpendPlan): string | null {
   return rolled > 0 ? `Includes ${dollarsDown(rolled)} you didn’t spend this month` : overspentLine(-rolled);
 }
 
-// "Lowered by $57 you spent over pace this month" (under $1: the cents).
-const overspentLine = (cents: number) => `Lowered by ${cents < 100 ? moneyAmount(cents) : dollarsDown(cents)} you spent over pace this month`;
+// "Lowered by $57 you spent over pace this month": a note under How it adds
+// up, beside "Your pace", never on Home (Ben, Dec 8). Always $5 or more.
+const overspentLine = (cents: number) => `Lowered by ${dollarsDown(cents)} you spent over pace this month`;
 
-// Below this share of the month's pace, spending over it earlier this month
-// is what the headline names, not "From your pay" (audit, Dec 8: $4.97 a day
-// against a $13.48 pace, or $0, said "From your pay"). Open to tuning.
-export const OVERSPENT_HEADLINE_SHARE = 0.75;
-
-// The headline when spending over the pace earlier this month holds the
-// number down: a $0 number, or one under OVERSPENT_HEADLINE_SHARE of the
-// month's pace. Null otherwise.
-function overspentHeadline(plan: SafeToSpendPlan): string | null {
+// Spending over the pace earlier this month left nothing for today: the
+// number is $0 because this month's spending money is used up. Home says
+// that, not why (Ben, Dec 8: "the user is not going to know what pace is"),
+// and never "From your pay" over a $0. Why it went down is a note under How
+// it adds up (rolloverLine), for a student who looks. Null otherwise.
+function usedUpHeadline(plan: SafeToSpendPlan): string | null {
   const month = plan.rollover;
-  if (plan.limitedBy !== "pace" || month === null || month.rolledCents >= 0) return null;
-  if (plan.dailyCents > 0 && plan.dailyCents >= OVERSPENT_HEADLINE_SHARE * month.paceDailyCents) return null;
-  return overspentLine(-month.rolledCents);
+  if (plan.limitedBy !== "pace" || month === null || month.rolledCents >= 0 || plan.dailyCents > 0) return null;
+  return PLAN_COPY.usedUp;
 }
 
 // "Your cash through Dec 18": the look-ahead's heading, to its tightest day.
@@ -377,9 +376,10 @@ export function planHeadline(plan: SafeToSpendPlan, asking = false): string {
   // that pay did not cover the bills, the number is $0 even if today's pay
   // would (audit, Dec 8: simA, "From your pay" over $0).
   if (plan.dailyCents === 0 && plan.rollover?.paceDailyCents === 0 && plan.rollover.paceFrom === null) return PLAN_COPY.overIncome;
-  // Spending over the pace or the cushion is what holds the number under
-  // the pace: say so, never "From your pay" (Dec 8: not over a $0 either).
-  return overspentHeadline(plan) ?? cushionLine(plan) ?? PLAN_COPY.fromPay;
+  // Spending over the pace never names a reason here (Ben, Dec 8): a $0 says
+  // the month's spending money is used up, a lower number says nothing more.
+  // The cushion is named, with its "i" (Dec 7).
+  return usedUpHeadline(plan) ?? cushionLine(plan) ?? PLAN_COPY.fromPay;
 }
 
 // At most three short notes under How it adds up (ruthless brevity).

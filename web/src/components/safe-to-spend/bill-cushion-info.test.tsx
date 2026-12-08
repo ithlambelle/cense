@@ -7,6 +7,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
+const { track } = vi.hoisted(() => ({ track: vi.fn() }));
+vi.mock("@/lib/analytics", () => ({ SENSITIVE: "ph-sensitive", track: (...args: unknown[]) => track(...args) }));
 
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import { computeSafeToSpend, type BillAnswer } from "@/lib/safe-to-spend/compute";
@@ -17,7 +19,10 @@ import { BillCushionInfo } from "./bill-cushion-info";
 import { SafeToSpendHome } from "./home-card";
 import { HowItAddsUp } from "./how-it-adds-up";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  track.mockClear();
+});
 
 const NAME = "What’s a bill cushion?";
 const BANK = "11111111-1111-4111-8111-111111111111";
@@ -91,7 +96,7 @@ describe("the bill cushion line and its explainer", () => {
     const plan = casey({ accounts: [{ kind: "cash", counted: true, balanceCents: 500000 }] });
     expect(plan.cushion).toBeNull();
     expect(cushionExplainer(plan)).toBeNull();
-    render(<BillCushionInfo plan={plan} />);
+    render(<BillCushionInfo plan={plan} place="home" />);
     expect(screen.queryByRole("button", { name: NAME })).toBeNull();
   });
 
@@ -121,6 +126,20 @@ describe("the bill cushion line and its explainer", () => {
     expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual(cushionExplainer(plan));
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Close" })));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("counts each open, with where (Ben, Dec 8), and never an amount", async () => {
+    render(<SafeToSpendHome safeToSpend={home()} />);
+    expect(track).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: NAME })));
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith("bill_cushion_info_viewed", { place: "home" });
+  });
+
+  it("from How it adds up, the place is how_it_adds_up", async () => {
+    render(<BillCushionInfo plan={casey()} place="how_it_adds_up" />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: NAME })));
+    expect(track).toHaveBeenCalledWith("bill_cushion_info_viewed", { place: "how_it_adds_up" });
   });
 
   it("closes with Escape, and gives focus back to the button", async () => {

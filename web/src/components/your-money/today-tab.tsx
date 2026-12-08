@@ -200,7 +200,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
         label={YOUR_MONEY_COPY.todayLabel}
         amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(dailyCents)}
         unit={broken ? undefined : " a day"}
-        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : noneCounted(data.accounts) ? <NoneCounted /> : plan ? <PlanHeadline plan={plan} asking={Boolean(data.income?.paycheckQuestion)} /> : `For the next ${sum.days} days`}
+        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : noneCounted(data.accounts) ? <NoneCounted /> : plan ? <PlanHeadline plan={plan} asking={Boolean(data.income?.paycheckQuestion)} place="your_money" /> : `For the next ${sum.days} days`}
         // Home's label: the time when read today, the day when not.
         right={broken ? null : <span suppressHydrationWarning>{now && data.refreshedAt ? updatedLabel(data.refreshedAt, now) : ""}</span>}
       >

@@ -230,13 +230,14 @@ describe("How it adds up, v2", () => {
     ]);
     // Cushion 51,412¢ → $514. Dec 1 to 3 had 3 × $13.48 = $40.44 of pace, so
     // $300 is $259.56 over: "Lowered by $259" replaces "$246 over pace this
-    // month". $4.21 is under 75% of the $13.48 pace, so it is the headline
-    // (audit, Dec 8: it said "From your pay"), and not a note again.
-    // The counted-pay note first (Ben, Dec 4), at most three notes.
-    expect(planHeadline(plan)).toBe("Lowered by $259 you spent over pace this month");
+    // month". Home never says why the number went down (Ben, Dec 8: students
+    // will not know what "pace" is), so the reason is a note here, for a
+    // student who looks. The counted-pay note first (Ben, Dec 4), at most three notes.
+    expect(planHeadline(plan)).toBe("From your pay");
     expect(notes()).toEqual([
       "Counted based on a low recent paycheck, so you’re rarely short. Extra pay is a bonus.",
       "Your extra $514 stays as a cushion, not spending money",
+      "Lowered by $259 you spent over pace this month",
     ]);
   });
 
@@ -368,9 +369,9 @@ describe("How it adds up, v2", () => {
     const hero = screen.getByRole("region", { name: "Safe to spend today" });
     // $300 spent by Dec 4: ($417.88 − $300) ÷ 28 days = $4.21 (plan.test.ts, rollover).
     expect(hero.textContent).toContain("$4.21");
-    // Under 75% of the pace because of spending earlier this month: the headline says so (Dec 8).
-    expect(hero.textContent).toContain("Lowered by $259 you spent over pace this month");
-    expect(hero.textContent).not.toContain("From your pay");
+    // Lowered by spending earlier this month: Home does not say why (Ben, Dec 8).
+    expect(hero.textContent).not.toContain("Lowered by");
+    expect(hero.textContent).toContain("From your pay");
     expect(screen.getByText(/^Left each month · \$4\.21.a.day$/)).toBeTruthy();
     expect(screen.getByText("$410")).toBeTruthy();
     expect(screen.queryByText("Cards, bills and your savings goal are more than your checking.")).toBeNull();
