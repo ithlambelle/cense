@@ -47,6 +47,10 @@ export const ROUTES = {
   safeToSpendConnect: "/safe-to-spend/connect",
   safeToSpendSetup: "/safe-to-spend/setup",
   safeToSpendReading: "/safe-to-spend/reading",
+  // "What's the least you're sure you'll make in a month?" (Dec 7).
+  safeToSpendIncome: "/safe-to-spend/income",
+  // Profile, "Paychecks you answered": each answer about a payer, with Undo (Dec 8).
+  answeredPaychecks: "/safe-to-spend/paychecks",
   // Security and privacy (the "Soon" row of Profile, Figma 222:2282): the
   // Analytics switch and Delete my account.
   privacy: "/settings/privacy",
@@ -103,6 +107,16 @@ export function yourMoneyPath(tab: YourMoneyTab = "today"): string {
 export function safeToSpendSetupPath(step = 1, fromAccount = false): string {
   const query = [step === 1 ? null : `step=${step}`, fromAccount ? `from=account` : null].filter(Boolean).join("&");
   return query ? `${ROUTES.safeToSpendSetup}?${query}` : ROUTES.safeToSpendSetup;
+}
+
+// The least-you-make question, opened after the reading's Looks right
+// (Pick a goal follows), from Budget answers (Profile follows), or from Home.
+export type IncomeFrom = "reading" | "account" | "home";
+export function safeToSpendIncomePath(from: IncomeFrom = "home"): string {
+  return from === "home" ? ROUTES.safeToSpendIncome : `${ROUTES.safeToSpendIncome}?from=${from}`;
+}
+export function incomeFrom(value: unknown): IncomeFrom {
+  return value === "reading" || value === "account" ? value : "home";
 }
 
 // Keeps the tracked card with the student as they move between screens.
@@ -413,6 +427,11 @@ const NEXT_ALLOW_LIST: readonly string[] = [
   // address only: no other step or query.
   safeToSpendSetupPath(1, true),
   ROUTES.safeToSpendReading,
+  // The least-you-make question, from each place it opens.
+  safeToSpendIncomePath("home"),
+  safeToSpendIncomePath("reading"),
+  safeToSpendIncomePath("account"),
+  ROUTES.answeredPaychecks,
   ROUTES.startGoal,
   ROUTES.startPlan,
   // Goal and plan opened from Profile, so signing in comes back to them and

@@ -14,6 +14,8 @@ import {
   type Bill,
   type CoveredBy,
 } from "@/lib/safe-to-spend/compute";
+import { PAYCHECK_ANSWERS } from "@/lib/safe-to-spend/income-questions";
+import { planSafeToSpend, type FoundBill, type IncomeStream, type LongBill, type Payment, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 
 extendZodWithOpenApi(z);
 
@@ -130,6 +132,202 @@ export const bankSchema = z
   })
   .openapi("Bank");
 
+const isoDate = z.iso.date();
+
+// Safe to spend v2 (lib/safe-to-spend/plan.ts), present only when the server
+// runs with SAFE_TO_SPEND_MODEL=v2 and the student has answered. Every number
+// "How it adds up" shows under v2 is one of these fields.
+export const safeToSpendPlanSchema = z
+  .strictObject({
+    model: z.literal("v2"),
+    today: isoDate,
+    dailyCents: z.int().min(0),
+    // pace: the income side is the number (this month's spending money left,
+    // spread over the days left; the pace when spending was not read).
+    // safety: the look-ahead lowered it to keep a bill or the cards covered.
+    // no_income: no paycheck was found.
+    limitedBy: z.enum(["pace", "safety", "no_income"]),
+    incomeFound: z.boolean(),
+    // found; not_found (read, none on a schedule); read_failed (the
+    // transactions could not be read); reading (the bank has not sent enough
+    // yet). The last two show the cautious no-income number as income unknown.
+    incomeStatus: z.enum(["found", "not_found", "read_failed", "reading"]),
+    // Each income stream on a detected schedule, family money included.
+    streams: z.array(
+      z.strictObject({
+        name: z.string(),
+        familySupport: z.boolean(),
+        cadence: z.enum(["weekly", "biweekly", "semimonthly", "monthly"]),
+        amountCents: z.int(),
+        // The fewest paychecks any month has: weekly 4, every two weeks and twice a month 2, monthly 1.
+        paychecksPerMonth: z.int(),
+        monthlyCents: z.int(),
+        nextPayday: isoDate,
+      }),
+    ),
+    // "The least you're sure you'll make in a month" (Dec 7) when it is the
+    // income counted: no paycheck on a schedule was found. Null otherwise.
+    leastMonthlyCents: z.int().min(0).nullable(),
+    incomeMonthlyCents: z.int(),
+    billsMonthlyCents: z.int(),
+    // Monthly payments found in the bank that no answer covers (rent sent by
+    // Zelle, a subscription, a loan), each with its next date.
+    foundBills: z.array(z.strictObject({ name: z.string(), amountCents: z.int(), nextDate: isoDate })),
+    foundBillsMonthlyCents: z.int(),
+    // Bills every 3, 6 or 12 months found in 2 years of transactions (Dec 7):
+    // each with its share of a month (in the pace) and what the look-ahead
+    // sets aside for it today, and their total a month.
+    longBills: z.array(
+      z.strictObject({
+        name: z.string(),
+        cadence: z.enum(["quarterly", "semiannual", "annual"]),
+        amountCents: z.int(),
+        nextDue: isoDate,
+        monthlyCents: z.int(),
+        dailyCents: z.int(),
+      }),
+    ),
+    longBillsMonthlyCents: z.int(),
+    savingsMonthlyCents: z.int(),
+    // Income − bills − found bills − bills every few months − savings a
+    // month; below 0 is short. With no income found, income is $0.
+    leftMonthlyCents: z.int(),
+    daysPerMonth: z.number(),
+    paceDailyCents: z.int().nullable(),
+    cashCents: z.int(),
+    cardCents: z.int(),
+    // The look-ahead: today to windowEnd, both included.
+    windowEnd: isoDate,
+    windowDays: z.int(),
+    heldInWindowCents: z.int(),
+    windowLeftCents: z.int(),
+    safetyDailyCents: z.int(),
+    protecting: z
+      .discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("bill"), bill: billSchema, amountCents: z.int(), date: isoDate }),
+        z.strictObject({ kind: z.literal("found"), name: z.string(), amountCents: z.int(), date: isoDate }),
+        // Cash that must last until money comes in on `date`.
+        z.strictObject({ kind: z.literal("payday"), date: isoDate }),
+        z.strictObject({ kind: z.literal("cards"), amountCents: z.int() }),
+        z.strictObject({ kind: z.literal("overdrawn"), amountCents: z.int() }),
+        z.strictObject({ kind: z.literal("savings"), amountCents: z.int() }),
+        z.strictObject({ kind: z.literal("undated"), bill: billSchema, amountCents: z.int() }),
+        // Income with no schedule: only money already in counts (Dec 7).
+        z.strictObject({ kind: z.literal("on_hand") }),
+      ])
+      .nullable(),
+    // The look-ahead's working at its tightest day, when it is the number:
+    // cash − cards + payInCents − billsCents − setAsideCents = leftCents, over `days`.
+    lookAhead: z
+      .strictObject({
+        through: isoDate,
+        days: z.int(),
+        payInCents: z.int(),
+        billsCents: z.int(),
+        setAsideCents: z.int(),
+        leftCents: z.int(),
+      })
+      .nullable(),
+    // Counted cash the number never uses; null unless the pace is the number.
+    beyondCushionCents: z.int().nullable(),
+    spentThisMonthCents: z.int().nullable(),
+    // This month's side of the number (Ben, Dec 7: money not spent rolls over
+    // to the days left in the month): monthSpendingCents − spentCents −
+    // keptCents − cushionCents = leftCents; dailyCents is leftCents ÷ daysLeft, rounded down,
+    // never below 0. rolledCents is what the days before today add (money not
+    // spent) or take (spent over the pace). Null with no income or no spending read.
+    // paceDailyCents is this month's pace, set from the income found as of
+    // the 1st (paceSetOn, Dec 7), or today's pace when none was found then
+    // (paceSetOn null): monthSpendingCents is it × daysInMonth. Pay counted
+    // since the 1st raises it from the day it was counted (paceFrom, Dec 8):
+    // monthSpendingCents is then each day's pace added up.
+    rollover: z
+      .strictObject({
+        paceDailyCents: z.int().min(0),
+        paceSetOn: isoDate.nullable(),
+        paceFrom: isoDate.nullable(),
+        daysInMonth: z.int(),
+        daysLeft: z.int(),
+        monthSpendingCents: z.int(),
+        spentCents: z.int(),
+        keptCents: z.int(),
+        cushionCents: z.int(),
+        leftCents: z.int(),
+        dailyCents: z.int().min(0),
+        rolledCents: z.int(),
+      })
+      .nullable(),
+    // The bill cushion being built (Ben, Dec 7): the cash short of carrying
+    // the student through the look-ahead at the pace, set aside dailyCents a
+    // day until readyBy, the day it fills at that rate (null past a year). Null when none is needed.
+    cushion: z
+      .strictObject({
+        neededCents: z.int(),
+        dailyCents: z.int(),
+        readyBy: isoDate.nullable(),
+      })
+      .nullable(),
+  })
+  .openapi("SafeToSpendPlan");
+
+// The schema and the planner's own type must stay the same shape.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const planShapeMatches: Same<z.infer<typeof safeToSpendPlanSchema>, SafeToSpendPlan> = true;
+void planShapeMatches;
+
+const payCadenceSchema = z.enum(["weekly", "biweekly", "semimonthly", "monthly"]);
+const payrollCueSchema = z.enum(["bank_line", "category", "both"]);
+
+// Safe to spend v2.1, phase 3 (Dec 7): income that is honest about
+// uncertainty (lib/safe-to-spend/income-questions.ts).
+export const incomeQuestionsSchema = z
+  .strictObject({
+    // Money in with no schedule (gig payouts, tips, family money now and
+    // then): the average and the lowest of the last full months (up to 3),
+    // present only when no paycheck on a schedule is counted.
+    // suggestedMonthlyCents (Dec 8): what the answer starts at, the lowest
+    // month, or the lowest month above $0 when at least 2 had money in; null
+    // starts it empty.
+    irregular: z
+      .strictObject({ averageMonthlyCents: z.int().min(0), lowestMonthlyCents: z.int().min(0), months: z.int().min(1).max(3), suggestedMonthlyCents: z.int().min(0).nullable() })
+      .nullable(),
+    // The student's saved answer to "What's the least you're sure you'll make
+    // in a month?"; null when not answered.
+    leastMonthlyCents: z.int().min(0).nullable(),
+    // The one question about a payer to ask now: "Is this your paycheck?"
+    // (confirm, after 2 deposits with a payroll cue) or "New job? How often
+    // are you paid?" (frequency, after 1). key is the detector's hash of the
+    // payer; cue says which payroll cue the bank showed. Null: none.
+    paycheckQuestion: z
+      .discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("confirm"), key: z.string(), name: z.string(), amountCents: z.int(), cadence: payCadenceSchema, cue: payrollCueSchema }),
+        z.strictObject({ kind: z.literal("frequency"), key: z.string(), name: z.string(), amountCents: z.int(), date: isoDate, cue: payrollCueSchema }),
+      ])
+      .nullable(),
+  })
+  .openapi("IncomeQuestions");
+
+// "The least you're sure you'll make in a month", never above the student's
+// 3-month average (checked on the server).
+export const saveLeastIncomeSchema = z.strictObject({ leastMonthlyCents: monthlyCentsSchema });
+
+// An answer about one payer: yes or no to "Is this your paycheck?", or how
+// often a new job pays.
+export const payerKeySchema = z.string().regex(/^[0-9a-f]{64}$/);
+export const savePaycheckAnswerSchema = z.strictObject({
+  key: payerKeySchema,
+  answer: z.enum(PAYCHECK_ANSWERS),
+});
+
+// The payers the student answered about (Profile, "Paychecks you answered",
+// Dec 8), each named from today's reading (null when the bank no longer shows
+// the payer); names are never stored.
+export const answeredPaychecksSchema = z
+  .strictObject({
+    paychecks: z.array(z.strictObject({ key: payerKeySchema, name: z.string().nullable(), answer: z.enum(PAYCHECK_ANSWERS) })),
+  })
+  .openapi("AnsweredPaychecks");
+
 export const safeToSpendSchema = z
   .strictObject({
     // The first bank linked. Each bank's own is in banks.
@@ -155,7 +353,12 @@ export const safeToSpendSchema = z
     billsCents: z.int(),
     leftCents: z.int(),
     days: z.literal(SPREAD_DAYS),
+    // The number shown: v2's (plan.dailyCents) when plan is present.
     dailyCents: z.int(),
+    plan: safeToSpendPlanSchema.optional(),
+    // Income questions (Dec 7), with v2 once the answers can be saved
+    // (20261207130000_income_answers.sql applied); left out before.
+    income: incomeQuestionsSchema.optional(),
   })
   .openapi("SafeToSpend");
 
@@ -250,6 +453,18 @@ export function safeToSpendFromRows(
   accountRows: BankAccountRow[],
   coverage: BillCoverageRow[],
   today: string = todayDate(),
+  // Safe to spend v2's extra inputs, read only when it is on and the student
+  // has answered (loadSafeToSpend). Left out: today's model.
+  v2?: {
+    income: IncomeStream[];
+    foundBills?: FoundBill[];
+    payments?: Payment[];
+    incomeRead: "ok" | "failed" | "too_new";
+    spentThisMonthCents: number | null;
+    monthIncome?: IncomeStream[];
+    longBills?: LongBill[];
+    leastMonthlyCents?: number | null;
+  },
 ): SafeToSpend {
   const banks = [...bankRows]
     .sort((a, b) => Date.parse(a.linked_at) - Date.parse(b.linked_at) || a.id.localeCompare(b.id))
@@ -284,6 +499,8 @@ export function safeToSpendFromRows(
   const setAsideCents = Number(link.set_aside_cents);
   const read = banks.map((bank) => bank.refreshedAt);
   const notices = banks.map((bank) => bank.bankUpdateAt).filter((at): at is string => at !== null);
+  const sum = computeSafeToSpend({ accounts, bills, setAsideCents, today });
+  const plan = v2 ? planSafeToSpend({ today, accounts, bills, savingsMonthlyCents: setAsideCents, ...v2 }) : undefined;
   return {
     institutionName: banks[0].institutionName,
     status: banks.reduce((worst, bank) => (STATUS_ORDER.indexOf(bank.status) > STATUS_ORDER.indexOf(worst) ? bank.status : worst), banks[0].status),
@@ -296,6 +513,7 @@ export function safeToSpendFromRows(
     banks,
     accounts,
     bills,
-    ...computeSafeToSpend({ accounts, bills, setAsideCents, today }),
+    ...sum,
+    ...(plan ? { dailyCents: plan.dailyCents, plan } : {}),
   };
 }

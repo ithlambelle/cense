@@ -1,8 +1,10 @@
 // Created with Claude Code (2026-11-21).
 import "server-only";
 
-import { detectRecurringTransactions, type RecurringCandidate, type RecurringTransaction } from "@/lib/budget/recurring";
-import { BILLS, MAX_MONTHLY_CENTS, monthlyFromSemester, SEMESTER_MONTHS, type Bill, type BillAnswer } from "./compute";
+import { detectRecurringTransactions, incomeGroups, type RecurringCandidate, type RecurringTransaction } from "@/lib/budget/recurring";
+import { irregularIncome } from "./income-questions";
+import { NOT_PAY } from "./plan-inputs";
+import { BILL_CATEGORIES, BILLS, MAX_MONTHLY_CENTS, monthlyFromSemester, SEMESTER_MONTHS, type Bill, type BillAnswer } from "./compute";
 
 // After a student links a bank, Cense answers the setup questions from the
 // transactions it just read instead of asking them (Ben, Nov 21: "We shouldn't
@@ -27,14 +29,11 @@ const TUITION_LOOKBACK_DAYS = SEMESTER_MONTHS * 31;
 // amount once without inventing a date for Coming up or rolling windows.
 
 const RULES: Record<Bill, { categories: readonly string[]; lookbackDays: number }> = {
-  rent: { categories: ["RENT_AND_UTILITIES_RENT"], lookbackDays: LOOKBACK_DAYS },
-  phone: { categories: ["RENT_AND_UTILITIES_TELEPHONE"], lookbackDays: LOOKBACK_DAYS },
-  tuition: { categories: ["GENERAL_SERVICES_EDUCATION"], lookbackDays: TUITION_LOOKBACK_DAYS },
-  groceries: { categories: ["FOOD_AND_DRINK_GROCERIES"], lookbackDays: LOOKBACK_DAYS },
-  car: {
-    categories: ["LOAN_PAYMENTS_CAR_PAYMENT", "TRANSPORTATION_GAS", "TRANSPORTATION_PARKING"],
-    lookbackDays: LOOKBACK_DAYS,
-  },
+  rent: { categories: BILL_CATEGORIES.rent, lookbackDays: LOOKBACK_DAYS },
+  phone: { categories: BILL_CATEGORIES.phone, lookbackDays: LOOKBACK_DAYS },
+  tuition: { categories: BILL_CATEGORIES.tuition, lookbackDays: TUITION_LOOKBACK_DAYS },
+  groceries: { categories: BILL_CATEGORIES.groceries, lookbackDays: LOOKBACK_DAYS },
+  car: { categories: BILL_CATEGORIES.car, lookbackDays: LOOKBACK_DAYS },
 };
 
 const time = (date: string) => Date.parse(`${date}T00:00:00Z`);
@@ -176,6 +175,15 @@ export function inferSetup(rows: readonly RecurringTransaction[], asOf: string):
             found: true,
           },
     );
+  }
+  // No paycheck on a schedule but money coming in (gig payouts, tips, family
+  // money now and then): one row says so, and Looks right then asks the least
+  // the student is sure to make (Dec 7, safe to spend v2.1 phase 3).
+  if (findings.length === 0) {
+    const oldest = rows.reduce<string | null>((min, row) => (!row.pending && (min === null || row.posted_on < min) ? row.posted_on : min), null);
+    const read = rows.filter((row) => !(row.amount_cents < 0 && NOT_PAY.has(row.category_detailed ?? "")));
+    const irregular = irregularIncome(incomeGroups(read, asOf), asOf, oldest);
+    if (irregular) findings.push({ key: "income:irregular", kind: "income", title: "Your pay", detail: `No set payday, about ${dollars(irregular.averageMonthlyCents)} a month`, found: true });
   }
   const bills = BILLS.map((bill) => inferBill(bill, rows, today));
   return { bills: bills.map((b) => b.answer), findings: [...findings, ...bills.map((b) => b.finding)] };

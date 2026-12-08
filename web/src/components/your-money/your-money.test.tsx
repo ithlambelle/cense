@@ -139,8 +139,8 @@ describe("Your money, Today (709:1520)", () => {
     // to the goal it is for (goal-link.test.tsx).
     const goal = screen.getByLabelText("Savings goal") as HTMLInputElement;
     expect(goal.value).toBe("100");
-    // The row's words, the field's value aside.
-    expect(goal.closest("li")!.textContent).toBe("Savings goalSet a goal$");
+    // The row's words, its link to the goal and amount (the box's sizing copy).
+    expect(goal.closest("li")!.textContent).toBe("Savings goalSet a goal$100");
     expect(screen.queryByText(/Each month|Set aside/i)).toBeNull();
     expect(screen.getByText("Left for 30 days · $35.66 a day").parentElement!.textContent).toContain("$1,070");
     expect(track).toHaveBeenCalledWith("your_money_viewed", { tab: "today" });
@@ -224,7 +224,7 @@ describe("Your money, Today (709:1520)", () => {
     ] as SafeToSpendData["bills"];
     render(<YourMoneyView tab="today" data={{ ...DATA, bills }} budget={null} today="2026-11-05" />);
     // The row's words, the field's value aside.
-    const line = (label: string) => screen.getByLabelText(label).closest("li")!.textContent;
+    const line = (label: string) => screen.getByLabelText(label).closest("li")!.textContent!.replace(/[\d,.]+$/, "");
     expect(line("Phone each month")).toBe("PhoneYour share · due the 12th$");
     expect(line("Tuition each month")).toBe("Tuition$");
     expect(line("Groceries each month")).toBe("GroceriesYour share · through the month$");
@@ -359,7 +359,8 @@ describe("Your money, This month (709:1769)", () => {
 
   it("says nothing about where a $0 savings goal came from", () => {
     render(<YourMoneyView tab="month" data={{ ...DATA, setAsideCents: 0 }} budget={budget({ setAsideCents: 0 })} today="2026-11-05" />);
-    expect(screen.getByLabelText("Savings goal").closest("li")!.textContent).toBe("Savings goal$");
+    // The row's words and amount (the box's sizing copy), no line under it.
+    expect(screen.getByLabelText("Savings goal").closest("li")!.textContent).toBe("Savings goal$0");
   });
 
   it("marks a line the student typed", () => {
@@ -666,5 +667,17 @@ describe("Your money, switching tabs while a save is on its way", () => {
     const last = saveSafeToSpendAnswers.mock.calls.at(-1)![0] as { bills: { bill: string; monthlyCents: number | null }[]; setAsideCents: number };
     expect(last.bills.find((answer) => answer.bill === "rent")?.monthlyCents).toBe(70000);
     expect(last.setAsideCents).toBe(30000);
+  });
+});
+
+// Dec 7 (safe to spend v2.1, phase 3): Your money, Today asks the same one
+// income question as Home, under the tabs, and tracks it as Your money's.
+describe("the income question on Today", () => {
+  it("asks New job? with its five choices", () => {
+    const question = { kind: "frequency" as const, key: "a".repeat(64), name: "Acme", amountCents: 61_000, date: "2026-11-04", cue: "both" as const };
+    render(<YourMoneyView tab="today" data={{ ...DATA, income: { irregular: null, leastMonthlyCents: null, paycheckQuestion: question } }} budget={null} today="2026-11-05" />);
+    const card = screen.getByRole("region", { name: "New job? How often are you paid?" });
+    expect(within(card).getAllByRole("button")).toHaveLength(5);
+    expect(track).toHaveBeenCalledWith("paycheck_question_viewed", { question: "frequency", place: "your_money", cue: "both" });
   });
 });
