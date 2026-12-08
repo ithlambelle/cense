@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { AuthLayout, BackButton, BackLinkHome } from "@/components/auth/auth-layout";
 import { GoogleButton } from "@/components/auth/google-button";
@@ -32,6 +32,9 @@ type SignInFlowProps = {
   next: string | null;
   // A message for a Google sign-in that was cancelled or failed.
   initialError: string | null;
+  // Staging only (lib/auth/password-only.ts): open on the password form, with
+  // no Google, email code or Forgot password, which cannot work there.
+  passwordOnly?: boolean;
 };
 
 const COPY: Record<AuthMode, { title: string; switchText: string; switchLink: string }> = {
@@ -56,11 +59,11 @@ function useCooldown(): [number, () => void] {
 // sign-up route; log-in calls the sign-in route and links to Forgot password.
 // The email and code live in this component's memory only and never in the
 // address bar.
-export function SignInFlow({ mode, next, initialError }: SignInFlowProps) {
+export function SignInFlow({ mode, next, initialError, passwordOnly = false }: SignInFlowProps) {
   const router = useRouter();
   const isMounted = useIsMounted();
   // "kept": signed in on an account that already existed, which kept its password.
-  const [step, setStep] = useState<"email" | "code" | "password" | "kept">("email");
+  const [step, setStep] = useState<"email" | "code" | "password" | "kept">(passwordOnly ? "password" : "email");
   // True when the code confirms a password sign-up, not a code sign-in.
   const [confirming, setConfirming] = useState(false);
   // The password chosen on the sign-up screen, kept in memory until the code
@@ -208,7 +211,8 @@ export function SignInFlow({ mode, next, initialError }: SignInFlowProps) {
           if (!isMounted()) return;
           goTo("code");
         }}
-        onUseCode={() => goTo("email")}
+        onUseCode={passwordOnly ? null : () => goTo("email")}
+        footer={passwordOnly ? <SwitchAndPolicy mode={mode} next={next} /> : null}
       />
     );
   }
@@ -285,6 +289,17 @@ export function SignInFlow({ mode, next, initialError }: SignInFlowProps) {
       <Button variant="link" className="self-center" onClick={() => goTo("password")}>
         Use a password instead
       </Button>
+      <SwitchAndPolicy mode={mode} next={next} />
+    </AuthLayout>
+  );
+}
+
+// "Already have an account? Log in" and the Privacy Policy link, under the
+// email step and, on staging, under the password form.
+function SwitchAndPolicy({ mode, next }: { mode: AuthMode; next: string | null }) {
+  const copy = COPY[mode];
+  return (
+    <>
       <p className="flex min-h-11 items-center justify-center gap-1 text-body-s text-indigo-black">
         {copy.switchText}
         <Link
@@ -303,7 +318,7 @@ export function SignInFlow({ mode, next, initialError }: SignInFlowProps) {
           Privacy Policy
         </Link>
       </p>
-    </AuthLayout>
+    </>
   );
 }
 
@@ -315,12 +330,15 @@ type PasswordStepProps = {
   onConfirmEmail: (email: string, password: string) => void;
   // Log-in with the right password on an account that was never confirmed.
   onUnconfirmed: (email: string, password: string) => Promise<void>;
-  onUseCode: () => void;
+  // Back to the email step, and "Email me a code instead". Null on staging,
+  // where Back goes to Welcome and there is no code.
+  onUseCode: (() => void) | null;
+  footer: ReactNode;
 };
 
 // Password sign-up and log-in (the auth frames' password fields and error
 // states), calling Mabelle's password routes from PR #24.
-function PasswordStep({ mode, title, initialEmail, onDone, onConfirmEmail, onUnconfirmed, onUseCode }: PasswordStepProps) {
+function PasswordStep({ mode, title, initialEmail, onDone, onConfirmEmail, onUnconfirmed, onUseCode, footer }: PasswordStepProps) {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -393,7 +411,7 @@ function PasswordStep({ mode, title, initialEmail, onDone, onConfirmEmail, onUnc
   }
 
   return (
-    <AuthLayout title={title} back={<BackButton disabled={pending} onClick={onUseCode} />}>
+    <AuthLayout title={title} back={onUseCode ? <BackButton disabled={pending} onClick={onUseCode} /> : <BackLinkHome />}>
       <form method="post" onSubmit={submit} className="flex flex-col gap-3 py-5" noValidate>
         <TextField
           label="Email"
@@ -437,7 +455,7 @@ function PasswordStep({ mode, title, initialEmail, onDone, onConfirmEmail, onUnc
           {signUp ? "Sign up" : "Log in"}
         </Button>
       </form>
-      {signUp ? null : (
+      {signUp || !onUseCode ? null : (
         <Link
           href={ROUTES.forgotPassword}
           className="min-h-11 content-center self-center text-body-s text-violet underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
@@ -446,9 +464,12 @@ function PasswordStep({ mode, title, initialEmail, onDone, onConfirmEmail, onUnc
         </Link>
       )}
       {errors.form ? <ErrorMessage>{errors.form}</ErrorMessage> : null}
-      <Button variant="link" className="self-center" disabled={pending} onClick={onUseCode}>
-        Email me a code instead
-      </Button>
+      {onUseCode ? (
+        <Button variant="link" className="self-center" disabled={pending} onClick={onUseCode}>
+          Email me a code instead
+        </Button>
+      ) : null}
+      {footer}
     </AuthLayout>
   );
 }

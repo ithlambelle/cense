@@ -11,7 +11,9 @@ import { googleSignInPath, ROUTES } from "@/lib/routes";
 // draws none, and the screens behind it need an account.
 // Google's button keeps Google's own branding (the G, grey outline), as on the
 // sign-in screen; the frame draws it violet without the G.
-export function SignedOutView() {
+// passwordOnly: staging, where Google sign-in is not set up
+// (lib/auth/password-only.ts).
+export function SignedOutView({ passwordOnly = false }: { passwordOnly?: boolean } = {}) {
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       <main className="flex w-full max-w-phone flex-col gap-4 px-6 pt-28 pb-6">
@@ -27,7 +29,7 @@ export function SignedOutView() {
         <h1 className="font-heading text-h1 font-medium text-navy">Welcome back</h1>
         <p className="text-body-m text-indigo-black">Sign in to see your cards and reminders.</p>
         <div className="flex-1" />
-        <GoogleButton href={googleSignInPath(ROUTES.home)} />
+        {passwordOnly ? null : <GoogleButton href={googleSignInPath(ROUTES.home)} />}
         <Link href={ROUTES.signIn} className={buttonVariants({ variant: "outline", className: "text-button text-violet" })}>
           Continue with email
         </Link>
