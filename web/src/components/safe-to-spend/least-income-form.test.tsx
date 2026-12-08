@@ -110,6 +110,31 @@ describe("LeastIncomeForm", () => {
   });
 });
 
+// Dec 8, from the staging run with Jordan: "1200" stayed "1200" while every
+// other amount field shows commas as it is typed (#194), and 6121200 said
+// "Enter an amount, like 650." when the real problem is that it is more than
+// the average.
+describe("typing the amount", () => {
+  const typeDigit = (digit: string) => fireEvent.input(field(), { target: { value: field().value + digit }, inputType: "insertText" });
+
+  it("shows commas at the thousands as the student types, like the other amount fields", () => {
+    dana({ suggestedCents: null, lowestCents: 0 });
+    for (const digit of "1200") typeDigit(digit);
+    expect(field().value).toBe("1,200");
+  });
+
+  it("an amount past $100,000 says it is more than the average, not that it is not an amount", async () => {
+    dana({ suggestedCents: null, lowestCents: 0 });
+    for (const digit of "6121200") typeDigit(digit);
+    expect(field().value).toBe("6,121,200");
+    expect(screen.getByText("That’s more than your average. Enter $1,210 or less.")).toBeTruthy();
+    expect(save().disabled).toBe(true);
+    await act(async () => fireEvent.submit(field().form!));
+    expect(screen.queryByText("Enter an amount, like 650.")).toBeNull();
+    expect(saveLeastIncome).not.toHaveBeenCalled();
+  });
+});
+
 describe("a suggestion with cents", () => {
   it("starts in whole dollars, rounded down; a saved answer is shown as saved", () => {
     dana({ lowestCents: 49_272, suggestedCents: 49_272 });
