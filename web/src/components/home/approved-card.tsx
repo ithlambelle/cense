@@ -12,6 +12,7 @@ import { Constellation, STAR } from "@/components/home/constellation";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { TextField } from "@/components/ui/text-field";
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE } from "@/lib/analytics";
 import { saveCreditLimit } from "@/lib/api-client/applications";
 import { loadPlanSteps } from "@/lib/api-client/plans";
@@ -420,7 +421,7 @@ function CreditLimit({ application, sample }: { application: Application; sample
           autoFocus
           placeholder="$500"
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => setValue(typedAmount(event))}
           error={error ?? undefined}
           disabled={saving}
         />

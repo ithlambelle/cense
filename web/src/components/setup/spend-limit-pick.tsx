@@ -14,6 +14,7 @@ import { legacyCard } from "@/components/legacy/answer-card";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { TextField } from "@/components/ui/text-field";
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE } from "@/lib/analytics";
 import { saveSpendLimit } from "@/lib/api-client/applications";
 import { centsToInput, dollarsToCents, moneyAmount } from "@/lib/money";
@@ -141,8 +142,9 @@ export function SpendLimitPick({
           hint="Per month"
           value={other}
           onChange={(event) => {
-            setOther(event.target.value);
-            setPicked(event.target.value.trim() === "" ? suggestedCents : null);
+            const typed = typedAmount(event);
+            setOther(typed);
+            setPicked(typed.trim() === "" ? suggestedCents : null);
             setError(null);
           }}
           error={error ?? undefined}

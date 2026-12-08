@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { TextField } from "@/components/ui/text-field";
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE, track } from "@/lib/analytics";
 import type { Goal } from "@/lib/api/goals";
 import { deleteGoal, saveGoal } from "@/lib/api-client/goals";
@@ -203,7 +204,7 @@ export function PickGoal({
                   value={amount}
                   onChange={(event) => {
                     setError(null);
-                    setAmount(event.target.value);
+                    setAmount(typedAmount(event));
                   }}
                   error={error?.field === "amount" ? error.text : undefined}
                   disabled={pending !== null}
