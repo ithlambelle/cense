@@ -38,10 +38,11 @@ const BILLS: BillAnswer[] = [
   { bill: "car", coveredBy: "none", monthlyCents: null, dueDay: null },
 ];
 
-function show({ goal = GOAL, income = 210_000 as number | null, previous = 0 } = {}) {
+function show({ goal = GOAL, income = 210_000 as number | null, previous = 0, fromAccount = false } = {}) {
   render(
     <YourPlan
       goal={goal}
+      fromAccount={fromAccount}
       previousSetAsideCents={previous}
       summary={planSummary({ incomeCents: income, bills: BILLS, setAsideCents: goal.monthlyCents })}
     />,
@@ -145,5 +146,33 @@ describe("YourPlan", () => {
     show();
     expect(screen.getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/start/goal");
     expect(screen.getByRole("link", { name: "Back to Pick a goal" }).getAttribute("href")).toBe("/start/goal");
+  });
+
+  it("seen again once accepted, says it is set and Done leaves without accepting it twice", () => {
+    show({ goal: { ...GOAL, acceptedMonthlyCents: GOAL.monthlyCents }, previous: GOAL.monthlyCents });
+    expect(screen.getByText("This plan is set. Tap Edit to change your goal.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Accept plan" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Done" }).getAttribute("href")).toBe("/home");
+    expect(screen.getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/start/goal");
+  });
+
+  it("asks again when the set-aside was changed after the plan was accepted", () => {
+    show({ goal: { ...GOAL, acceptedMonthlyCents: GOAL.monthlyCents }, previous: 5_000 });
+    expect(screen.getByRole("button", { name: "Accept plan" })).toBeTruthy();
+    expect(screen.queryByText("This plan is set. Tap Edit to change your goal.")).toBeNull();
+  });
+
+  it("opened from Profile, Back and Edit keep the flag and Accept returns to Profile", async () => {
+    acceptGoalPlan.mockResolvedValue({ kind: "ok" });
+    show({ fromAccount: true });
+    expect(screen.getByRole("link", { name: "Back to Pick a goal" }).getAttribute("href")).toBe("/start/goal?from=account");
+    expect(screen.getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/start/goal?from=account");
+    fireEvent.click(screen.getByRole("button", { name: "Accept plan" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/settings"));
+  });
+
+  it("seen again from Profile once accepted, Done returns to Profile", () => {
+    show({ goal: { ...GOAL, acceptedMonthlyCents: GOAL.monthlyCents }, previous: GOAL.monthlyCents, fromAccount: true });
+    expect(screen.getByRole("link", { name: "Done" }).getAttribute("href")).toBe("/settings");
   });
 });
