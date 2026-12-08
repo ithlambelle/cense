@@ -20,6 +20,8 @@ function server(replies: { status: number; body: unknown }[]) {
 
 const CODE_SENT = { status: 200, body: { status: "code_sent" } };
 const SIGNED_IN = { status: 200, body: { status: "signed_in" } };
+// The app-level limit's answer (src/lib/auth/throttle.ts).
+const LIMITED = { status: 429, body: { error: { code: "rate_limited", message: "Too many tries. Try again in 6 minutes." } } };
 const WRONG_CODE = { status: 401, body: { error: { code: "invalid_code", message: "The code is wrong or expired. Request a new one." } } };
 
 async function reachCodeStep() {
@@ -35,6 +37,13 @@ afterEach(() => {
 });
 
 describe("SignInFlow", () => {
+  it("puts only the public Privacy Policy link under the form", () => {
+    render(<SignInFlow mode="sign-up" next="/quiz" initialError={null} />);
+    const policy = screen.getByRole("link", { name: "Privacy Policy" });
+    expect(policy.getAttribute("href")).toBe("/privacy");
+    expect(policy.parentElement?.textContent).toBe("Privacy Policy");
+  });
+
   it("offers Google first, pointed at an allowed place to return to", () => {
     render(<SignInFlow mode="sign-in" next="/quiz" initialError={null} />);
     const google = screen.getByRole("link", { name: "Continue with Google" });
@@ -55,7 +64,7 @@ describe("SignInFlow", () => {
     expect(fetchFn.mock.calls[0][0]).toBe("/api/v1/auth/email");
     expect(JSON.parse(String(fetchFn.mock.calls[0][1]?.body))).toEqual({ email: "student@example.edu" });
     expect(window.location.href).not.toContain("student");
-    expect(screen.getByText("We sent a 6-digit code to student@example.edu.")).toBeTruthy();
+    expect(screen.getByText("We sent a code to student@example.edu.")).toBeTruthy();
     expect(screen.queryByText(/This code signs you in/)).toBeNull();
   });
 
@@ -88,15 +97,63 @@ describe("SignInFlow", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it("explains a short code instead of sending it", async () => {
+  it("shows the limit's message when too many codes were sent, and stays on the email step", async () => {
+    server([LIMITED]);
+    render(<SignInFlow mode="sign-in" next={null} initialError={null} />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "student@example.edu" } });
+    fireEvent.click(screen.getByRole("button", { name: "Email me a code" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Too many tries. Try again in 6 minutes.");
+    expect(screen.getByRole("heading", { name: "Welcome back" })).toBeTruthy();
+  });
+
+  it("shows the limit's message when too many codes were checked", async () => {
+    server([CODE_SENT, LIMITED]);
+    render(<SignInFlow mode="sign-in" next={null} initialError={null} />);
+    await reachCodeStep();
+    fireEvent.change(screen.getByLabelText("Verification code"), { target: { value: "000000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Too many tries. Try again in 6 minutes.");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("shows the calm busy message when the code could not be checked against the limits", async () => {
+    server([CODE_SENT, { status: 503, body: { error: { code: "sign_in_busy", message: "Sign-in is busy right now. Try again in a minute." } } }]);
+    render(<SignInFlow mode="sign-in" next={null} initialError={null} />);
+    await reachCodeStep();
+    fireEvent.change(screen.getByLabelText("Verification code"), { target: { value: "482916" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Sign-in is busy right now. Try again in a minute.");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("explains a code of the wrong length (not 6 or 8 digits) instead of sending it", async () => {
     const fetchFn = server([CODE_SENT]);
     render(<SignInFlow mode="sign-in" next={null} initialError={null} />);
     await reachCodeStep();
     const calls = fetchFn.mock.calls.length;
-    fireEvent.change(screen.getByLabelText("Verification code"), { target: { value: "4829" } });
-    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Enter the 6-digit code from the email.");
+    for (const typed of ["4829", "4829167"]) {
+      fireEvent.change(screen.getByLabelText("Verification code"), { target: { value: typed } });
+      fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+      expect((await screen.findByRole("alert")).textContent).toBe("Enter the whole code from the email.");
+    }
     expect(fetchFn.mock.calls.length).toBe(calls);
+  });
+
+  it("takes an 8-digit code too, so Supabase's code length can be raised (a 9th digit is dropped)", async () => {
+    const fetchFn = server([CODE_SENT, SIGNED_IN]);
+    render(<SignInFlow mode="sign-in" next="/quiz" initialError={null} />);
+    await reachCodeStep();
+    const field = screen.getByLabelText("Verification code");
+    // No maxLength: a pasted "9999 9999" would be cut before the spaces go.
+    expect(field.hasAttribute("maxLength")).toBe(false);
+    expect(field.getAttribute("inputMode")).toBe("numeric");
+    expect(field.getAttribute("autoComplete")).toBe("one-time-code");
+    expect(field.getAttribute("placeholder")).not.toMatch(/6/);
+    fireEvent.change(field, { target: { value: "482916735" } });
+    expect((field as HTMLInputElement).value).toBe("48291673");
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/quiz"));
+    expect(JSON.parse(String(fetchFn.mock.calls.at(-1)?.[1]?.body))).toEqual({ email: "student@example.edu", code: "48291673" });
   });
 
   it("holds the resend control during the cooldown", async () => {

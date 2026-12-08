@@ -42,6 +42,17 @@ describe("whyLines", () => {
     expect(lines[1]).toMatchObject({ text: "About 9,240 points in your first year", amount: "9,240 points" });
   });
 
+  it("shows miles when the issuer calls its points miles", () => {
+    const rewards = fixtureRewards([fixtureRate(1, "all")], { pointName: "miles" });
+    const lines = whyLines({ fit: LIKELY, rewards, estimate: estimate({ rewardsCents: null, points: 9_240 }) });
+    expect(lines[1]).toMatchObject({ text: "About 9,240 miles in your first year", amount: "9,240 miles" });
+  });
+
+  it("states the bonus window in the issuer's words when it gives months", () => {
+    const rewards = fixtureRewards([fixtureRate(1, "all")], { bonus: { ...BONUS, withinDays: 180, window: "6 months" } });
+    expect(whyLines({ fit: LIKELY, rewards, estimate: null })[1]).toMatchObject({ text: "$200 sign-up bonus after $1,000 in 6 months" });
+  });
+
   it("folds a Cashback Match into the value line, and says it on its own without an estimate", () => {
     const rewards = fixtureRewards([fixtureRate(1, "all")], { bonus: MATCH });
     const withEstimate = whyLines({ fit: LIKELY, rewards, estimate: estimate({ rewardsCents: 4_200, matchCents: 4_200 }) });

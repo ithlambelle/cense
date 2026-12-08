@@ -2,11 +2,21 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { UI_VERSION } from "@/lib/ui-version";
 import { AccountView } from "./account-view";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/settings", useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 
 describe("AccountView", () => {
+  // Profile is a tab, so it has no back arrow (Ben, Dec 2); the archived
+  // three-tab bar has no Profile tab and keeps it.
+  it("has no back arrow while Profile is a tab in the bar", () => {
+    render(<AccountView email="maya@school.edu" card={null} />);
+    const back = screen.queryByRole("link", { name: /^Back to/ });
+    if (UI_VERSION.nav === "five-tab") expect(back).toBeNull();
+    else expect(back).not.toBeNull();
+  });
+
   const CARD = {
     id: "00000000-0000-4000-8000-000000000001",
     cardId: null,
@@ -36,7 +46,6 @@ describe("AccountView", () => {
     const account = screen.getByRole("list", { name: "Account" });
     expect([...account.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["Card quiz results", "/results"],
-      ["Cards", "/cards?from=account"],
       ["Add a card I already have", "/home/add-card?from=account"],
       ["Reminder settings", "/settings/reminders"],
       ["Security and privacy", "/settings/privacy"],
@@ -47,9 +56,23 @@ describe("AccountView", () => {
     expect(screen.queryByRole("heading", { name: "Updates" })).toBeNull();
   });
 
-  it("shows Accounts (Figma E4), only once a bank is linked", () => {
+  it("shows Budget answers once a bank is linked, opening the same questions marked as from Profile", () => {
     render(<AccountView email={null} card={CARD} bankLinked />);
+    expect(screen.getByRole("link", { name: "Budget answers" }).getAttribute("href")).toBe("/safe-to-spend/setup?from=account");
+  });
+
+  it("hides Budget answers with no bank linked", () => {
+    render(<AccountView email={null} card={CARD} />);
+    expect(screen.queryByRole("link", { name: "Budget answers" })).toBeNull();
+  });
+
+  it("shows Accounts (Figma E4) and Safe to spend, only once a bank is linked", () => {
+    const { unmount } = render(<AccountView email={null} card={CARD} bankLinked />);
     expect(screen.getByRole("link", { name: "Accounts" }).getAttribute("href")).toBe("/settings/accounts");
+    expect(screen.getByRole("link", { name: "Safe to spend" }).getAttribute("href")).toBe("/settings/safe-to-spend");
+    unmount();
+    render(<AccountView email={null} card={CARD} />);
+    expect(screen.queryByRole("link", { name: "Safe to spend" })).toBeNull();
   });
 
   it("shows Updates with the new count, the latest one and See all, both to Updates", () => {

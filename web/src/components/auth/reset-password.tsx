@@ -8,28 +8,36 @@ import { AuthLayout, BackLinkHome } from "@/components/auth/auth-layout";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { PasswordField } from "@/components/ui/password-field";
+import { SENSITIVE } from "@/lib/analytics";
 import { apiRequest, failureMessage } from "@/lib/api-client/client";
-import { PASSWORD_MIN, passwordProblem } from "@/lib/auth/password";
+import { PASSWORD_MIN, passwordFeedback, passwordProblem } from "@/lib/auth/password";
 import { ROUTES } from "@/lib/routes";
 import { useIsMounted } from "@/lib/use-is-mounted";
+import { cn } from "@/lib/utils";
 
-// Set a new password (S4). Reached from the reset email through the auth
-// callback, which signs the student in with a recovery session (PR #24 docs).
-// No frame: built from the sign-up form's parts and proposed to design.
-export function ResetPassword() {
+// Set a new password (S4). Reached from the reset email's confirm screen
+// (/reset-password/confirm), whose Continue signs the student in with the
+// link's session. No frame: built from the sign-up form's parts and proposed
+// to design. `email` is the signed-in account's, shown so that a student sent
+// someone else's link notices it is not their account (null when signed out).
+export function ResetPassword({ email = null }: { email?: string | null }) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
-  const [errors, setErrors] = useState<{ password?: string; repeat?: string; form?: string }>({});
+  const [errors, setErrors] = useState<{ repeat?: string; form?: string }>({});
   const [expired, setExpired] = useState(false);
   const [pending, setPending] = useState(false);
+  // True once Save password has been tapped: the rule then shows as an error,
+  // always for the password as it is now.
+  const [submitted, setSubmitted] = useState(false);
+  const rule = passwordFeedback(password, submitted);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (pending) return;
-    const problem = passwordProblem(password);
-    if (problem) return setErrors({ password: problem });
+    setSubmitted(true);
+    if (passwordProblem(password)) return setErrors({});
     if (repeat !== password) return setErrors({ repeat: "Let’s make those passwords match." });
     setErrors({});
     setPending(true);
@@ -43,7 +51,7 @@ export function ResetPassword() {
     }
     setPending(false);
     // No reset session in this browser (401 sign_in_required), or one that is
-    // not from a reset link opened in the last hour (403 recovery_required).
+    // not from a reset link opened in the last 10 minutes (403 recovery_required).
     // Either way the way on is a new link.
     if (result.kind === "api" && (result.status === 401 || result.code === "recovery_required")) return setExpired(true);
     setErrors({ form: failureMessage(result) });
@@ -62,6 +70,10 @@ export function ResetPassword() {
 
   return (
     <AuthLayout title="Set a new password" back={<BackLinkHome />}>
+      {email ? (
+        // The email is the student's own: masked in session replay.
+        <p className={cn("text-body-m text-indigo-black", SENSITIVE)}>For the account {email}</p>
+      ) : null}
       <form method="post" onSubmit={submit} className="flex flex-col gap-3" noValidate>
         <PasswordField
           label="New password"
@@ -70,7 +82,8 @@ export function ResetPassword() {
           placeholder={`At least ${PASSWORD_MIN} characters`}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          error={errors.password}
+          hint={rule.hint}
+          error={rule.error}
           disabled={pending}
         />
         <PasswordField

@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
 
 import { AppHeader } from "@/components/ui/app-header";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { Switch } from "@/components/ui/switch";
@@ -16,18 +16,43 @@ import { saveReminderSetting, type ReminderSettings } from "@/lib/api-client/rem
 import { ROUTES, signInPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
-type Kind = "statementClosing" | "paymentDue" | "checkAutopay";
+type Kind = "statementClosing" | "paymentDue" | "checkAutopay" | "applicationUpdates";
 
-// The three emails, in the frame's order and words (Figma 222:2344).
-const KINDS: { key: Kind; setting: "statement_closing" | "payment_due" | "check_autopay"; title: string; detail: string }[] = [
-  { key: "statementClosing", setting: "statement_closing", title: "Statement closes soon", detail: "With your pay-down target" },
+// The three emails, in the frame's order and words (Figma 222:2344), then
+// Application updates, which the frame does not have: the check-ins while a
+// student waits on an issuer ("Heard back yet?", "Has your letter come?"),
+// in the same row style. The first detail says what the frame's "pay-down
+// target" is, which a student could not tell (comprehension check,
+// 2026-11-25): schedule.ts sets it at 30%.
+const KINDS: {
+  key: Kind;
+  setting: "statement_closing" | "payment_due" | "check_autopay" | "application_updates";
+  title: string;
+  detail: string;
+}[] = [
+  { key: "statementClosing", setting: "statement_closing", title: "Statement closes soon", detail: "With the balance to aim for: 30% of your limit or less" },
   { key: "paymentDue", setting: "payment_due", title: "Payment due", detail: "Before it’s due" },
   { key: "checkAutopay", setting: "check_autopay", title: "Check autopay", detail: "Once, after your first statement" },
+  { key: "applicationUpdates", setting: "application_updates", title: "Application updates", detail: "While you wait to hear from an issuer" },
 ];
+
+// "Payment due" says which cards it skips: no due-date email goes out for a
+// card whose autopay is on (claim_due_reminders, Ben, Nov 4), so the switch
+// alone read as if those emails were coming (persona walk, Nov 25). `cards`
+// are the student's approved cards.
+export function paymentDueDetail(cards: { name: string; autopayOn: boolean }[]): string {
+  const autopay = cards.filter((card) => card.autopayOn).map((card) => card.name);
+  if (autopay.length === 0) return "Before it’s due";
+  if (autopay.length === cards.length) return "Skipped while autopay is on";
+  const names = autopay.length === 1 ? autopay[0] : `${autopay.slice(0, -1).join(", ")} and ${autopay.at(-1)}`;
+  return `Before it’s due. Skipped for ${names}: autopay is on`;
+}
 
 type Props = {
   settings: ReminderSettings;
   email: string | null;
+  // The approved cards, for the Payment due line (paymentDueDetail).
+  cards?: { name: string; autopayOn: boolean }[];
   // Replaced in tests and the dev preview, so they never call the API.
   save?: typeof saveReminderSetting;
 };
@@ -38,12 +63,15 @@ type Props = {
 // they cover every card. "Turn off all reminders" is what the unsubscribe link
 // does; the off state is not drawn and is built in the frame's parts: one
 // line and a button to turn them back on, which keeps each kind as it was.
-export function ReminderSettingsView({ settings: initial, email, save = saveReminderSetting }: Props) {
+export function ReminderSettingsView({ settings: initial, email, cards = [], save = saveReminderSetting }: Props) {
   const router = useRouter();
   const [settings, setSettings] = useState(initial);
   // Settings whose save is in flight; each is locked until its answer arrives.
   const [saving, setSaving] = useState<ReadonlySet<keyof ReminderSettings>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  // The last change was saved: said under the toggles, so a student does not
+  // reload to check (persona walk, Nov 25). Cleared when the next one starts.
+  const [saved, setSaved] = useState(false);
 
   function setPending(key: keyof ReminderSettings, pending: boolean) {
     setSaving((current) => {
@@ -57,6 +85,7 @@ export function ReminderSettingsView({ settings: initial, email, save = saveRemi
   async function change(key: keyof ReminderSettings, value: boolean, optimistic: boolean) {
     if (saving.has(key)) return;
     setError(null);
+    setSaved(false);
     // A toggle moves at once and moves back if the save fails; the emails
     // button waits for the answer, as it changes the whole screen.
     if (optimistic) setSettings((current) => ({ ...current, [key]: value }));
@@ -66,6 +95,7 @@ export function ReminderSettingsView({ settings: initial, email, save = saveRemi
     if (result.kind === "ok") {
       // Only this setting: another one may still be saving.
       setSettings((current) => ({ ...current, [key]: result.settings[key] }));
+      setSaved(true);
       const kind = KINDS.find((entry) => entry.key === key);
       track("reminder_settings_changed", { setting: kind ? kind.setting : "emails", on: value, source: "settings" });
       // Home and the plan read these on the server (the reminder star):
@@ -95,7 +125,7 @@ export function ReminderSettingsView({ settings: initial, email, save = saveRemi
                   <li key={kind.key} className={index > 0 ? "border-t-[1.5px] border-off-white" : undefined}>
                     <ToggleRow
                       title={kind.title}
-                      detail={kind.detail}
+                      detail={kind.key === "paymentDue" ? paymentDueDetail(cards) : kind.detail}
                       checked={settings[kind.key]}
                       disabled={saving.has(kind.key) || saving.has("emailsOn")}
                       onChange={(value) => change(kind.key, value, true)}
@@ -103,6 +133,11 @@ export function ReminderSettingsView({ settings: initial, email, save = saveRemi
                   </li>
                 ))}
               </ul>
+              {/* Always here while the toggles are, so a screen reader hears it
+                  when it appears; out of the layout while empty. */}
+              <p role="status" className="-mt-2 text-body-s text-indigo-black/75 empty:hidden">
+                {saved ? "Saved." : ""}
+              </p>
               {email ? (
                 <InfoRow icon={Envelope}>
                   To <span className={SENSITIVE}>{email}</span>
@@ -135,7 +170,7 @@ export function ReminderSettingsView({ settings: initial, email, save = saveRemi
             </Button>
           )}
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

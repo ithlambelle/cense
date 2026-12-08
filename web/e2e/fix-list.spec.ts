@@ -4,6 +4,7 @@
 // card back to Profile, and the bottom bar fixed to the bottom.
 import { expect, test, type Page } from "@playwright/test";
 
+import { UI_VERSION } from "../src/lib/ui-version";
 import { axeChecker, blockExternalRequests, signUp, uniqueEmail } from "./helpers";
 import { startFakeEmailServer } from "./support/fake-email-server";
 
@@ -111,7 +112,7 @@ test.describe("the reapply reminder's confirmation email", () => {
   });
 });
 
-test("Profile: Cards and Add a card return to Profile, and Log out lands on Welcome back", async ({ page }) => {
+test("Profile: no Cards row, Add a card returns to Profile, and Log out lands on Welcome back", async ({ page }) => {
   const checkA11y = axeChecker(page);
   await signUp(page, uniqueEmail("fix-profile"), async () => {});
   await track(page, "approved", 50000);
@@ -120,11 +121,8 @@ test("Profile: Cards and Add a card return to Profile, and Log out lands on Welc
   await expect(page.getByRole("region", { name: "Your card" })).toContainText("$500 limit");
   await checkA11y("profile");
 
-  // Cards, opened from Profile, has a back arrow to Profile.
-  await page.getByRole("link", { name: "Cards", exact: true }).click();
-  await expect(page).toHaveURL(/\/cards\?from=account$/);
-  await page.getByRole("link", { name: "Back to Your account" }).click();
-  await expect(page).toHaveURL(/\/settings$/);
+  // Cards is its own tab, so Profile has no Cards row (Ben, Dec 4).
+  await expect(page.getByRole("list", { name: "Account" }).getByRole("link", { name: "Cards", exact: true })).toHaveCount(0);
 
   // Add a card: Cancel returns to Profile, and Back then does not reopen the form.
   await page.getByRole("link", { name: "Add a card I already have" }).click();
@@ -167,10 +165,12 @@ test("the bottom bar stays fixed to the bottom of the screen, even on a short pa
   }
 });
 
-test("the bottom bar spans the whole screen on Home, Cards and Learn, with nothing around it that clips", async ({ page }) => {
+test("the bottom bar spans the whole screen on every tab, with nothing around it that clips", async ({ page }) => {
   await signUp(page, uniqueEmail("fix-nav-width"), async () => {});
   await page.setViewportSize({ width: 402, height: 874 });
-  for (const path of ["/home", "/cards", "/learn"]) {
+  // The archived bar (a rollback) was not on Your account.
+  const tabScreens = ["/home", "/cards", "/learn", "/calendar", ...(UI_VERSION.nav === "five-tab" ? ["/settings"] : [])];
+  for (const path of tabScreens) {
     await page.goto(path);
     const nav = page.getByRole("navigation", { name: "Main" });
     await expect(nav).toBeVisible();
@@ -189,5 +189,37 @@ test("the bottom bar spans the whole screen on Home, Cards and Learn, with nothi
       return found;
     });
     expect(clipping, `clipping ancestors on ${path}`).toEqual([]);
+  }
+});
+
+test("nothing in the bottom bar runs past the screen's edges on a 320 phone", async ({ page }) => {
+  await signUp(page, uniqueEmail("fix-nav-edges"), async () => {});
+  for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await page.goto("/home");
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav).toBeVisible();
+    // The bar crops what does not fit, but a part wider than the screen still
+    // reads as overflow to tools and to any ancestor that stops clipping.
+    const outside = await nav.evaluate((el) =>
+      [el, ...el.querySelectorAll("*")].flatMap((node) => {
+        const box = node.getBoundingClientRect();
+        return box.left < -1 || box.right > window.innerWidth + 1
+          ? [`${node.tagName.toLowerCase()}.${String(node.className).slice(0, 60)} ${Math.round(box.left)}..${Math.round(box.right)}`]
+          : [];
+      }),
+    );
+    expect(outside, `bottom bar parts past the edge at ${size.width}`).toEqual([]);
+    if (UI_VERSION.nav === "five-tab") {
+      // The star layer is still drawn, at its frame size, 18px in on a 390 phone.
+      const stars = nav.locator('[data-slot="bottom-nav-stars"]');
+      const style = await stars.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { image: cs.backgroundImage, size: cs.backgroundSize, width: el.getBoundingClientRect().width };
+      });
+      expect(style.image).toContain("/nav/stars.svg");
+      expect(style.size).toBe("353px 90px");
+      expect(style.width).toBe(size.width);
+    }
   }
 });

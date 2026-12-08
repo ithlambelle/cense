@@ -4,8 +4,9 @@ import Check from "@gravity-ui/icons/Check";
 import { useState, type ReactNode } from "react";
 
 import { Notice } from "@/components/denied/parts";
-import { BottomNav } from "@/components/ui/bottom-nav";
+import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { Button } from "@/components/ui/button";
+import { ChoiceCard } from "@/components/ui/choice-card";
 import { CodeInput } from "@/components/ui/code-input";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { FactChip } from "@/components/ui/fact-chip";
@@ -81,6 +82,23 @@ export function Gallery() {
             </Button>
           </Section>
 
+          <Section title="Choice card">
+            {/* Main: Choice card · borderless (765:2498), every state. */}
+            <ChoiceCard>Default</ChoiceCard>
+            <ChoiceCard state="selected" aria-pressed>
+              Selected
+            </ChoiceCard>
+            <ChoiceCard state="correct">Correct</ChoiceCard>
+            <ChoiceCard state="incorrect">Incorrect</ChoiceCard>
+            <ChoiceCard state="reveal">Answer reveal</ChoiceCard>
+            {/* Archived (components/legacy/), drawn when UI_VERSION.choiceCard is "legacy". */}
+            <p className="text-body-s text-indigo-black">Archived, for rollback</p>
+            <ChoiceCard look="legacy">Default</ChoiceCard>
+            <ChoiceCard look="legacy" state="selected" aria-pressed>
+              Selected
+            </ChoiceCard>
+          </Section>
+
           <Section title="Fields">
             <TextField label="Email" type="email" placeholder="Your email" autoComplete="email" />
             <TextField label="Email" defaultValue="alex@" error="That email doesn’t look quite right." />
@@ -122,7 +140,7 @@ export function Gallery() {
             </Sheet>
           </Section>
         </main>
-        <div className="sticky bottom-0">
+        <div className={NAV_LAYER}>
           <BottomNav />
         </div>
       </div>

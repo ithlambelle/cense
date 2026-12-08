@@ -116,6 +116,20 @@ describe("Home approved card", () => {
     expect(vibrate).not.toHaveBeenCalled();
   });
 
+  it("shows the card's own art, and a plain card for one added by hand", async () => {
+    server([{ status: 200, body: plan() }]);
+    const { unmount } = render(<HomeView state={state} initial="M" detail={NO_DETAIL} />);
+    const card = await screen.findByRole("region", { name: "Discover it Student Cash Back" });
+    expect(decodeURIComponent(card.querySelector("img")?.getAttribute("src") ?? "")).toContain("/cards/discover-it-student-cash-back.png");
+    expect(card.querySelector('[data-testid="card-art-fallback"]')).toBeNull();
+    unmount();
+    server([{ status: 200, body: plan() }]);
+    const added = homeState([{ ...approved, cardId: null, cardName: "Student Cash Card" }], computeResult(undefined, listCards()), 0);
+    render(<HomeView state={added} initial="M" detail={NO_DETAIL} />);
+    const plain = await screen.findByRole("region", { name: "Student Cash Card" });
+    expect(plain.querySelector('[data-testid="card-art-fallback"]')).not.toBeNull();
+  });
+
   it("loads the saved stars, and the spend limit row opens its screens instead of ticking (US-04)", async () => {
     const fetchFn = server([{ status: 200, body: plan("payment_reminder") }, { status: 200, body: plan() }]);
     const { unmount } = render(<HomeView state={state} initial="M" detail={DAYS_SAVED} />);
@@ -172,11 +186,43 @@ describe("Home approved card", () => {
     expect(lit.getAttribute("href")).toBe(`/applications/${ID}/reminders`);
   });
 
-  it("shows all stars lit once the three are done", async () => {
-    server([{ status: 200, body: plan("payment_reminder") }]);
-    render(<HomeView state={state} initial="M" detail={{ ...DAYS_SAVED, autopayStatus: "on", spendLimitCents: 15000 }} />);
-    await screen.findByText("All stars lit");
-    expect(screen.getByText("All three stars lit. Your card is set up to build good credit.")).toBeTruthy();
+  it("once the three stars are lit, shows the card as set up: limit, spend limit and next statement, no first month", async () => {
+    const fetchFn = server([{ status: 200, body: plan("payment_reminder") }]);
+    render(
+      <HomeView
+        state={state}
+        initial="M"
+        today="2026-11-25"
+        detail={{ ...DAYS_SAVED, autopayStatus: "on", autopayPaymentType: "statement_balance", spendLimitCents: 10000 }}
+      />,
+    );
+    // Known from the server already, so it opens set up, without the star list first.
+    expect(screen.getByText("Set up")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Your first month" })).toBeNull();
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("heading", { name: "Your first month" })).toBeNull();
+    expect(screen.queryByText(/stars lit/)).toBeNull();
+    expect(screen.getByText("$500")).toBeTruthy();
+    expect(screen.getByText("Spend limit").nextElementSibling?.textContent).toBe("$100 a month");
+    // Closing day 14, today Nov 25: the next one is Dec 14.
+    expect(screen.getByText("Next statement").nextElementSibling?.textContent).toBe("Dec 14");
+    expect(screen.getByRole("link", { name: "Set up your card" }).getAttribute("href")).toBe(`/applications/${ID}/setup`);
+  });
+
+  it("goes back to the star list when the saved step says one is not done after all", async () => {
+    server([{ status: 200, body: plan() }]);
+    render(<HomeView state={state} initial="M" detail={{ ...DAYS_SAVED, autopayStatus: "on", spendLimitCents: 10000 }} />);
+    expect(await screen.findByText("2 of 3 lit")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Your first month" })).toBeTruthy();
+  });
+
+  it("reopens a saved spend limit of the student's own on it, not on the suggestion", async () => {
+    server([{ status: 200, body: plan() }]);
+    render(<HomeView state={homeState([{ ...approved, creditLimitCents: 100000 }], computeResult(undefined, listCards()), 0)} initial="M" detail={{ ...NO_DETAIL, spendLimitCents: 10000 }} />);
+    await screen.findByText("1 of 3 lit");
+    expect(screen.getByRole("link", { name: /^Set a spend limit/ }).getAttribute("href")).toBe(
+      `/applications/${ID}/setup/spend-limit/pick?from=home`,
+    );
   });
 
   it("opens the card setup list from the autopay row instead of ticking it (US-10)", async () => {
@@ -300,6 +346,24 @@ describe("Home approved card", () => {
     expect(String(url)).toContain(`/api/v1/applications/${ID}`);
     expect(init?.method?.toUpperCase()).toBe("PATCH");
     expect(JSON.parse(String(init?.body))).toEqual({ creditLimitCents: 125000 });
+  });
+
+  // CI, Nov 26: Edit tapped before the saved stars arrived closed again when
+  // they did, taking the typed limit with it.
+  it("keeps the limit being edited open when the saved stars arrive after Edit", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => (answer = resolve))),
+    );
+    render(<HomeView state={state} initial="M" detail={DAYS_SAVED} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit credit limit" }));
+    fireEvent.change(screen.getByLabelText("Credit limit"), { target: { value: "750" } });
+    await act(async () => answer(Response.json(plan("payment_reminder"))));
+    await screen.findByText("1 of 3 lit");
+    const field = screen.getByLabelText("Credit limit") as HTMLInputElement;
+    expect(field.value).toBe("750");
+    expect(document.activeElement).toBe(field);
   });
 
   it("offers to add a limit when none is saved, and Cancel leaves it", async () => {

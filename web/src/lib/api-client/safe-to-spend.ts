@@ -28,20 +28,44 @@ export async function runOutcome<T>(request: Promise<{ ok: true; data: T } | Api
   return result.ok ? { kind: "ok", data: result.data } : failed(result);
 }
 
-export function createLinkToken() {
-  return runOutcome(apiRequest("post", "/bank-link/link-token"));
+// A Link token: a new bank, or with bankId update mode for that bank.
+export function createLinkToken(bankId?: string) {
+  return runOutcome(apiRequest("post", "/bank-link/link-token", { body: bankId ? { bankId } : {} }));
 }
 
-export function linkBank(publicToken: string) {
-  return runOutcome(apiRequest("post", "/bank-link", { body: { publicToken } }));
+// institutionId: the bank Link says the student picked, so one already linked
+// is refused before Plaid makes a new Item.
+export function linkBank(publicToken: string, institutionId: string | null = null) {
+  return runOutcome(apiRequest("post", "/bank-link", { body: { publicToken, ...(institutionId ? { institutionId } : {}) } }));
 }
 
-export function refreshBank() {
-  return runOutcome(apiRequest("post", "/bank-link/refresh"));
+export type BankFindingsData = ApiData<"/bank-link/findings", "post">;
+
+export function readBankFindings() {
+  return runOutcome(apiRequest("post", "/bank-link/findings"));
 }
 
-export function disconnectBank() {
-  return runOutcome(apiRequest("delete", "/bank-link"));
+// "Looks right" on the reading screen (step 3): the student checked last
+// month's budget.
+export function markBudgetChecked() {
+  return runOutcome(apiRequest("put", "/me/budget-check"));
+}
+
+// Every bank, or with bankId one.
+export function refreshBank(bankId?: string) {
+  return runOutcome(apiRequest("post", "/bank-link/refresh", { body: bankId ? { bankId } : {} }));
+}
+
+// Every bank, or with bankId one.
+export function disconnectBank(bankId?: string) {
+  return bankId
+    ? runOutcome(apiRequest("delete", "/bank-link/banks/{bankId}", { pathParams: { bankId } }))
+    : runOutcome(apiRequest("delete", "/bank-link"));
+}
+
+// "Count this account in safe to spend".
+export function saveAccountCounted(accountId: string, counted: boolean) {
+  return runOutcome(apiRequest("put", "/safe-to-spend/accounts", { body: { accountId, counted } }));
 }
 
 export function saveSafeToSpendAnswers(body: SaveAnswersBody) {

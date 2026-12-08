@@ -1,10 +1,12 @@
 import "server-only";
 
 import type { Student } from "@/lib/api/auth";
-import type { Budget } from "@/lib/api/budget";
+import type { Budget, LineTransactions } from "@/lib/api/budget";
 import type { StoreResult } from "@/lib/plaid/store";
+import type { BillAnswer } from "@/lib/safe-to-spend/compute";
 
 import { CATEGORY_KEYS, type DetailedTotal } from "./categories";
+import { lineTransactions, type MonthTransactionRow } from "./line-transactions";
 import { buildBudgetLines, lastFullMonth, summarize, type LineKey } from "./lines";
 
 // Every read and write behind Your money's This month tab, with the
@@ -12,9 +14,16 @@ import { buildBudgetLines, lastFullMonth, summarize, type LineKey } from "./line
 
 const LINE_KEYS = new Set<string>(["income", ...CATEGORY_KEYS]);
 
-// The budget for the student's last full month. `setAsideCents` comes from
-// their safe-to-spend answers, already read by the page.
-export async function loadBudget(student: Student, setAsideCents: number, now: Date = new Date()): Promise<StoreResult<Budget>> {
+// The budget for the student's last full month. `setAsideCents` and `bills`
+// come from their safe-to-spend answers, already read by the page: the
+// set-aside is the saving line, and a bill the bank did not show is added to
+// its line. Without `bills`, the lines are the bank's and the typed numbers.
+export async function loadBudget(
+  student: Student,
+  setAsideCents: number,
+  now: Date = new Date(),
+  bills: BillAnswer[] = [],
+): Promise<StoreResult<Budget>> {
   const month = lastFullMonth(now);
   const { supabase, studentId } = student;
   // Three months back, so the last full month is in the window whatever the
@@ -50,6 +59,7 @@ export async function loadBudget(student: Student, setAsideCents: number, now: D
     totals,
     typed: typedAmounts,
     setAsideCents,
+    bills,
     hasBankData: incomeRows.length > 0 || detailedRows.length > 0 || ((recent.data ?? []) as unknown[]).length > 0,
   });
   return { ok: true, value: { ...lines, ...summarize(lines) } };
@@ -72,4 +82,15 @@ export async function deleteBudgetLine(student: Student, line: LineKey): Promise
   const { error } = await student.supabase.from("budget_amounts").delete().eq("student_id", student.studentId).eq("line", line);
   if (error) return { ok: false, error };
   return { ok: true, value: null };
+}
+
+// The student's own posted transactions behind one line for one month
+// (my_transactions, 20261204130000_my_transactions.sql), with the student's
+// own session, so the database only ever returns their rows.
+export async function loadLineTransactions(student: Student, month: string, line: LineKey): Promise<StoreResult<LineTransactions>> {
+  const { data, error } = await student.supabase.rpc("my_transactions", { p_month: month });
+  if (error) return { ok: false, error };
+  const transactions = lineTransactions((data ?? []) as MonthTransactionRow[], line);
+  const totalCents = transactions.reduce((sum, row) => sum + row.amountCents, 0);
+  return { ok: true, value: { line, month, totalCents, transactions } };
 }

@@ -6,20 +6,23 @@
 // the page and saved as the same answers Change your answers saves
 // (PUT /safe-to-spend/answers). Disconnect lives on Accounts (E4), not here.
 import Link from "next/link";
+import { BankUpdateNotice } from "@/components/safe-to-spend/bank-update-notice";
+import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
+import { minusMoney, NoneCounted, signedMoney } from "@/components/safe-to-spend/parts";
+import { updatedLabel } from "@/components/safe-to-spend/updated-time";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { amountInput, EditRow, GroupHeading, MoneyHero, MoneyTabs, ReadRow, TotalRow, type SavedAnswers, type SharedAnswers } from "@/components/your-money/parts";
 import { track } from "@/lib/analytics";
 import { parseAmount, refreshBank, saveSafeToSpendAnswers, type SafeToSpendData } from "@/lib/api-client/safe-to-spend";
-import { ordinalDay, YOUR_MONEY_COPY } from "@/lib/budget/copy";
+import { cardNameLine, cardsTotalLine, ordinalDay, YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
 import { BILL_COPY, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
-import { billCents, computeSafeToSpend, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
+import { billTimesDue, computeSafeToSpend, noneCounted, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useNow } from "@/lib/use-now";
 
@@ -32,31 +35,41 @@ function paidBills(bills: BillAnswer[]): BillAnswer[] {
 }
 
 // "Due the 15th" (709:1551, without "You cover it", Ben, Nov 14), and
-// "Your share · due the 15th" for a split bill. A bill whose day has passed
-// this month is out of the sum already: "Due the 12th, done this month". A
-// bill with no due day (tuition) has no line, or just "Your share".
-function billLine(answer: BillAnswer, today: number): string | null {
+// "Your share · due the 15th" for a split bill. The row shows one month's
+// amount, so a bill the sum counts twice or not at all says so. A bill with no
+// due day (tuition) has no line, or just "Your share".
+function billLine(answer: BillAnswer, today: string): string | null {
   const share = answer.coveredBy === "split" ? "Your share" : null;
-  if (answer.dueDay === null) return share;
+  if (answer.dueDay === null) return answer.bill === "groceries" || answer.bill === "car"
+    ? (share ? `${share} · through the month` : "Through the month") : share;
+  // Groceries have no due day: Penny's reading keeps them reserved all month
+  // with day 31 (lib/safe-to-spend/infer.ts), which is not a date to show.
+  if (answer.bill === "groceries" && answer.dueDay === 31) return share ? `${share} · through the month` : "Through the month";
   const day = ordinalDay(answer.dueDay);
-  const done = billCents(answer, today) === 0 ? ", done this month" : "";
-  return share ? `${share} · due ${day}${done}` : `Due ${day}${done}`;
+  const times = billTimesDue(answer, today);
+  const note = times === 0 ? ", after these 30 days" : times > 1 ? ", twice in these 30 days" : "";
+  return share ? `${share} · due ${day}${note}` : `Due ${day}${note}`;
 }
 
-function initialValues(answers: SavedAnswers): Record<FieldKey, string> {
-  const values = { [SET_ASIDE]: amountInput(answers.setAsideCents) } as Record<FieldKey, string>;
-  for (const answer of paidBills(answers.bills)) values[answer.bill] = amountInput(answer.monthlyCents);
-  return values;
+// A field's saved number, as cents.
+function savedCents(answers: SavedAnswers, key: FieldKey): number {
+  return key === SET_ASIDE ? answers.setAsideCents : (answers.bills.find((answer) => answer.bill === key)?.monthlyCents ?? 0);
 }
+
+type Edits = Partial<Record<FieldKey, string>>;
 
 // `shared` holds the bills and savings goal for both tabs (YourMoneyView), so
 // a save finished after the student switched tabs is never lost.
-export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today: number; shared: SharedAnswers }) {
+export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeToSpendData; today: string; shared: SharedAnswers; hasGoal?: boolean }) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const now = useNow();
   const bills = shared.answers.bills;
-  const [values, setValues] = useState(() => initialValues(shared.answers));
+  // Only what the student typed is kept here; every other field shows the
+  // saved number, so a save on This month that lands after the student
+  // switched to this tab shows here too (CI, Dec 3).
+  const [edits, setEdits] = useState<Edits>({});
+  const shown = (key: FieldKey) => edits[key] ?? amountInput(savedCents(shared.answers, key));
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [saving, setSaving] = useState<FieldKey | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -66,37 +79,41 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
     track("your_money_viewed", { tab: "today" });
   }, []);
 
-  // What a field holds, as cents: empty is $0, anything else not an amount is null.
-  const typedIn = (from: Record<FieldKey, string>, key: FieldKey): number | null =>
-    from[key].trim() === "" ? 0 : parseAmount(from[key]);
+  // What the student typed in a field, as cents: empty is $0, anything else
+  // not an amount is null, and so is a field they have not typed in.
+  const typedIn = (from: Edits, key: FieldKey): number | null => {
+    const text = from[key];
+    if (text === undefined) return null;
+    return text.trim() === "" ? 0 : parseAmount(text);
+  };
 
   // The answers with what is typed over `saved`, a field that is not an
-  // amount keeping its saved number.
-  const answersFrom = (from: Record<FieldKey, string>, saved: (key: FieldKey) => number): SavedAnswers => ({
+  // amount, or not typed in, keeping its saved number.
+  const answersFrom = (from: Edits, saved: (key: FieldKey) => number): SavedAnswers => ({
     bills: shared.latest().bills.map((answer) =>
       answer.coveredBy === "me" || answer.coveredBy === "split" ? { ...answer, monthlyCents: typedIn(from, answer.bill) ?? saved(answer.bill) } : answer,
     ),
     setAsideCents: typedIn(from, SET_ASIDE) ?? saved(SET_ASIDE),
   });
   // The saved number, from the copy both tabs share.
-  const savedIn = (key: FieldKey): number => {
-    const saved = shared.latest();
-    return key === SET_ASIDE ? saved.setAsideCents : (saved.bills.find((answer) => answer.bill === key)?.monthlyCents ?? 0);
-  };
+  const savedIn = (key: FieldKey): number => savedCents(shared.latest(), key);
   // The sum as the student types.
-  const sum = computeSafeToSpend({ accounts: data.accounts, ...answersFrom(values, savedIn), today });
+  const current = answersFrom(edits, savedIn);
+  const sum = computeSafeToSpend({ accounts: data.accounts, ...current, today });
 
   // Saves run one after another in the page's queue, each with the fields as
   // they are when it runs, so a quick second edit is never dropped or
   // overwritten by the first.
-  const latest = useRef(values);
+  const latest = useRef(edits);
 
   function setValue(key: FieldKey, value: string) {
     latest.current = { ...latest.current, [key]: value };
-    setValues(latest.current);
+    setEdits(latest.current);
   }
 
   function commit(key: FieldKey) {
+    // Nothing typed in this field: nothing to save.
+    if (latest.current[key] === undefined) return;
     if (typedIn(latest.current, key) === null) {
       setErrors((current) => ({ ...current, [key]: YOUR_MONEY_COPY.invalidAmount }));
       return;
@@ -141,16 +158,19 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
   }
 
   const broken = data.status !== "active";
+  // Which card the balance is, or that it is the total of several.
+  const cards = data.accounts.filter((account) => account.kind === "card");
+  const cardSub = cards.length === 1 ? cardNameLine(cards[0].name, cards[0].mask) : cards.length > 1 ? cardsTotalLine(cards.length) : null;
   const time = (options: Intl.DateTimeFormatOptions) =>
     now && data.refreshedAt ? new Date(data.refreshedAt).toLocaleString("en-US", options) : "";
-  const field = (key: FieldKey, label: string, sub: string | null, fieldLabel: string) => (
+  const field = (key: FieldKey, label: string, sub: ReactNode, fieldLabel: string) => (
     <EditRow
       key={key}
       id={`your-money-${key}`}
       label={label}
       sub={sub}
       fieldLabel={fieldLabel}
-      value={values[key]}
+      value={shown(key)}
       invalid={errors[key] !== undefined}
       error={errors[key]}
       pending={saving === key}
@@ -164,13 +184,19 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
 
   return (
     <>
+      {broken ? null : <BankUpdateNotice updatedAt={data.bankUpdateAt} />}
       <MoneyHero
         label={YOUR_MONEY_COPY.todayLabel}
         amount={broken ? <span className="text-[20px] leading-7">{data.status === "reconnect_needed" ? SAFE_TO_SPEND_COPY.reconnect : SAFE_TO_SPEND_COPY.relink}</span> : moneyAmount(sum.dailyCents)}
         unit={broken ? undefined : " a day"}
-        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : `For the next ${sum.days} days`}
-        right={broken ? null : <span suppressHydrationWarning>{time({ hour: "numeric", minute: "2-digit" }) && `Updated ${time({ hour: "numeric", minute: "2-digit" })}`}</span>}
-      />
+        left={broken ? <Link href={ROUTES.accounts} className="font-semibold underline underline-offset-2 hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white">{data.status === "reconnect_needed" ? "Reconnect your bank" : "Connect again"}</Link> : noneCounted(data.accounts) ? <NoneCounted /> : `For the next ${sum.days} days`}
+        // Home's label: the time when read today, the day when not.
+        right={broken ? null : <span suppressHydrationWarning>{now && data.refreshedAt ? updatedLabel(data.refreshedAt, now) : ""}</span>}
+      >
+        {/* The same sum as the number, as the student types. Closed at $0
+            too: the rows below already show the working open. */}
+        {broken ? null : <HowItAddsUp sum={sum} cardCount={cards.length} bills={current.bills} today={today} openAtZero={false} />}
+      </MoneyHero>
       <MoneyTabs active="today" />
 
       <section aria-labelledby="from-bank" className="flex flex-col gap-2">
@@ -178,7 +204,7 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
         {broken ? <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.lastNumbers}</p> : null}
         <ul aria-labelledby="from-bank" className="flex flex-col gap-2">
           <ReadRow label={YOUR_MONEY_COPY.cash} value={moneyAmount(sum.cashCents)} />
-          <ReadRow label={YOUR_MONEY_COPY.cards} value={minusMoney(sum.cardCents)} />
+          <ReadRow label={cards.length === 1 ? YOUR_MONEY_COPY.card : YOUR_MONEY_COPY.cards} sub={cardSub} value={minusMoney(sum.cardCents)} />
         </ul>
       </section>
 
@@ -188,11 +214,19 @@ export function TodayTab({ data, today, shared }: { data: SafeToSpendData; today
           {paidBills(bills).map((answer) =>
             field(answer.bill, BILL_COPY[answer.bill].label, billLine(answer, today), `${BILL_COPY[answer.bill].label} each month`),
           )}
-          {field(SET_ASIDE, YOUR_MONEY_COPY.setAside, null, YOUR_MONEY_COPY.setAside)}
+          {field(
+            SET_ASIDE,
+            YOUR_MONEY_COPY.setAside,
+            // The way back to the goal behind the set-aside (Pick a goal).
+            <Link href={ROUTES.startGoal} className="font-semibold text-violet underline underline-offset-2 hover:text-violet-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+              {hasGoal ? YOUR_MONEY_COPY.changeGoal : YOUR_MONEY_COPY.setGoal}
+            </Link>,
+            YOUR_MONEY_COPY.setAside,
+          )}
           {/* No line break inside "$4.33 a day" at 320. */}
           <TotalRow label={`Left for ${sum.days} days · ${moneyAmount(sum.dailyCents)}\u00a0a\u00a0day`} value={signedMoney(sum.leftCents)} />
         </ul>
-        {sum.leftCents < 0 ? <p className="text-body-s text-indigo-black">Cards, bills and your savings goal are more than your checking.</p> : null}
+        {sum.leftCents < 0 ? <p className="text-body-s text-indigo-black">Cards, bills and your savings goal are more than your everyday cash.</p> : null}
       </section>
 
       {refreshError ? <ErrorMessage>{refreshError}</ErrorMessage> : null}

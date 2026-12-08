@@ -19,8 +19,9 @@ import {
   saveQuizSchema,
   updateApplicationSchema,
 } from "../src/lib/api/schemas";
-import { budgetLineKeySchema, budgetSchema, saveBudgetLineSchema } from "../src/lib/api/budget";
+import { budgetLineKeySchema, budgetMonthSchema, budgetSchema, lineTransactionsSchema, saveBudgetLineSchema } from "../src/lib/api/budget";
 import { askPennySchema, pennyReplySchema } from "../src/lib/api/penny";
+import { EMAIL_CODE_PATTERN } from "../src/lib/auth/email-code";
 import { planNameSchema, planProgressSchema, planStepNameSchema, planStepSchema } from "../src/lib/api/plans";
 import {
   createReapplyReminderSchema,
@@ -33,10 +34,14 @@ import {
   updateReminderSettingsSchema,
 } from "../src/lib/api/reminders";
 import { privacySettingsSchema, updatePrivacySettingsSchema } from "../src/lib/api/privacy";
+import { acceptGoalPlanSchema, removedGoalSchema, savedGoalSchema, saveGoalSchema } from "../src/lib/api/goals";
 import {
+  accountCountedSchema,
+  bankChoiceSchema,
   createBankLinkSchema,
   linkTokenSchema,
   safeToSpendSchema,
+  bankFindingsSchema,
   saveSafeToSpendAnswersSchema,
 } from "../src/lib/api/safe-to-spend";
 import {
@@ -45,6 +50,7 @@ import {
   passwordSignInSchema,
   passwordSignUpConfirmSchema,
   passwordUpdateSchema,
+  resetLinkSchema,
 } from "../src/lib/api/password";
 
 const registry = new OpenAPIRegistry();
@@ -77,41 +83,55 @@ registry.registerPath({
   responses: { 200: ok(z.strictObject({ status: z.literal("ok"), service: z.literal("cense-api") })), 500: failure("Service unavailable") },
 });
 registry.registerPath({
-  method: "post", path: "/auth/email", operationId: "sendEmailCode", summary: "Send a six-digit email code",
+  method: "post", path: "/auth/email", operationId: "sendEmailCode", summary: "Send an email code (6 digits, or 8 if Supabase is set to 8)",
   request: { body: body(z.strictObject({ email: z.email() })) },
-  responses: { 200: ok(z.strictObject({ status: z.literal("code_sent") })), 400: failure("Invalid email"), 502: failure("Email service unavailable") },
+  responses: { 200: ok(z.strictObject({ status: z.literal("code_sent") })), 400: failure("Invalid email"), 429: failure("Too many codes sent to this email or from this address (rate_limited)"), 502: failure("Email service unavailable") },
 });
 registry.registerPath({
   method: "post", path: "/auth/email/verify", operationId: "verifyEmailCode", summary: "Verify an email code and create a session",
   description: "When this code is what confirms the account, any password set before it is replaced with a random one and other sessions end.",
-  request: { body: body(z.strictObject({ email: z.email(), code: z.string().regex(/^\d{6}$/) })) },
-  responses: { 200: ok(z.strictObject({ status: z.literal("signed_in") })), 400: failure("Invalid request"), 401: failure("Wrong or expired code"), 502: failure("Account could not be secured") },
+  request: { body: body(z.strictObject({ email: z.email(), code: z.string().regex(EMAIL_CODE_PATTERN) })) },
+  responses: { 200: ok(z.strictObject({ status: z.literal("signed_in") })), 400: failure("Invalid request"), 401: failure("Wrong or expired code (invalid_code), or 5 tries on this code since it was sent (code_used_up: send a new code)"), 429: failure("Too many code checks, or too many wrong codes from this address (rate_limited)"), 502: failure("Account could not be secured"), 503: failure("The limits could not be checked (sign_in_busy)") },
 });
 registry.registerPath({
   method: "post", path: "/auth/password/signup", operationId: "signUpWithPassword", summary: "Create an optional password account",
   request: { body: body(passwordCredentialsSchema) },
-  responses: { 200: ok(z.strictObject({ status: z.enum(["signed_in", "check_email"]) })), 400: failure("Invalid request"), 429: failure("Rate limited"), 502: failure("Sign-up unavailable") },
+  responses: { 200: ok(z.strictObject({ status: z.enum(["signed_in", "check_email"]) })), 400: failure("Invalid request"), 429: failure("Too many emails to this address or from this address (rate_limited)"), 502: failure("Sign-up unavailable") },
 });
 registry.registerPath({
   method: "post", path: "/auth/password/signup/confirm", operationId: "confirmPasswordSignUp", summary: "Confirm a password sign-up with the emailed code and set its password",
   description: "Sets the chosen password and ends other sessions only when this code is what confirms the account. An account confirmed earlier keeps its password and sessions, and `passwordChanged` is false.",
   request: { body: body(passwordSignUpConfirmSchema) },
-  responses: { 200: ok(z.strictObject({ status: z.literal("signed_in"), passwordChanged: z.boolean() })), 400: failure("Invalid request"), 401: failure("Wrong or expired code"), 502: failure("Password could not be set") },
+  responses: { 200: ok(z.strictObject({ status: z.literal("signed_in"), passwordChanged: z.boolean() })), 400: failure("Invalid request"), 401: failure("Wrong or expired code (invalid_code), or 5 tries on this code since it was sent (code_used_up: send a new code)"), 429: failure("Too many code checks, or too many wrong codes from this address (rate_limited)"), 502: failure("Password could not be set"), 503: failure("The limits could not be checked (sign_in_busy)") },
 });
 registry.registerPath({
   method: "post", path: "/auth/password/signin", operationId: "signInWithPassword", summary: "Sign in with an existing password",
   request: { body: body(passwordSignInSchema) },
-  responses: { 200: ok(z.strictObject({ status: z.literal("signed_in") })), 400: failure("Invalid request"), 401: failure("Incorrect credentials"), 403: failure("Email not confirmed"), 429: failure("Rate limited") },
+  responses: { 200: ok(z.strictObject({ status: z.literal("signed_in") })), 400: failure("Invalid request"), 401: failure("Incorrect credentials"), 403: failure("Email not confirmed"), 429: failure("Too many tries for this email or from this address (rate_limited)"), 503: failure("The limits could not be checked (sign_in_busy)") },
 });
 registry.registerPath({
   method: "post", path: "/auth/password/reset", operationId: "requestPasswordReset", summary: "Send a password reset email",
   request: { body: body(passwordResetRequestSchema) },
-  responses: { 200: ok(z.strictObject({ status: z.literal("check_email") })), 400: failure("Invalid request"), 502: failure("Email service unavailable") },
+  responses: { 200: ok(z.strictObject({ status: z.literal("check_email") })), 400: failure("Invalid request"), 429: failure("Too many emails to this address or from this address (rate_limited)"), 502: failure("Email service unavailable") },
 });
 registry.registerPath({
-  method: "get", path: "/auth/password/reset/verify", operationId: "verifyPasswordReset", summary: "Verify a password reset link",
+  method: "get", path: "/auth/password/reset/verify", operationId: "openPasswordResetLink", summary: "Forward an older reset link to the confirm screen",
+  description: "Verifies nothing: opening a link never signs anyone in. Redirects to /reset-password/confirm with the same token_hash or code.",
   request: { query: z.object({ token_hash: z.string().optional(), code: z.string().optional() }) },
-  responses: { 303: { description: "Redirect to reset form or request a new link" } },
+  responses: { 303: { description: "Redirect to /reset-password/confirm" } },
+});
+registry.registerPath({
+  method: "post", path: "/auth/password/reset/verify", operationId: "verifyPasswordReset", summary: "Verify a password reset link from the confirm screen's button",
+  description: "Starts the reset session. Refused with 409 `signed_in_as_other` when a different account is signed in in this browser, whose session is left as it was.",
+  request: { body: body(resetLinkSchema) },
+  responses: {
+    200: ok(z.strictObject({ status: z.literal("verified") })),
+    400: failure("Invalid request"),
+    401: failure("Link expired or already used (invalid_link)"),
+    409: failure("Another account is signed in here (signed_in_as_other)"),
+    429: failure("Too many tries from this address (rate_limited)"),
+    503: failure("Could not tell who is signed in here (session_check_failed)"),
+  },
 });
 registry.registerPath({
   method: "post", path: "/auth/password/reset/confirm", operationId: "confirmPasswordReset", summary: "Set a password with an authenticated reset session",
@@ -167,6 +187,38 @@ registry.registerPath({
   responses: { 200: ok(privacySettingsSchema), 400: failure("Invalid setting"), 404: failure("Profile not found"), ...protectedResponses },
 });
 registry.registerPath({
+  method: "put", path: "/me/welcome", operationId: "markWelcomed", summary: "Mark the first sign-in welcome as seen",
+  description: "Saves when the student tapped Let's go on the welcome (profiles.welcomed_at), so sign-in never shows it again. Keeps the first time; a repeat changes nothing.",
+  security: [{ studentSession: [] }],
+  responses: { 204: { description: "Welcome marked as seen" }, 404: failure("Profile not found"), ...protectedResponses },
+});
+registry.registerPath({
+  method: "put", path: "/me/budget-check", operationId: "markBudgetChecked", summary: "Mark last month's budget as checked",
+  description: "Saves when the student tapped Looks right after Penny read their bank (profiles.budget_checked_at), for Home's next step. Each tap saves the latest time.",
+  security: [{ studentSession: [] }],
+  responses: { 204: { description: "Budget marked as checked" }, 404: failure("Profile not found"), ...protectedResponses },
+});
+registry.registerPath({
+  method: "put", path: "/me/goal", operationId: "saveGoal", summary: "Save the student's goal, replacing any they had",
+  description: "The date is optional, from today to 30 years out; left out or null, it is fixed at 6 months from the save. The monthly amount (the amount over the whole months left, rounded up to the cent) is fixed at the save too, and kept when the same amount and date are saved again.",
+  security: [{ studentSession: [] }],
+  request: { body: body(saveGoalSchema) },
+  responses: { 200: ok(savedGoalSchema), 400: failure("Invalid goal"), ...protectedResponses },
+});
+registry.registerPath({
+  method: "post", path: "/me/goal/accept", operationId: "acceptGoalPlan", summary: "Accept the goal's plan: its monthly amount becomes the set-aside",
+  description: "Sends the monthly amount the screen showed. Writes only bank_links.set_aside_cents (through accept_goal_plan()), never the bill answers. 409 plan_changed when the goal was saved again since (the screen reloads the plan), 409 nothing_to_set_aside for a plan that sets nothing aside (Pay off my card), 404 not_found with no goal, 404 not_linked with no bank, 400 too_much past $100,000 a month.",
+  security: [{ studentSession: [] }],
+  request: { body: body(acceptGoalPlanSchema) },
+  responses: { 204: { description: "Plan accepted" }, 400: failure("Invalid amount, or more than a set-aside can be (too_much)"), 404: failure("No goal or no bank linked"), 409: failure("The plan changed, or there is nothing to set aside"), ...protectedResponses },
+});
+registry.registerPath({
+  method: "delete", path: "/me/goal", operationId: "deleteGoal", summary: "Remove the student's goal",
+  description: "Answers 200 whether or not there was one. The set-aside is cleared with it only when it still holds what Accept plan wrote (remove_goal()); one the student changed since stays.",
+  security: [{ studentSession: [] }],
+  responses: { 200: ok(removedGoalSchema), ...protectedResponses },
+});
+registry.registerPath({
   method: "get", path: "/cards", operationId: "listCards", summary: "List curated student cards",
   responses: { 200: ok(z.strictObject({ cards: z.array(cardContract) })), 503: failure("Catalog unavailable") },
 });
@@ -195,7 +247,8 @@ registry.registerPath({
   method: "post", path: "/applications", operationId: "createApplication", summary: "Record a self-reported application or owned card",
   security: [{ studentSession: [] }],
   request: { body: body(createApplicationSchema) },
-  responses: { 201: ok(applicationContract), 400: failure("Invalid application"), 409: failure("Already exists"), ...protectedResponses },
+  description: "409 already_exists when the card is already tracked as applied or approved; 409 limit_reached at the card limit (25 records per student, kept for good).",
+  responses: { 201: ok(applicationContract), 400: failure("Invalid application"), 409: failure("Already exists, or the card limit is reached"), ...protectedResponses },
 });
 registry.registerPath({
   method: "patch", path: "/applications/{id}", operationId: "updateApplication",
@@ -210,6 +263,14 @@ registry.registerPath({
   security: [{ studentSession: [] }],
   request: { params: z.object({ id: z.uuid() }) },
   responses: { 200: ok(applicationDetailContract), 400: failure("Invalid application ID"), 404: failure("Application not found"), ...protectedResponses },
+});
+registry.registerPath({
+  method: "delete", path: "/applications/{id}", operationId: "deleteApplication",
+  summary: "Remove a card the student added themselves, with its reminders and setup steps",
+  description: "Only a card added with I already have a card (source added). Someone else's card answers 404, the same as a missing one. A card applied for through Cense answers 409 not_removable: it is the record of what the issuer decided.",
+  security: [{ studentSession: [] }],
+  request: { params: z.object({ id: z.uuid() }) },
+  responses: { 204: { description: "Removed" }, 400: failure("Invalid application ID"), 404: failure("Application not found"), 409: failure("Applied for through Cense, so not removable"), ...protectedResponses },
 });
 const planStepContract = registry.register("PlanStep", planStepSchema);
 const planParams = z.object({ id: z.uuid(), plan: planNameSchema });
@@ -320,15 +381,19 @@ registry.registerPath({
   request: { body: body(updateReminderSettingsSchema) },
   responses: { 200: ok(reminderSettingsContract), 400: failure("Invalid settings"), 404: failure("Profile not found"), ...protectedResponses },
 });
+// id and clickedAt are null when the click was not recorded.
+const issuerClickContract = registry.register("IssuerClick", z.strictObject({
+  id: z.uuid().nullable(), cardId: z.string(), kind: z.enum(["preapproval", "apply"]),
+  url: z.url(), clickedAt: z.iso.datetime({ offset: true }).nullable(),
+}));
 registry.registerPath({
   method: "post", path: "/issuer-clicks", operationId: "recordIssuerClick", summary: "Record an issuer link click",
+  description: "201 with the saved click. When the click cannot be recorded (at most 50 per student a day, or the database is unavailable), 200 with the same address and a null id and clickedAt: the student still goes to the issuer.",
   security: [{ studentSession: [] }],
   request: { body: body(issuerClickSchema) },
   responses: {
-    201: ok(z.strictObject({
-      id: z.uuid(), cardId: z.string(), kind: z.enum(["preapproval", "apply"]),
-      url: z.url(), clickedAt: z.iso.datetime({ offset: true }),
-    })),
+    201: ok(issuerClickContract),
+    200: ok(issuerClickContract),
     400: failure("Invalid request"), 404: failure("Card not found"),
     409: failure("No preapproval link"), ...protectedResponses,
   },
@@ -357,35 +422,70 @@ registry.registerPath({
 const safeToSpendContract = registry.register("SafeToSpend", safeToSpendSchema);
 const safeToSpendResponses = { 503: failure("Data unavailable or safe to spend off"), 401: failure("Sign-in required") };
 registry.registerPath({
+  method: "post", path: "/bank-link/webhook", operationId: "receiveBankWebhook",
+  summary: "Receive a Plaid-signed bank update; no student session",
+  request: { headers: z.object({ "plaid-verification": z.string() }), body: { content: { "application/json": { schema: z.object({
+    webhook_type: z.string(), webhook_code: z.string(), item_id: z.string(), environment: z.enum(["sandbox", "production"]),
+  }).passthrough() } } } },
+  responses: { 200: { description: "Verified update received", content: { "application/json": { schema: z.object({ received: z.literal(true) }) } } },
+    400: { description: "Invalid payload" }, 401: { description: "Invalid Plaid signature" }, 413: { description: "Body too large" }, 503: { description: "Updates unavailable" } },
+});
+registry.registerPath({
   method: "post", path: "/bank-link/link-token", operationId: "createBankLinkToken",
-  summary: "Create a Plaid Link token: a new bank, or update mode for one that needs a new sign-in",
+  summary: "Create a Plaid Link token: a new bank (the first or another), or update mode for one bank that needs a new sign-in",
+  description: "No body, or no bankId: a new bank. With { bankId }: update mode for that bank, which must need a new sign-in (409 already_linked otherwise, 409 relink_needed when only linking again helps, 404 not_linked when it is not the student's). With PLAID_ENV production, only pilot students get one (403 pilot_only), and a new bank only while their allowance and the pilot's Item budget have room (503 bank_link_full). At most 10 banks (409 bank_limit).",
   security: [{ studentSession: [] }],
-  responses: { 200: ok(registry.register("LinkToken", linkTokenSchema)), 409: failure("Already linked, or link again"), 502: failure("Plaid unreachable"), ...safeToSpendResponses },
+  request: { body: { required: false, ...body(bankChoiceSchema) } },
+  responses: { 200: ok(registry.register("LinkToken", linkTokenSchema)), 400: failure("Invalid bank ID"), 403: failure("Not in the pilot"), 404: failure("That bank is not the student's"), 409: failure("Already linked, link again, or 10 banks already"), 502: failure("Plaid unreachable, or the pilot exchange failed (pilot_link_failed)"), ...safeToSpendResponses, 503: failure("Data unavailable, safe to spend off, or no room for a new bank") },
 });
 registry.registerPath({
   method: "post", path: "/bank-link", operationId: "createBankLink",
-  summary: "Link a bank: exchange Link's public token on the server and read the balances once",
+  summary: "Link a bank, the first or another: exchange Link's public token on the server and read the balances once",
+  description: "A student may link several banks, each one Plaid Item, but never the same bank (Plaid institution) twice: 409 already_linked, before the exchange when institutionId (from Link's onSuccess metadata) names a bank already linked, after it when Plaid's own answer does (the new Item is removed at Plaid). A bank linked before Dec 4 has no institution id saved, so it is named with Plaid's /item/get first: while one cannot be named, every new bank is refused before the slot (502 bank_unavailable, try again; 409 relink_needed when its token cannot be opened or its Item is gone). A new Item Plaid cannot name while another bank is linked is removed at Plaid, and the answer is 502 bank_unavailable. At most 10 banks (409 bank_limit). With PLAID_ENV production, only pilot students may link (403 pilot_only), and each exchange first takes one slot of their allowance and of the pilot's Item budget, never given back (503 bank_link_full when none is left; the public token is not exchanged). A failed exchange after the slot was taken answers 502 pilot_link_failed, since trying again would only meet bank_link_full.",
   security: [{ studentSession: [] }],
   request: { body: body(createBankLinkSchema) },
-  responses: { 201: ok(safeToSpendContract), 400: failure("Invalid or expired public token"), 409: failure("Already linked"), 502: failure("Plaid unreachable"), ...safeToSpendResponses },
+  responses: { 201: ok(safeToSpendContract), 400: failure("Invalid or expired public token"), 403: failure("Not in the pilot"), 409: failure("That bank is already linked, 10 banks already, or an older bank must be linked again first"), 502: failure("Plaid unreachable or could not name a bank (try again), or the pilot exchange failed (pilot_link_failed)"), ...safeToSpendResponses, 503: failure("Data unavailable, safe to spend off, or no room for a new bank") },
 });
 registry.registerPath({
   method: "delete", path: "/bank-link", operationId: "deleteBankLink",
-  summary: "Disconnect: remove the Item at Plaid, then delete the token, balances and answers",
+  summary: "Disconnect every bank: delete the tokens, balances, transactions and answers now; an Item Plaid did not remove is queued and removed at Plaid later",
   security: [{ studentSession: [] }],
-  responses: { 204: { description: "Disconnected" }, 404: failure("No bank linked"), 502: failure("Plaid unreachable; nothing changed"), ...safeToSpendResponses },
+  responses: { 204: { description: "Disconnected, even while Plaid is down" }, 404: failure("No bank linked"), 429: failure("An Item would be queued and 3 already wait for removal at Plaid; nothing changed"), 502: failure("Plaid unreachable on a database without disconnect_bank_link; nothing changed"), ...safeToSpendResponses },
+});
+registry.registerPath({
+  method: "delete", path: "/bank-link/banks/{bankId}", operationId: "deleteBank",
+  summary: "Disconnect one bank: its token, balances, transactions and its accounts' choices now; the answers stay while another bank is linked",
+  description: "As DELETE /bank-link, for one of the student's banks. The last bank takes the answers with it.",
+  security: [{ studentSession: [] }],
+  request: { params: z.object({ bankId: z.uuid() }) },
+  responses: { 204: { description: "Disconnected, even while Plaid is down" }, 400: failure("Invalid bank ID"), 404: failure("That bank is not the student's"), 429: failure("An Item would be queued and 3 already wait for removal at Plaid; nothing changed"), ...safeToSpendResponses },
 });
 registry.registerPath({
   method: "post", path: "/bank-link/refresh", operationId: "refreshBankLink",
-  summary: "Read the balances from Plaid again",
+  summary: "Read the balances from Plaid again: every bank, or with { bankId } one",
+  description: "Each bank's trouble is saved on that bank and the others are still read. 200 when at least one bank was read (a bank whose save failed then counts as unreachable); otherwise the trouble the student can act on first, whichever bank has it: 409 relink_needed, then 409 reconnect_needed, then 404 not_linked, then 503 data_unavailable, then 502 bank_unavailable.",
   security: [{ studentSession: [] }],
-  responses: { 200: ok(safeToSpendContract), 404: failure("No bank linked"), 409: failure("Reconnect or link again"), 502: failure("Plaid unreachable"), ...safeToSpendResponses },
+  request: { body: { required: false, ...body(bankChoiceSchema) } },
+  responses: { 200: ok(safeToSpendContract), 400: failure("Invalid bank ID"), 404: failure("No bank linked"), 409: failure("Reconnect or link again"), 502: failure("Plaid unreachable"), ...safeToSpendResponses },
+});
+registry.registerPath({
+  method: "post", path: "/bank-link/findings", operationId: "readBankFindings",
+  summary: "What the linked bank already shows: pay, family money and bills, filling the setup answers the first time, and last month's budget",
+  security: [{ studentSession: [] }],
+  responses: { 200: ok(bankFindingsSchema), 404: failure("No bank linked"), ...safeToSpendResponses },
 });
 registry.registerPath({
   method: "get", path: "/safe-to-spend", operationId: "getSafeToSpend",
   summary: "Read safe to spend as last read: balances, answers and each step of the sum",
   security: [{ studentSession: [] }],
   responses: { 200: ok(safeToSpendContract), 404: failure("No bank linked"), ...safeToSpendResponses },
+});
+registry.registerPath({
+  method: "put", path: "/safe-to-spend/accounts", operationId: "saveAccountCounted",
+  summary: "Count this account in safe to spend, or not: the student's choice for one account that is not a card",
+  security: [{ studentSession: [] }],
+  request: { body: body(accountCountedSchema) },
+  responses: { 200: ok(safeToSpendContract), 400: failure("Invalid choice"), 404: failure("No such account, a card, or no bank linked"), ...safeToSpendResponses },
 });
 registry.registerPath({
   method: "put", path: "/safe-to-spend/answers", operationId: "saveSafeToSpendAnswers",
@@ -417,6 +517,15 @@ registry.registerPath({
   security: [{ studentSession: [] }],
   request: { params: z.object({ line: budgetLineKeySchema }) },
   responses: { 200: ok(budgetContract), 400: failure("Unknown line"), 404: failure("No bank linked"), ...safeToSpendResponses },
+});
+
+registry.registerPath({
+  method: "get", path: "/budget/lines/{line}/transactions/{month}", operationId: "getLineTransactions",
+  summary: "Read the student's own posted transactions behind one line of the budget for one month",
+  description: "Opened only when the student taps Income or a spending line (D44). The amounts add up to the line's bank number for that month: the same rules as the totals (plaid.is_income, plaid.is_spending). Date, name and amount only; never a transaction or account id.",
+  security: [{ studentSession: [] }],
+  request: { params: z.object({ line: budgetLineKeySchema, month: budgetMonthSchema }) },
+  responses: { 200: ok(registry.register("LineTransactions", lineTransactionsSchema)), 400: failure("Unknown line or month"), 404: failure("No bank linked"), ...safeToSpendResponses },
 });
 
 // Left out on purpose: GET /cron/reminders (Vercel Cron) and

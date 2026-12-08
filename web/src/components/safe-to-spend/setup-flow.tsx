@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 
-import { answerCardClass } from "@/components/quiz/quiz-screen";
 import { BACK_CONTROL } from "@/components/ui/app-header";
 import { Button } from "@/components/ui/button";
+import { legacyCard } from "@/components/legacy/answer-card";
+import { ChoiceCard } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { ProgressBar } from "@/components/ui/progress-bar";
-import { SelectionMark } from "@/components/ui/selection-mark";
 import { TextField } from "@/components/ui/text-field";
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE } from "@/lib/analytics";
 import {
   parseAmount,
@@ -50,7 +51,8 @@ const needsDueDay = (bill: Bill, coveredBy: CoveredBy | null) => paysPart(covere
 function problem(bill: Bill, { coveredBy, amount, dueDay }: BillDraft): "pick" | "amount" | "day" | null {
   if (coveredBy === null) return "pick";
   if (paysPart(coveredBy) && parseAmount(amount) === null) return "amount";
-  if (needsDueDay(bill, coveredBy) && parseDay(dueDay) === null) return "day";
+  const optional = bill === "groceries" || bill === "car";
+  if (needsDueDay(bill, coveredBy) && (!optional || dueDay.trim() !== "") && parseDay(dueDay) === null) return "day";
   return null;
 }
 
@@ -74,12 +76,15 @@ export function SetupFlow({
   savedBills,
   savedSetAsideCents,
   answered,
+  fromAccount = false,
 }: {
   step: number;
   savedBills: BillAnswer[];
   savedSetAsideCents: number;
   // True when the student is changing answers saved before.
   answered: boolean;
+  // Opened from Profile's Budget answers row: Back and Save return there.
+  fromAccount?: boolean;
 }) {
   const router = useRouter();
   const isMounted = useIsMounted();
@@ -100,7 +105,8 @@ export function SetupFlow({
   const [error, setError] = useState<FieldError | null>(null);
   const [pending, setPending] = useState(false);
 
-  const backHref = step === 1 ? (answered ? ROUTES.safeToSpend : ROUTES.home) : safeToSpendSetupPath(step - 1);
+  const firstBack = fromAccount ? ROUTES.settings : answered ? ROUTES.safeToSpend : ROUTES.home;
+  const backHref = step === 1 ? firstBack : safeToSpendSetupPath(step - 1, fromAccount);
   const stepError = error?.step === step ? error : null;
 
   // Steps replace one another in history, so Back from wherever the questions
@@ -108,7 +114,7 @@ export function SetupFlow({
   // arrow steps through them.
   function goTo(next: number) {
     setError(null);
-    router.replace(safeToSpendSetupPath(next));
+    router.replace(safeToSpendSetupPath(next, fromAccount));
   }
 
   function continueFromBill(event: FormEvent) {
@@ -161,14 +167,16 @@ export function SetupFlow({
     });
     if (!isMounted()) return;
     if (result.kind === "ok") {
-      // Home, where the number now shows. Replace, so Back does not reopen this step.
-      router.replace(ROUTES.home);
+      // Home, where the number now shows, or back to Profile when opened from
+      // there. Replace, so Back does not reopen this step.
+      router.replace(fromAccount ? ROUTES.settings : ROUTES.home);
       router.refresh();
       return;
     }
     setPending(false);
     if (result.kind === "signed-out") {
-      router.replace(signInPath(ROUTES.safeToSpendSetup));
+      // Back to the questions after signing in, still from Profile if they were.
+      router.replace(signInPath(safeToSpendSetupPath(1, fromAccount)));
       return;
     }
     setError({ step, text: result.message });
@@ -179,7 +187,7 @@ export function SetupFlow({
       <div className="flex w-full max-w-phone flex-col">
         <StepHeader
           href={backHref}
-          label={step === 1 ? (answered ? "Your money" : "Home") : "the last question"}
+          label={step === 1 ? (fromAccount ? "Profile" : answered ? "Your money" : "Home") : "the last question"}
           step={step}
           total={BILLS.length + 1}
         />
@@ -209,15 +217,16 @@ export function SetupFlow({
                 value={setAside}
                 onChange={(event) => {
                   setError(null);
-                  setSetAside(event.target.value);
+                  setSetAside(typedAmount(event));
                 }}
                 error={stepError?.field === "amount" ? stepError.text : undefined}
                 disabled={pending}
               />
               <div className="flex-1" />
               {stepError && !stepError.field ? <ErrorMessage>{stepError.text}</ErrorMessage> : null}
+              {/* Says where it goes: from Profile it returns to Profile. */}
               <Button type="submit" pending={pending}>
-                See safe to spend
+                {fromAccount ? "Save" : "See safe to spend"}
               </Button>
             </form>
           )}
@@ -276,16 +285,15 @@ function BillStep({
         {COVERED_BY.map((coveredBy) => {
           const selected = answer.coveredBy === coveredBy;
           return (
-            <button
+            <ChoiceCard
               key={coveredBy}
-              type="button"
+              state={selected ? "selected" : "default"}
               aria-pressed={selected}
               onClick={() => onChange({ coveredBy })}
-              className={cn(answerCardClass, "min-h-14 rounded-[18px]")}
+              legacyClassName={legacyCard.whoCovers}
             >
-              <span className="flex-1">{COVERED_BY_LABELS[coveredBy]}</span>
-              <SelectionMark selected={selected} />
-            </button>
+              {COVERED_BY_LABELS[coveredBy]}
+            </ChoiceCard>
           );
         })}
       </div>
@@ -298,17 +306,17 @@ function BillStep({
           autoComplete="off"
           placeholder="$0"
           value={answer.amount}
-          onChange={(event) => onChange({ amount: event.target.value })}
+          onChange={(event) => onChange({ amount: typedAmount(event) })}
           error={error?.field === "amount" ? error.text : undefined}
         />
       ) : null}
       {needsDueDay(bill, answer.coveredBy) ? (
         <TextField
-          label={DUE_DAY_LABEL}
+          label={bill === "groceries" || bill === "car" ? `${DUE_DAY_LABEL} (optional)` : DUE_DAY_LABEL}
           inputMode="numeric"
           autoComplete="off"
           maxLength={2}
-          placeholder="1 to 31"
+          placeholder={bill === "groceries" || bill === "car" ? "Blank if spread through the month" : "1 to 31"}
           value={answer.dueDay}
           onChange={(event) => onChange({ dueDay: event.target.value })}
           error={error?.field === "day" ? error.text : undefined}

@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a six-digit email code */
+        /** Send an email code (6 digits, or 8 if Supabase is set to 8) */
         post: operations["sendEmailCode"];
         delete?: never;
         options?: never;
@@ -136,10 +136,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Verify a password reset link */
-        get: operations["verifyPasswordReset"];
+        /**
+         * Forward an older reset link to the confirm screen
+         * @description Verifies nothing: opening a link never signs anyone in. Redirects to /reset-password/confirm with the same token_hash or code.
+         */
+        get: operations["openPasswordResetLink"];
         put?: never;
-        post?: never;
+        /**
+         * Verify a password reset link from the confirm screen's button
+         * @description Starts the reset session. Refused with 409 `signed_in_as_other` when a different account is signed in in this browser, whose session is left as it was.
+         */
+        post: operations["verifyPasswordReset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -270,6 +277,90 @@ export interface paths {
         patch: operations["updatePrivacySettings"];
         trace?: never;
     };
+    "/me/welcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark the first sign-in welcome as seen
+         * @description Saves when the student tapped Let's go on the welcome (profiles.welcomed_at), so sign-in never shows it again. Keeps the first time; a repeat changes nothing.
+         */
+        put: operations["markWelcomed"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/budget-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark last month's budget as checked
+         * @description Saves when the student tapped Looks right after Penny read their bank (profiles.budget_checked_at), for Home's next step. Each tap saves the latest time.
+         */
+        put: operations["markBudgetChecked"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/goal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the student's goal, replacing any they had
+         * @description The date is optional, from today to 30 years out; left out or null, it is fixed at 6 months from the save. The monthly amount (the amount over the whole months left, rounded up to the cent) is fixed at the save too, and kept when the same amount and date are saved again.
+         */
+        put: operations["saveGoal"];
+        post?: never;
+        /**
+         * Remove the student's goal
+         * @description Answers 200 whether or not there was one. The set-aside is cleared with it only when it still holds what Accept plan wrote (remove_goal()); one the student changed since stays.
+         */
+        delete: operations["deleteGoal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/goal/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept the goal's plan: its monthly amount becomes the set-aside
+         * @description Sends the monthly amount the screen showed. Writes only bank_links.set_aside_cents (through accept_goal_plan()), never the bill answers. 409 plan_changed when the goal was saved again since (the screen reloads the plan), 409 nothing_to_set_aside for a plan that sets nothing aside (Pay off my card), 404 not_found with no goal, 404 not_linked with no bank, 400 too_much past $100,000 a month.
+         */
+        post: operations["acceptGoalPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cards": {
         parameters: {
             query?: never;
@@ -332,7 +423,10 @@ export interface paths {
         /** List application status records */
         get: operations["listApplications"];
         put?: never;
-        /** Record a self-reported application or owned card */
+        /**
+         * Record a self-reported application or owned card
+         * @description 409 already_exists when the card is already tracked as applied or approved; 409 limit_reached at the card limit (25 records per student, kept for good).
+         */
         post: operations["createApplication"];
         delete?: never;
         options?: never;
@@ -351,7 +445,11 @@ export interface paths {
         get: operations["getApplication"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Remove a card the student added themselves, with its reminders and setup steps
+         * @description Only a card added with I already have a card (source added). Someone else's card answers 404, the same as a missing one. A card applied for through Cense answers 409 not_removable: it is the record of what the issuer decided.
+         */
+        delete: operations["deleteApplication"];
         options?: never;
         head?: never;
         /**
@@ -538,7 +636,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record an issuer link click */
+        /**
+         * Record an issuer link click
+         * @description 201 with the saved click. When the click cannot be recorded (at most 50 per student a day, or the database is unavailable), 200 with the same address and a null id and clickedAt: the student still goes to the issuer.
+         */
         post: operations["recordIssuerClick"];
         delete?: never;
         options?: never;
@@ -583,6 +684,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bank-link/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receive a Plaid-signed bank update; no student session */
+        post: operations["receiveBankWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bank-link/link-token": {
         parameters: {
             query?: never;
@@ -592,7 +710,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a Plaid Link token: a new bank, or update mode for one that needs a new sign-in */
+        /**
+         * Create a Plaid Link token: a new bank (the first or another), or update mode for one bank that needs a new sign-in
+         * @description No body, or no bankId: a new bank. With { bankId }: update mode for that bank, which must need a new sign-in (409 already_linked otherwise, 409 relink_needed when only linking again helps, 404 not_linked when it is not the student's). With PLAID_ENV production, only pilot students get one (403 pilot_only), and a new bank only while their allowance and the pilot's Item budget have room (503 bank_link_full). At most 10 banks (409 bank_limit).
+         */
         post: operations["createBankLinkToken"];
         delete?: never;
         options?: never;
@@ -609,10 +730,33 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Link a bank: exchange Link's public token on the server and read the balances once */
+        /**
+         * Link a bank, the first or another: exchange Link's public token on the server and read the balances once
+         * @description A student may link several banks, each one Plaid Item, but never the same bank (Plaid institution) twice: 409 already_linked, before the exchange when institutionId (from Link's onSuccess metadata) names a bank already linked, after it when Plaid's own answer does (the new Item is removed at Plaid). A bank linked before Dec 4 has no institution id saved, so it is named with Plaid's /item/get first: while one cannot be named, every new bank is refused before the slot (502 bank_unavailable, try again; 409 relink_needed when its token cannot be opened or its Item is gone). A new Item Plaid cannot name while another bank is linked is removed at Plaid, and the answer is 502 bank_unavailable. At most 10 banks (409 bank_limit). With PLAID_ENV production, only pilot students may link (403 pilot_only), and each exchange first takes one slot of their allowance and of the pilot's Item budget, never given back (503 bank_link_full when none is left; the public token is not exchanged). A failed exchange after the slot was taken answers 502 pilot_link_failed, since trying again would only meet bank_link_full.
+         */
         post: operations["createBankLink"];
-        /** Disconnect: remove the Item at Plaid, then delete the token, balances and answers */
+        /** Disconnect every bank: delete the tokens, balances, transactions and answers now; an Item Plaid did not remove is queued and removed at Plaid later */
         delete: operations["deleteBankLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bank-link/banks/{bankId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect one bank: its token, balances, transactions and its accounts' choices now; the answers stay while another bank is linked
+         * @description As DELETE /bank-link, for one of the student's banks. The last bank takes the answers with it.
+         */
+        delete: operations["deleteBank"];
         options?: never;
         head?: never;
         patch?: never;
@@ -627,8 +771,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read the balances from Plaid again */
+        /**
+         * Read the balances from Plaid again: every bank, or with { bankId } one
+         * @description Each bank's trouble is saved on that bank and the others are still read. 200 when at least one bank was read (a bank whose save failed then counts as unreachable); otherwise the trouble the student can act on first, whichever bank has it: 409 relink_needed, then 409 reconnect_needed, then 404 not_linked, then 503 data_unavailable, then 502 bank_unavailable.
+         */
         post: operations["refreshBankLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bank-link/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What the linked bank already shows: pay, family money and bills, filling the setup answers the first time, and last month's budget */
+        post: operations["readBankFindings"];
         delete?: never;
         options?: never;
         head?: never;
@@ -645,6 +809,23 @@ export interface paths {
         /** Read safe to spend as last read: balances, answers and each step of the sum */
         get: operations["getSafeToSpend"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/safe-to-spend/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Count this account in safe to spend, or not: the student's choice for one account that is not a card */
+        put: operations["saveAccountCounted"];
         post?: never;
         delete?: never;
         options?: never;
@@ -699,6 +880,26 @@ export interface paths {
         post?: never;
         /** Go back to the bank's number for one line: delete the student's own */
         delete: operations["deleteBudgetLine"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/budget/lines/{line}/transactions/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the student's own posted transactions behind one line of the budget for one month
+         * @description Opened only when the student taps Income or a spending line (D44). The amounts add up to the line's bank number for that month: the same rules as the totals (plaid.is_income, plaid.is_spending). Date, name and amount only; never a transaction or account id.
+         */
+        get: operations["getLineTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -860,7 +1061,7 @@ export interface components {
             /** Format: uuid */
             applicationId: string;
             /** @enum {string} */
-            kind: "statement_closing" | "payment_due" | "check_autopay" | "reapply";
+            kind: "statement_closing" | "payment_due" | "check_autopay" | "reapply" | "heard_back" | "letter_check";
             /** Format: date */
             occurrence: string;
             /** Format: date */
@@ -887,6 +1088,7 @@ export interface components {
             statementClosing: boolean;
             paymentDue: boolean;
             checkAutopay: boolean;
+            applicationUpdates: boolean;
         };
         SavedReapplyReminder: {
             /** Format: uuid */
@@ -894,7 +1096,7 @@ export interface components {
             /** Format: uuid */
             applicationId: string;
             /** @enum {string} */
-            kind: "statement_closing" | "payment_due" | "check_autopay" | "reapply";
+            kind: "statement_closing" | "payment_due" | "check_autopay" | "reapply" | "heard_back" | "letter_check";
             /** Format: date */
             occurrence: string;
             /** Format: date */
@@ -924,6 +1126,17 @@ export interface components {
         };
         MarkRemindersRead: {
             marked: number;
+        };
+        IssuerClick: {
+            /** Format: uuid */
+            id: string | null;
+            cardId: string;
+            /** @enum {string} */
+            kind: "preapproval" | "apply";
+            /** Format: uri */
+            url: string;
+            /** Format: date-time */
+            clickedAt: string | null;
         };
         PennyReply: {
             /** @enum {string} */
@@ -960,6 +1173,9 @@ export interface components {
             /** Format: date-time */
             refreshedAt: string | null;
             answered: boolean;
+            /** Format: date-time */
+            bankUpdateAt?: string | null;
+            banks: components["schemas"]["Bank"][];
             accounts: components["schemas"]["BankAccount"][];
             bills: {
                 /** @enum {string} */
@@ -967,6 +1183,7 @@ export interface components {
                 /** @enum {string} */
                 coveredBy: "me" | "family" | "split" | "none";
                 monthlyCents: number | null;
+                /** @description Monthly payment day; null for tuition, continuous groceries/car spending, or bills the student does not pay. */
                 dueDay: number | null;
             }[];
             setAsideCents: number;
@@ -978,15 +1195,35 @@ export interface components {
             days: 30;
             dailyCents: number;
         };
+        Bank: {
+            /** Format: uuid */
+            id: string;
+            institutionName: string;
+            /** @enum {string} */
+            status: "active" | "reconnect_needed" | "relink_needed";
+            /** Format: date-time */
+            linkedAt: string;
+            /** Format: date-time */
+            refreshedAt: string | null;
+            /** Format: date-time */
+            bankUpdateAt: string | null;
+        };
         BankAccount: {
+            /** Format: uuid */
+            bankId: string;
+            accountId: string | null;
             name: string;
             mask: string | null;
             /** @enum {string} */
             kind: "cash" | "card" | "other";
+            subtype: string | null;
             balanceCents: number;
+            counted: boolean | null;
         };
         LinkToken: {
             linkToken: string;
+            /** Format: uuid */
+            studentId: string;
             /** Format: date-time */
             expiration: string;
             /** @enum {string} */
@@ -1012,8 +1249,73 @@ export interface components {
             amountCents: number;
             bankCents: number | null;
             typed: boolean;
+            answers: {
+                /** @enum {string} */
+                bill: "rent" | "phone" | "tuition" | "groceries" | "car";
+                amountCents: number;
+                seenCents: number;
+                sentCents: number;
+            }[];
             /** @enum {string|null} */
             recurrence: "recurring" | "variable" | null;
+        };
+        LineTransactions: {
+            /** @enum {string} */
+            line: "income" | "rent_and_bills" | "groceries" | "transportation" | "school_supplies" | "health" | "student_loans" | "eating_out" | "entertainment" | "subscriptions" | "shopping_and_personal_care" | "travel" | "other";
+            /** Format: date */
+            month: string;
+            totalCents: number;
+            transactions: {
+                /** Format: date */
+                postedOn: string;
+                name: string;
+                amountCents: number;
+            }[];
+        };
+        SavedGoal: {
+            goal: components["schemas"]["Goal"];
+        };
+        Goal: {
+            /** @enum {string} */
+            preset: "emergency_fund" | "pay_off_card" | "trip" | "car" | "home" | "other";
+            name: string;
+            amountCents: number;
+            /** Format: date */
+            targetDate: string;
+            dateChosen: boolean;
+            monthlyCents: number;
+            acceptedMonthlyCents: number | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SaveGoal: {
+            /** @enum {string} */
+            preset: "emergency_fund" | "pay_off_card" | "trip" | "car" | "home" | "other";
+            name?: string;
+            amountCents: number;
+            /** Format: date */
+            targetDate?: string | null;
+        };
+        AcceptGoalPlan: {
+            monthlyCents: number;
+        };
+        RemovedGoal: {
+            setAsideCleared: boolean;
+        };
+        BankFindings: {
+            findings: components["schemas"]["BankFinding"][];
+            answeredFromBank: boolean;
+            enoughHistory: boolean;
+            safeToSpend: components["schemas"]["SafeToSpend"];
+            lastMonth: components["schemas"]["Budget"] | null;
+        };
+        BankFinding: {
+            key: string;
+            /** @enum {string} */
+            kind: "income" | "family" | "rent" | "phone" | "tuition" | "groceries" | "car";
+            title: string;
+            detail: string;
+            found: boolean;
         };
     };
     responses: never;
@@ -1095,6 +1397,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Too many codes sent to this email or from this address (rate_limited) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Email service unavailable */
             502: {
                 headers: {
@@ -1144,8 +1455,17 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Wrong or expired code */
+            /** @description Wrong or expired code (invalid_code), or 5 tries on this code since it was sent (code_used_up: send a new code) */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too many code checks, or too many wrong codes from this address (rate_limited) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1155,6 +1475,15 @@ export interface operations {
             };
             /** @description Account could not be secured */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The limits could not be checked (sign_in_busy) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1202,7 +1531,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Rate limited */
+            /** @description Too many emails to this address or from this address (rate_limited) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1262,8 +1591,17 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Wrong or expired code */
+            /** @description Wrong or expired code (invalid_code), or 5 tries on this code since it was sent (code_used_up: send a new code) */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too many code checks, or too many wrong codes from this address (rate_limited) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1273,6 +1611,15 @@ export interface operations {
             };
             /** @description Password could not be set */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The limits could not be checked (sign_in_busy) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1338,8 +1685,17 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Rate limited */
+            /** @description Too many tries for this email or from this address (rate_limited) */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The limits could not be checked (sign_in_busy) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1386,6 +1742,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description Too many emails to this address or from this address (rate_limited) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Email service unavailable */
             502: {
                 headers: {
@@ -1397,7 +1762,7 @@ export interface operations {
             };
         };
     };
-    verifyPasswordReset: {
+    openPasswordResetLink: {
         parameters: {
             query?: {
                 token_hash?: string;
@@ -1409,12 +1774,88 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirect to reset form or request a new link */
+            /** @description Redirect to /reset-password/confirm */
             303: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    verifyPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    tokenHash: string;
+                } | {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "verified";
+                    };
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Link expired or already used (invalid_link) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Another account is signed in here (signed_in_as_other) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too many tries from this address (rate_limited) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Could not tell who is signed in here (session_check_failed) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
         };
     };
@@ -1788,6 +2229,252 @@ export interface operations {
             };
         };
     };
+    markWelcomed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Welcome marked as seen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    markBudgetChecked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Budget marked as checked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    saveGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SaveGoal"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedGoal"];
+                };
+            };
+            /** @description Invalid goal */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deleteGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedGoal"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    acceptGoalPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AcceptGoalPlan"];
+            };
+        };
+        responses: {
+            /** @description Plan accepted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid amount, or more than a set-aside can be (too_much) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No goal or no bank linked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The plan changed, or there is nothing to set aside */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     listCards: {
         parameters: {
             query?: never;
@@ -2042,7 +2729,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Already exists */
+            /** @description Already exists, or the card limit is reached */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2102,6 +2789,71 @@ export interface operations {
             };
             /** @description Application not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deleteApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid application ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Application not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Applied for through Cense, so not removable */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2888,6 +3640,7 @@ export interface operations {
                     statementClosing?: boolean;
                     paymentDue?: boolean;
                     checkAutopay?: boolean;
+                    applicationUpdates?: boolean;
                 };
             };
         };
@@ -2957,22 +3710,21 @@ export interface operations {
         };
         responses: {
             /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuerClick"];
+                };
+            };
+            /** @description Success */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        /** Format: uuid */
-                        id: string;
-                        cardId: string;
-                        /** @enum {string} */
-                        kind: "preapproval" | "apply";
-                        /** Format: uri */
-                        url: string;
-                        /** Format: date-time */
-                        clickedAt: string;
-                    };
+                    "application/json": components["schemas"]["IssuerClick"];
                 };
             };
             /** @description Invalid request */
@@ -3131,6 +3883,71 @@ export interface operations {
             };
         };
     };
+    receiveBankWebhook: {
+        parameters: {
+            query?: never;
+            header: {
+                "plaid-verification": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    webhook_type: string;
+                    webhook_code: string;
+                    item_id: string;
+                    /** @enum {string} */
+                    environment: "sandbox" | "production";
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Verified update received */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        received: true;
+                    };
+                };
+            };
+            /** @description Invalid payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid Plaid signature */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Updates unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     createBankLinkToken: {
         parameters: {
             query?: never;
@@ -3138,7 +3955,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    bankId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Success */
             200: {
@@ -3147,6 +3971,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkToken"];
+                };
+            };
+            /** @description Invalid bank ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Sign-in required */
@@ -3158,7 +3991,25 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Already linked, or link again */
+            /** @description Not in the pilot */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description That bank is not the student's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Already linked, link again, or 10 banks already */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3167,7 +4018,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Plaid unreachable */
+            /** @description Plaid unreachable, or the pilot exchange failed (pilot_link_failed) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -3176,7 +4027,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Data unavailable or safe to spend off */
+            /** @description Data unavailable, safe to spend off, or no room for a new bank */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3198,6 +4049,7 @@ export interface operations {
             content: {
                 "application/json": {
                     publicToken: string;
+                    institutionId?: string | null;
                 };
             };
         };
@@ -3229,7 +4081,16 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Already linked */
+            /** @description Not in the pilot */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description That bank is already linked, 10 banks already, or an older bank must be linked again first */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3238,7 +4099,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Plaid unreachable */
+            /** @description Plaid unreachable or could not name a bank (try again), or the pilot exchange failed (pilot_link_failed) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -3247,7 +4108,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Data unavailable or safe to spend off */
+            /** @description Data unavailable, safe to spend off, or no room for a new bank */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3267,7 +4128,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Disconnected */
+            /** @description Disconnected, even while Plaid is down */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3292,8 +4153,82 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Plaid unreachable; nothing changed */
+            /** @description An Item would be queued and 3 already wait for removal at Plaid; nothing changed */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Plaid unreachable on a database without disconnect_bank_link; nothing changed */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deleteBank: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bankId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected, even while Plaid is down */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid bank ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description That bank is not the student's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description An Item would be queued and 3 already wait for removal at Plaid; nothing changed */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3319,7 +4254,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    bankId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Success */
             200: {
@@ -3328,6 +4270,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+            /** @description Invalid bank ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Sign-in required */
@@ -3359,6 +4310,53 @@ export interface operations {
             };
             /** @description Plaid unreachable */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    readBankFindings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankFindings"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No bank linked */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3424,6 +4422,69 @@ export interface operations {
             };
         };
     };
+    saveAccountCounted: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    accountId: string;
+                    counted: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafeToSpend"];
+                };
+            };
+            /** @description Invalid choice */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such account, a card, or no bank linked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     saveSafeToSpendAnswers: {
         parameters: {
             query?: never;
@@ -3440,6 +4501,7 @@ export interface operations {
                         /** @enum {string} */
                         coveredBy: "me" | "family" | "split" | "none";
                         monthlyCents: number | null;
+                        /** @description Monthly payment day; null for tuition, continuous groceries/car spending, or bills the student does not pay. */
                         dueDay: number | null;
                     }[];
                     setAsideCents: number;
@@ -3626,6 +4688,65 @@ export interface operations {
                 };
             };
             /** @description Unknown line */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No bank linked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    getLineTransactions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                line: "income" | "rent_and_bills" | "groceries" | "transportation" | "school_supplies" | "health" | "student_loans" | "eating_out" | "entertainment" | "subscriptions" | "shopping_and_personal_care" | "travel" | "other";
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineTransactions"];
+                };
+            };
+            /** @description Unknown line or month */
             400: {
                 headers: {
                     [name: string]: unknown;

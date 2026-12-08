@@ -7,9 +7,9 @@ import { TrackedLink } from "@/components/analytics/tracked-link";
 import { DeniedLayout } from "@/components/denied/denied-layout";
 import { Mascot } from "@/components/mascot/mascot";
 import { Button } from "@/components/ui/button";
-import { choiceRowClass } from "@/components/ui/choice-row";
+import { legacyCard } from "@/components/legacy/answer-card";
+import { ChoiceCard, choiceCardClass } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
-import { SelectionMark } from "@/components/ui/selection-mark";
 import { SENSITIVE, track } from "@/lib/analytics";
 import { DENIAL_NOTE_MAX, saveDenialReason, type DenialReason } from "@/lib/api-client/denial-reason";
 import { useIsMounted } from "@/lib/use-is-mounted";
@@ -40,7 +40,17 @@ export type OptionsPreview = { reason: Reason; note?: string; saving?: Answer; e
 // plan; "Not yet" saves no_letter_yet and opens "No problem" (A1, 144:2322).
 // Nothing moves on until the save answers, so no screen claims a save that
 // failed. The note must never reach analytics or a URL.
-export function DeniedOptionsView({ applicationId, preview }: { applicationId: string | null; preview?: OptionsPreview }) {
+// `waitingOnLetter`: the student already answered "Not yet", so they are back
+// because the letter came, and that answer is not offered again.
+export function DeniedOptionsView({
+  applicationId,
+  waitingOnLetter = false,
+  preview,
+}: {
+  applicationId: string | null;
+  waitingOnLetter?: boolean;
+  preview?: OptionsPreview;
+}) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const [knowsReason, setKnowsReason] = useState(preview !== undefined);
@@ -123,34 +133,35 @@ export function DeniedOptionsView({ applicationId, preview }: { applicationId: s
         </h2>
         <ul className="flex flex-col gap-4">
           <li>
-            <button
-              type="button"
+            <ChoiceCard
+              state={knowsReason ? "selected" : "default"}
               aria-pressed={knowsReason}
               onClick={chooseKnowsReason}
-              className={cn(choiceRowClass, "justify-between gap-4 text-left")}
+              legacyClassName={legacyCard.denial}
             >
               Yes, I know the reason
-              <SelectionMark selected={knowsReason} />
-            </button>
+            </ChoiceCard>
           </li>
           {knowsReason ? null : (
             <>
-              <li>
-                <button
-                  type="button"
-                  aria-busy={saving === "no-letter"}
-                  disabled={saving !== null}
-                  onClick={() => void saveThenOpen("no-letter", "no_letter_yet", "noLetter")}
-                  className={cn(choiceRowClass, "justify-between gap-4 text-left disabled:cursor-progress disabled:opacity-60")}
-                >
-                  Not yet, I’m waiting on the letter
-                  {saving === "no-letter" ? <Saving /> : null}
-                </button>
-              </li>
+              {waitingOnLetter ? null : (
+                <li>
+                  <ChoiceCard
+                    aria-busy={saving === "no-letter"}
+                    disabled={saving !== null}
+                    onClick={() => void saveThenOpen("no-letter", "no_letter_yet", "noLetter")}
+                    className="disabled:opacity-60"
+                    legacyClassName={legacyCard.denialSaving}
+                    end={saving === "no-letter" ? <Saving /> : null}
+                  >
+                    Not yet, I’m waiting on the letter
+                  </ChoiceCard>
+                </li>
+              )}
               <li>
                 <TrackedLink
                   href={deniedPath("fixable", applicationId)}
-                  className={choiceRowClass}
+                  className={choiceCardClass()}
                   track={{ event: "denial_letter_answered", props: { answer: "thinks_mistake" } }}
                 >
                   I think it was a mistake
@@ -176,19 +187,19 @@ export function DeniedOptionsView({ applicationId, preview }: { applicationId: s
           <ul className="flex flex-col gap-4">
             {REASONS.map((option) => (
               <li key={option.value}>
-                <button
-                  type="button"
+                <ChoiceCard
+                  state={reason === option.value ? "selected" : "default"}
                   aria-pressed={reason === option.value}
                   disabled={saving !== null}
                   onClick={() => {
                     setReason(option.value);
                     setError(null);
                   }}
-                  className={cn(choiceRowClass, "justify-between gap-4 text-left", SENSITIVE)}
+                  className={SENSITIVE}
+                  legacyClassName={legacyCard.denial}
                 >
                   {option.label}
-                  <SelectionMark selected={reason === option.value} />
-                </button>
+                </ChoiceCard>
               </li>
             ))}
           </ul>

@@ -8,12 +8,19 @@ import {
   APPROVAL_LINES,
   cardDisplayName,
   ESTIMATE_DISCLAIMER,
+  NO_CARD_FALLBACK,
   NOT_YET_NEXT_STEPS,
+  OWNS_EVERY_FIT,
   RESULT_DISCLAIMER,
   RESULT_HEADLINES,
+  SECURED_LINE,
+  SECURED_LINK,
+  SECURED_NO_DEPOSIT_LINE,
+  SEE_DETAILS,
   TIER_LABELS,
   WHY_TITLE,
 } from "@/lib/copy/results";
+import { PREAPPROVAL_LABEL } from "@/lib/copy/issuer";
 import { QUIZ_STEP_COUNT } from "@/lib/quiz/spending";
 import { computeResult, type RewardsLookup } from "@/lib/results/compute";
 import { GROCERY_CHROME } from "@/lib/results/rewards.fixtures";
@@ -21,7 +28,7 @@ import { cardPath, ROUTES } from "@/lib/routes";
 
 import { ResultsView } from "./results-view";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/results" }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/results", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 const track = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/analytics")>()),
@@ -65,6 +72,16 @@ describe("ResultsView", () => {
     expect(within(screen.getByRole("region", { name: NOT_YET_NEXT_STEPS.title })).getAllByRole("listitem")).toHaveLength(1);
   });
 
+  it("tells a student who has every card that fits just that, with no not-yet advice", () => {
+    render(<ResultsView view={{ kind: "no_card", ruleId: null, reason: OWNS_EVERY_FIT.body, ownsEveryFit: true }} />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(OWNS_EVERY_FIT.title);
+    expect(screen.getByText(OWNS_EVERY_FIT.body)).toBeTruthy();
+    expect(screen.queryByText(RESULT_HEADLINES.not_yet)).toBeNull();
+    expect(screen.queryByText(NO_CARD_FALLBACK)).toBeNull();
+    expect(screen.queryByRole("region", { name: NOT_YET_NEXT_STEPS.title })).toBeNull();
+    expect(screen.queryByText(NOT_YET_NEXT_STEPS.authorizedUser)).toBeNull();
+  });
+
   it("goes back Home, never into the finished quiz", () => {
     render(<ResultsView view={{ kind: "no_card", ruleId: null, reason: null }} />);
     const back = screen.getByRole("link", { name: "Back to Home" });
@@ -72,6 +89,27 @@ describe("ResultsView", () => {
     // G6: the arrow alone on screen; the destination is for screen readers only.
     expect(back.textContent).toBe("");
     expect(screen.queryByRole("link", { name: "Back to the questions" })).toBeNull();
+  });
+
+  it("says what a secured card is beside each one, with Penny's answer one tap away, and Back returns here", () => {
+    // Case 6 (no history, turned down): the secured cards come first (rules v1.4).
+    const view = match({ ...ALL_SIX, recentDenial: true });
+    render(<ResultsView view={view} />);
+    const secured = view.options.filter((option) => option.card.secured && option.card.depositMinCents > 0);
+    expect(secured.length).toBeGreaterThan(0);
+    expect(screen.getAllByText(SECURED_LINE, { exact: false })).toHaveLength(secured.length);
+    for (const link of screen.getAllByRole("link", { name: SECURED_LINK.label })) {
+      expect(link.getAttribute("href")).toBe("/learn/penny?answer=secured-card&from=results");
+    }
+    // The Chime Card (secured, no deposit) is among them, with its own line.
+    expect(view.options.map((option) => option.card.id)).toContain("chime-card");
+    expect(screen.getAllByText(SECURED_NO_DEPOSIT_LINE)).toHaveLength(1);
+  });
+
+  it("leaves the secured line off a result with no secured card", () => {
+    render(<ResultsView view={match(ALL_SIX)} />);
+    expect(match(ALL_SIX).options.some((option) => option.card.secured && option.card.depositMinCents > 0)).toBe(false);
+    expect(screen.queryByText(SECURED_LINE, { exact: false })).toBeNull();
   });
 
   it("shows the deposit only for a secured card that asks for one", () => {
@@ -106,13 +144,67 @@ describe("ResultsView", () => {
     expect(other.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(
       others.map((option) => cardDisplayName(option.card)),
     );
-    for (const option of view.options) {
-      expect(screen.getByRole("link", { name: `View card: ${cardDisplayName(option.card)}` }).getAttribute("href")).toBe(
-        cardPath(option.card.id, "results"),
-      );
+    // The top match draws no "See details" (M1): its name opens its page, stretched over the card.
+    const topLink = topMatch.getByRole("link", { name: cardDisplayName(top.card) });
+    expect(topLink.getAttribute("href")).toBe(cardPath(top.card.id, "results"));
+    expect(topLink.className).toContain("after:inset-0");
+    expect(topMatch.queryByRole("link", { name: /See details/ })).toBeNull();
+    // Each other option ends with "See details" (821:9240), full width and stretched over its card.
+    for (const option of others) {
+      const details = other.getByRole("link", { name: `${SEE_DETAILS}: ${cardDisplayName(option.card)}` });
+      expect(details.getAttribute("href")).toBe(cardPath(option.card.id, "results"));
+      expect(details.textContent).toBe(SEE_DETAILS);
+      expect(details.className).toContain("after:inset-0");
+      expect(details.className).toContain("w-full");
     }
+    expect(screen.queryByRole("link", { name: /View card/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Retake quiz" }).getAttribute("href")).toBe("/quiz?from=results");
     expect(screen.getByText(RESULT_DISCLAIMER)).toBeTruthy();
+  });
+
+  // M1 (Figma 821:9205) and Ben's call on its change card: the top match leads
+  // with the preapproval check, then Apply; a card without a check shows Apply
+  // alone, as the primary. The other options carry no issuer buttons.
+  it("puts Check if you're preapproved, then Apply at the issuer, on the top match only", () => {
+    const view = match(ALL_SIX);
+    const [top] = view.options;
+    expect(top.card.preapprovalUrl).not.toBeNull();
+    render(<ResultsView view={view} />);
+    const topMatch = within(screen.getByRole("region", { name: "Top match" }));
+    const name = cardDisplayName(top.card);
+    const buttons = topMatch.getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual([PREAPPROVAL_LABEL, `Apply at ${top.card.brand}`]);
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      `${PREAPPROVAL_LABEL}: ${name}, opens in a new tab`,
+      `Apply at ${top.card.brand}: ${name}, opens in a new tab`,
+    ]);
+    expect(buttons[0].className).toContain("bg-violet");
+    expect(buttons[1].className).toContain("border-violet");
+    expect(within(screen.getByRole("region", { name: "Other options" })).queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("shows Apply alone, as the primary, when the top match has no preapproval check", () => {
+    const view = match(ALL_SIX);
+    const [top, ...rest] = view.options;
+    const chime = listCards().find((card) => card.id === "chime-card")!;
+    expect(chime.preapprovalUrl).toBeNull();
+    render(<ResultsView view={{ ...view, options: [{ ...top, card: chime }, ...rest] }} />);
+    const buttons = within(screen.getByRole("region", { name: "Top match" })).getAllByRole("button");
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Apply at Chime: Chime Card, opens in a new tab"]);
+    expect(buttons[0].className).toContain("bg-violet");
+    expect(screen.queryByRole("button", { name: new RegExp(PREAPPROVAL_LABEL) })).toBeNull();
+  });
+
+  it("shows See details instead of the buttons when the student already tracks the top match", () => {
+    const view = match(ALL_SIX);
+    const [top] = view.options;
+    render(<ResultsView view={view} topTracked />);
+    const topMatch = within(screen.getByRole("region", { name: "Top match" }));
+    expect(topMatch.queryAllByRole("button")).toHaveLength(0);
+    // One link to the card page, not two.
+    expect(topMatch.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual([
+      `${SEE_DETAILS}: ${cardDisplayName(top.card)}`,
+    ]);
   });
 
   it("says why each card is right for the student in large lines: approval, value from their spending, bonus", () => {

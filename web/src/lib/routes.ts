@@ -1,5 +1,9 @@
+import { suggestedSpendLimitCents } from "@/lib/plan/spend-limit";
+
 // Every screen address in one place, and the only places a visitor may be
 // sent after signing in.
+import type { GoalPreset } from "./goals/presets";
+
 export const ROUTES = {
   welcome: "/",
   cards: "/cards",
@@ -14,27 +18,47 @@ export const ROUTES = {
   reminderSettings: "/settings/reminders",
   // Decides where a student lands after signing in.
   start: "/start",
+  // First sign-in (Flow 1, Figma 821:8408), for a student who has not seen
+  // the welcome (profiles.welcomed_at): the welcome (W1 then W2), Link your
+  // bank (E1), and after Skip for now, Your next step without a bank (N3).
+  startWelcome: "/start/welcome",
+  startLinkBank: "/start/link-bank",
+  startNextStep: "/start/next-step",
+  // After "Looks right?" (US-17, Demo Day steps 4 and 5): Pick a goal, then
+  // Your plan, then Home. No Figma frames yet.
+  startGoal: "/start/goal",
+  startPlan: "/start/plan",
   // The rejection guide (Figma Denial Overview frames).
   denied: "/denied",
-  // The first-month plan for an approved card.
+  // The retired first-month plan: redirects to a card's setup list (old links).
   plan: "/plan",
   // For a student who already has a card.
   addCard: "/home/add-card",
   forgotPassword: "/forgot-password",
-  // Opened from the password reset email.
+  // Opened from the password reset email: a Continue button that verifies the
+  // link (so a mail scanner opening it, or a link someone else sent, signs no
+  // one in), then Set a new password.
+  resetPasswordConfirm: "/reset-password/confirm",
   resetPassword: "/reset-password",
-  // Safe to spend on a Plaid sandbox bank (US-12): Your money (Today and This
+  // Safe to spend on a linked bank, sandbox or the production pilot (US-12): Your money (Today and This
   // month tabs, Figma 709:1520 and 709:1769), the consent screen before Link,
   // and who covers which bills.
   safeToSpend: "/safe-to-spend",
   safeToSpendConnect: "/safe-to-spend/connect",
   safeToSpendSetup: "/safe-to-spend/setup",
+  safeToSpendReading: "/safe-to-spend/reading",
   // Security and privacy (the "Soon" row of Profile, Figma 222:2282): the
   // Analytics switch and Delete my account.
   privacy: "/settings/privacy",
+  // The public privacy policy, open signed out (linked from sign-up and Link
+  // your bank).
+  privacyPolicy: "/privacy",
   // Accounts (Figma E4, 709:1609): the linked bank's Refresh now, Change your
   // answers and Disconnect bank, opened from Profile once a bank is linked.
   accounts: "/settings/accounts",
+  // Safe to spend (Ben, Dec 4): every linked account, with "Count this
+  // account in safe to spend" for each. Opened from Profile once a bank is linked.
+  countedAccounts: "/settings/safe-to-spend",
   // Where a student lands, signed out, once their account is deleted.
   accountDeleted: "/account-deleted",
   // Where Log out and Switch account land (Flow F, F8): Welcome back, with
@@ -46,7 +70,17 @@ export const ROUTES = {
   // Penny's starters, the topics and Ask Penny (Flow 5).
   learn: "/learn",
   penny: "/learn/penny",
+  // Every date that matters this month: card dates, bills and pay (Figma C1).
+  calendar: "/calendar",
 } as const;
+
+// Pick a goal with one goal already picked and its suggestion filled in
+// (?preset=), as Home's next step "Start your emergency fund" opens it.
+export const PRESET_PARAM = "preset";
+
+export function startGoalPath(preset?: GoalPreset): string {
+  return preset ? `${ROUTES.startGoal}?${PRESET_PARAM}=${preset}` : ROUTES.startGoal;
+}
 
 // Your money's tabs: Today (how safe to spend adds up) or This month (the budget).
 export type YourMoneyTab = "today" | "month";
@@ -56,8 +90,11 @@ export function yourMoneyPath(tab: YourMoneyTab = "today"): string {
 }
 
 // One step of who covers which bills (1 to 5), or the set-aside (6).
-export function safeToSpendSetupPath(step = 1): string {
-  return step === 1 ? ROUTES.safeToSpendSetup : `${ROUTES.safeToSpendSetup}?step=${step}`;
+// `fromAccount` when opened from Profile's Budget answers row: Back on the
+// first step and Save return to Profile, not Your money or Home.
+export function safeToSpendSetupPath(step = 1, fromAccount = false): string {
+  const query = [step === 1 ? null : `step=${step}`, fromAccount ? `from=account` : null].filter(Boolean).join("&");
+  return query ? `${ROUTES.safeToSpendSetup}?${query}` : ROUTES.safeToSpendSetup;
 }
 
 // Keeps the tracked card with the student as they move between screens.
@@ -82,56 +119,112 @@ export function cardSetupPath(applicationId: string): string {
   return `${applicationPath(applicationId)}/setup`;
 }
 
-export function autopayStepsPath(applicationId: string): string {
-  return `${cardSetupPath(applicationId)}/autopay`;
+// Where an autopay or spend limit screen was opened from, so Back and Save
+// return there: the setup list ("setup", the default), Home's star ("home",
+// spend limit only) or the card's own page ("card"). Opened from the card's
+// page, `cardFrom` is where that page was itself opened from, so its Back
+// still goes there afterwards, as paymentRemindersPath does.
+export type SetupOrigin = "setup" | "home" | "card";
+export type AutopayOrigin = Exclude<SetupOrigin, "home">;
+
+function withSetupOrigin(path: string, from?: SetupOrigin, cardFrom?: CardOrigin): string {
+  if (!from || from === "setup") return path;
+  const params = new URLSearchParams({ from });
+  if (from === "card" && cardFrom) params.set("card_from", cardFrom);
+  return `${path}?${params}`;
 }
 
-export function autopayConfirmPath(applicationId: string): string {
-  return `${autopayStepsPath(applicationId)}/confirm`;
+export function autopayStepsPath(applicationId: string, from?: AutopayOrigin, cardFrom?: CardOrigin): string {
+  return withSetupOrigin(`${cardSetupPath(applicationId)}/autopay`, from, cardFrom);
 }
 
-export function autopayOnPath(applicationId: string): string {
-  return `${autopayStepsPath(applicationId)}/on`;
+export function autopayConfirmPath(applicationId: string, from?: AutopayOrigin, cardFrom?: CardOrigin): string {
+  return withSetupOrigin(`${cardSetupPath(applicationId)}/autopay/confirm`, from, cardFrom);
+}
+
+export function autopayOnPath(applicationId: string, from?: AutopayOrigin, cardFrom?: CardOrigin): string {
+  return withSetupOrigin(`${cardSetupPath(applicationId)}/autopay/on`, from, cardFrom);
+}
+
+// An autopay screen's origin read back from an address: the card's page only
+// when it says so.
+export function autopayOrigin(value: string | string[] | undefined): AutopayOrigin {
+  return value === "card" ? "card" : "setup";
+}
+
+// Back to the card's page, as it was opened. A card not in the catalog has no
+// page, so it falls back to the setup list.
+function setupCardLink(applicationId: string, cardId: string | null, cardFrom: CardOrigin | undefined): { href: string; label: string } {
+  return cardId ? { href: cardPath(cardId, cardFrom), label: "Card details" } : { href: cardSetupPath(applicationId), label: "Card setup" };
+}
+
+// Back from the issuer's autopay steps (I2) and "Autopay is on" (I5), and
+// where "Not yet" on I3 goes.
+export function autopayBackLink(
+  applicationId: string,
+  from: AutopayOrigin,
+  cardId: string | null = null,
+  cardFrom?: CardOrigin,
+): { href: string; label: string } {
+  return from === "card" ? setupCardLink(applicationId, cardId, cardFrom) : { href: cardSetupPath(applicationId), label: "Card setup" };
 }
 
 // The spend limit screens (US-04, Figma Flow A 477:1005): "What is your credit
 // limit?" (S1), "A limit to try this month" (S2) and "Pick your limit" (S3).
-// `from` is where the student started: Home's star ("home") or the setup
-// list ("setup", the default). Back from S1 and S2, and every save, return there.
-export type SpendLimitOrigin = "home" | "setup";
+// `from` is where the student started: Home's star ("home"), the card's page
+// ("card", with `cardFrom`) or the setup list ("setup", the default). Back
+// from S1 and S2, and every save, return there.
+export type SpendLimitOrigin = SetupOrigin;
 
-function spendLimitStep(applicationId: string, step: string, from?: SpendLimitOrigin): string {
-  const path = `${cardSetupPath(applicationId)}/spend-limit${step}`;
-  return from === "home" ? `${path}?from=home` : path;
+function spendLimitStep(applicationId: string, step: string, from?: SpendLimitOrigin, cardFrom?: CardOrigin): string {
+  return withSetupOrigin(`${cardSetupPath(applicationId)}/spend-limit${step}`, from, cardFrom);
 }
 
-export function spendLimitCreditPath(applicationId: string, from?: SpendLimitOrigin): string {
-  return spendLimitStep(applicationId, "", from);
+export function spendLimitCreditPath(applicationId: string, from?: SpendLimitOrigin, cardFrom?: CardOrigin): string {
+  return spendLimitStep(applicationId, "", from, cardFrom);
 }
 
-export function spendLimitSuggestionPath(applicationId: string, from?: SpendLimitOrigin): string {
-  return spendLimitStep(applicationId, "/suggestion", from);
+export function spendLimitSuggestionPath(applicationId: string, from?: SpendLimitOrigin, cardFrom?: CardOrigin): string {
+  return spendLimitStep(applicationId, "/suggestion", from, cardFrom);
 }
 
-export function spendLimitPickPath(applicationId: string, from?: SpendLimitOrigin): string {
-  return spendLimitStep(applicationId, "/pick", from);
+export function spendLimitPickPath(applicationId: string, from?: SpendLimitOrigin, cardFrom?: CardOrigin): string {
+  return spendLimitStep(applicationId, "/pick", from, cardFrom);
 }
 
 // Where "Set a spend limit" opens: S2 when the card has a credit limit, or S1
-// to ask for it first (the frames' branch, 477:1087).
-export function spendLimitPath(applicationId: string, creditLimitCents: number | null, from?: SpendLimitOrigin): string {
-  return creditLimitCents !== null && creditLimitCents > 0
-    ? spendLimitSuggestionPath(applicationId, from)
-    : spendLimitCreditPath(applicationId, from);
+// to ask for it first (the frames' branch, 477:1087). With a limit of their
+// own saved (`savedCents`, not the suggestion), S3, which opens on it: S2
+// shows only the suggestion (persona walk, Nov 25).
+export function spendLimitPath(
+  applicationId: string,
+  creditLimitCents: number | null,
+  from?: SpendLimitOrigin,
+  cardFrom?: CardOrigin,
+  savedCents: number | null = null,
+): string {
+  if (creditLimitCents === null || creditLimitCents <= 0) return spendLimitCreditPath(applicationId, from, cardFrom);
+  if (savedCents !== null && savedCents !== suggestedSpendLimitCents(creditLimitCents)) {
+    return spendLimitPickPath(applicationId, from, cardFrom);
+  }
+  return spendLimitSuggestionPath(applicationId, from, cardFrom);
 }
 
-// A spend limit screen's origin read back from an address: Home only when it says so.
+// A spend limit screen's origin read back from an address: Home or the card's
+// page only when it says so.
 export function spendLimitOrigin(value: string | string[] | undefined): SpendLimitOrigin {
-  return value === "home" ? "home" : "setup";
+  return value === "home" || value === "card" ? value : "setup";
 }
 
-export function spendLimitBackLink(applicationId: string, from: SpendLimitOrigin): { href: string; label: string } {
-  return from === "home" ? { href: ROUTES.home, label: "Home" } : { href: cardSetupPath(applicationId), label: "Card setup" };
+export function spendLimitBackLink(
+  applicationId: string,
+  from: SpendLimitOrigin,
+  cardId: string | null = null,
+  cardFrom?: CardOrigin,
+): { href: string; label: string } {
+  if (from === "home") return { href: ROUTES.home, label: "Home" };
+  if (from === "card") return setupCardLink(applicationId, cardId, cardFrom);
+  return { href: cardSetupPath(applicationId), label: "Card setup" };
 }
 
 // "I haven’t heard yet" for one tracked card. `from` is Mark result's, so its
@@ -143,8 +236,9 @@ export function waitingPath(applicationId: string, from?: ApplicationOrigin): st
 
 // Where the quiz was opened from. Its back arrow on the first question
 // returns there instead of always Home. Anything else, including a
-// hand-typed value, means Home.
-export type QuizOrigin = "cards" | "results" | "account";
+// hand-typed value, means Home. "start" is first sign-in's Your next step
+// (N3), whose "Not yet" opens the quiz.
+export type QuizOrigin = "cards" | "results" | "account" | "start";
 
 export function quizPath(from?: QuizOrigin): string {
   return from ? `${ROUTES.quiz}?from=${from}` : ROUTES.quiz;
@@ -154,6 +248,7 @@ export function quizBackHref(from: string | string[] | undefined): string {
   if (from === "cards") return ROUTES.cards;
   if (from === "results") return ROUTES.results;
   if (from === "account") return ROUTES.settings;
+  if (from === "start") return ROUTES.startNextStep;
   return ROUTES.home;
 }
 
@@ -193,7 +288,7 @@ export function paymentRemindersPath(applicationId: string, from?: ApplicationOr
 }
 
 // The reminder kinds an email can be about (reminders.kind).
-export const REMINDER_KINDS = ["statement_closing", "payment_due", "check_autopay", "reapply"] as const;
+export const REMINDER_KINDS = ["statement_closing", "payment_due", "check_autopay", "reapply", "heard_back", "letter_check"] as const;
 export type ReminderKind = (typeof REMINDER_KINDS)[number];
 
 // Where a reminder email's button goes: Updates, where the same reminder is a
@@ -217,11 +312,6 @@ export function updateSnoozedPath(reminderId: string): string {
 
 export function reminderKindParam(value: string | string[] | undefined): ReminderKind | null {
   return typeof value === "string" && (REMINDER_KINDS as readonly string[]).includes(value) ? (value as ReminderKind) : null;
-}
-
-// The first-month plan for one approved card.
-export function planPath(applicationId: string): string {
-  return withApplication(ROUTES.plan, applicationId);
 }
 
 // The rejection guide's screens, starting from Denial Options.
@@ -310,12 +400,21 @@ const NEXT_ALLOW_LIST: readonly string[] = [
   ROUTES.safeToSpend,
   ROUTES.safeToSpendConnect,
   ROUTES.safeToSpendSetup,
+  // The questions opened from Profile's Budget answers row, so signing in
+  // comes back to them and Back and Save still return to Profile. This exact
+  // address only: no other step or query.
+  safeToSpendSetupPath(1, true),
+  ROUTES.safeToSpendReading,
+  ROUTES.startGoal,
+  ROUTES.startPlan,
   ROUTES.settings,
   ROUTES.reminderSettings,
   ROUTES.accounts,
+  ROUTES.countedAccounts,
   ROUTES.learn,
   ROUTES.penny,
   ROUTES.updates,
+  ROUTES.calendar,
   // An old reminder email's button (before Updates), still counted on Home.
   ...REMINDER_KINDS.map((kind) => `${ROUTES.home}?${REMINDER_PARAM}=${kind}`),
   // A reminder email's button, opened while signed out: Home still counts the visit.

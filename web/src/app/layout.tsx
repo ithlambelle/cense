@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Google_Sans, Inter, Sora, Unbounded } from "next/font/google";
 import "./globals.css";
 
@@ -35,9 +36,10 @@ const googleFont = Google_Sans({
 const numberFont = Unbounded({
   variable: "--font-unbounded",
   subsets: ["latin"],
-  // 600 for Home's credit limit figure (Figma 477:1528, Unbounded SemiBold);
-  // 700 for Your money's big number (709:1526, Unbounded Bold). A weight not
-  // listed here is faked by the browser (synthetic bold).
+  // 600 for Home's credit limit figure (Figma 477:1528, Unbounded SemiBold),
+  // 700 for the safe to spend number on Home and Your money (the designers'
+  // hero, 709:1473 and 709:1528, Unbounded Bold). A weight not listed here is
+  // faked by the browser (synthetic bold).
   weight: ["400", "500", "600", "700"],
   // Used on Home, results, card pages and the denial steps, not on Welcome,
   // where preloading it competed with the mascot image.
@@ -49,7 +51,11 @@ export const metadata: Metadata = {
   description: "Clear, personalized guidance for your first credit card.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // Every page is rendered per request, so each gets the nonce that
+  // src/proxy.ts puts in its Content-Security-Policy. A page built ahead of
+  // time would carry no nonce, and the browser would refuse its scripts.
+  await connection();
   return (
     <html
       lang="en"

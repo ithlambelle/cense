@@ -41,5 +41,14 @@ if sql(text="select to_regclass('plaid.account_cleanup') is null and to_regproce
     raise AssertionError("Empty rollback left the cleanup schema behind")
 sql("-f", str(down))  # idempotent when already rolled back
 sql("-f", str(up))
+# Later migrations that change the queue, reapplied so the journey tests that
+# run after this check see the current schema. 20261119090000 comes after
+# security_quotas because it redefines purge_old_quota_rows(), which
+# security_quotas would otherwise put back to its older version.
+# 20261204150000 and its contract step come last because security_quotas puts
+# back the one-bank save_bank_link(text, text, text): the expand step makes it
+# the compatible version, and the contract step (20261205120000) drops it.
+for later in ["20261117110000_security_quotas.sql", "20261119090000_purge_auth_attempts.sql", "20261204150000_multi_bank.sql", "20261205120000_multi_bank_contract.sql"]:
+    sql("-f", str(root / "supabase/migrations" / later))
 sql("-f", str(root / "supabase/checks/plaid_account_cleanup.sql"))
 print("Rollback refusal, token preservation, empty rollback, and reapply passed")
