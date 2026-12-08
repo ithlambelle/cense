@@ -67,7 +67,7 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
     if (outcome.kind === "failed") return done({ kind: "error", text: FAILED });
     if (outcome.kind === "unavailable") return done({ kind: "error", text: UNAVAILABLE });
 
-    const linked = await linkBank(outcome.publicToken);
+    const linked = await linkBank(outcome.publicToken, outcome.institutionId);
     if (linked.kind === "signed-out") return router.replace(signInPath(ROUTES.safeToSpendConnect));
     if (linked.kind === "failed") {
       if (linked.code === "already_linked") return router.replace(ROUTES.safeToSpend);
@@ -130,12 +130,21 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
           >
             {SAFE_TO_SPEND_COPY.connectSkip}
           </Link>
-          {/* The frame's footer (821:9662), without its Privacy Policy line
-              until a public policy page exists. Preview stays; the sandbox
-              note only on test banks. They sit here, in the footer's own
-              type, so the rest of the frame is as drawn. */}
+          {/* The frame's footer (821:9662), with its Privacy Policy line.
+              Preview stays; the sandbox note only on test banks. They sit
+              here, in the footer's own type, so the rest of the frame is as
+              drawn. */}
           <div className="flex flex-col text-[13px] leading-[18px] text-indigo-black/70">
-            <p>{SAFE_TO_SPEND_COPY.securedBy}</p>
+            <p>
+              {SAFE_TO_SPEND_COPY.securedBy} {SAFE_TO_SPEND_COPY.privacyAgree}{" "}
+              <Link
+                href={ROUTES.privacyPolicy}
+                className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                {SAFE_TO_SPEND_COPY.privacyPolicy}
+              </Link>
+              .
+            </p>
             {/* Who takes the bank sign-in (Ben, Dec 4), and Plaid's End User
                 Privacy Policy in the frame's Privacy Policy slot (Plaid's launch
                 checklist). Here, under the button, so they never push it down. */}

@@ -59,7 +59,7 @@ describe("income help text", () => {
   const income = QUESTIONS[1];
 
   it("changes with the age answer", () => {
-    expect(helpText(income, { under21: true })).toBe("Count your own independent income.");
+    expect(helpText(income, { under21: true })).toBe("Count your pay, money put into your own account regularly (even from family), and student loan money left after school is paid.");
     expect(helpText(income, { under21: false })).toBe("Count income you can reasonably access.");
   });
 

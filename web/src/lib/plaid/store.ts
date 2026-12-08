@@ -2,128 +2,180 @@ import "server-only";
 
 import type { Student } from "@/lib/api/auth";
 import {
-  BANK_BALANCE_FIELDS,
+  BANK_ACCOUNT_FIELDS,
+  BANK_ITEM_FIELDS,
   BANK_LINK_FIELDS,
   BILL_COVERAGE_FIELDS,
   safeToSpendFromRows,
-  type BankBalanceRow,
+  type BankAccountRow,
+  type BankItemRow,
   type BankLinkRow,
   type BillCoverageRow,
   type SafeToSpend,
 } from "@/lib/api/safe-to-spend";
 import type { RecurringTransaction } from "@/lib/budget/recurring";
 import type { BalanceRow } from "@/lib/safe-to-spend/compute";
+import { createServiceClient } from "@/lib/supabase/service";
 
 import type { PlaidConfig } from "./config";
 import { openToken, sealToken } from "./token-box";
 
-// Every read and write of a student's bank link, always with their own
-// session (row level security, and functions that act on auth.uid() only;
-// supabase/migrations/20261025210000_bank_link_safe_to_spend.sql).
+// Every read and write of a student's bank link, with their own session
+// (row level security, and functions that act on auth.uid() only;
+// supabase/migrations/20261025210000_bank_link_safe_to_spend.sql). A student
+// may link more than one bank (20261204150000_multi_bank.sql): each is one
+// Plaid Item, named here by its bank id (bank_items.id), never its item id.
+// The one exception is saving a new link, which only the server may do
+// (saveBankLink).
 
 type DatabaseError = { code?: string; message: string };
 export type StoreResult<T> = { ok: true; value: T } | { ok: false; error: DatabaseError };
 
-// The student's link with its balances and answers, or null when no bank is linked.
+// Every linked bank with its balances, and the student's answers, or null
+// when no bank is linked.
 export async function loadSafeToSpend(student: Student): Promise<StoreResult<SafeToSpend | null>> {
   const { supabase, studentId } = student;
-  const [link, balances, coverage] = await Promise.all([
+  const [link, banks, accounts, coverage] = await Promise.all([
     supabase.from("bank_links").select(BANK_LINK_FIELDS).eq("student_id", studentId).maybeSingle(),
-    supabase.from("bank_balances").select(BANK_BALANCE_FIELDS).eq("student_id", studentId).order("position"),
+    supabase.from("bank_items").select(BANK_ITEM_FIELDS).eq("student_id", studentId).order("linked_at"),
+    supabase.from("bank_accounts").select(BANK_ACCOUNT_FIELDS).eq("student_id", studentId).order("position"),
     supabase.from("bill_coverage").select(BILL_COVERAGE_FIELDS).eq("student_id", studentId),
   ]);
-  const error = link.error ?? balances.error ?? coverage.error;
+  const error = link.error ?? banks.error ?? accounts.error ?? coverage.error;
   if (error) return { ok: false, error };
-  if (!link.data) return { ok: true, value: null };
+  const bankRows = (banks.data ?? []) as BankItemRow[];
+  if (!link.data || bankRows.length === 0) return { ok: true, value: null };
   return {
     ok: true,
-    value: safeToSpendFromRows(link.data as BankLinkRow, (balances.data ?? []) as BankBalanceRow[], (coverage.data ?? []) as BillCoverageRow[]),
+    value: safeToSpendFromRows(link.data as BankLinkRow, bankRows, (accounts.data ?? []) as BankAccountRow[], (coverage.data ?? []) as BillCoverageRow[]),
   };
 }
 
-// Whether the student has a linked bank, and its status.
-export async function linkStatus(student: Student): Promise<StoreResult<string | null>> {
-  const { data, error } = await student.supabase.from("bank_links").select("status").eq("student_id", student.studentId).maybeSingle();
+export type LinkedBank = { id: string; status: string };
+
+// The student's linked banks, oldest first, with each one's status.
+export async function linkedBanks(student: Student): Promise<StoreResult<LinkedBank[]>> {
+  const { data, error } = await student.supabase.from("bank_items").select("id, status").eq("student_id", student.studentId).order("linked_at");
   if (error) return { ok: false, error };
-  return { ok: true, value: data ? (data as { status: string }).status : null };
+  return { ok: true, value: (data ?? []) as LinkedBank[] };
 }
+
+// Whether the student has a linked bank, and the worst of their banks'
+// statuses (relink_needed, then reconnect_needed, then active).
+export async function linkStatus(student: Student): Promise<StoreResult<string | null>> {
+  const banks = await linkedBanks(student);
+  if (!banks.ok) return banks;
+  const statuses = banks.value.map((bank) => bank.status);
+  if (statuses.length === 0) return { ok: true, value: null };
+  const worst = ["relink_needed", "reconnect_needed"].find((status) => statuses.includes(status));
+  return { ok: true, value: worst ?? "active" };
+}
+
+type BankIds = { bankId: string; itemId: string; institutionId: string | null };
 
 export type StoredItem =
   // The ciphertext does not open: the key changed, the row was not written by
   // the app, or there is no key to open it with.
-  | { kind: "unreadable"; itemId: string }
-  | { kind: "token"; itemId: string; accessToken: string };
+  | ({ kind: "unreadable" } & BankIds)
+  | ({ kind: "token"; accessToken: string } & BankIds);
 
-export type StoredToken = { kind: "none" } | StoredItem;
+type SecretRow = { bank_id: string; item_id: string; token_ciphertext: string; institution_id: string | null };
 
-// Every Item the student has linked (one today), with its access token
-// decrypted here and never returned to the browser. With no config there is
-// no key, so each comes back unreadable.
+// Every bank the student has linked, oldest first, with its Item's access
+// token decrypted here and never returned to the browser. With no config
+// there is no key, so each comes back unreadable.
 export async function readAccessTokens(student: Student, config: PlaidConfig | null): Promise<StoreResult<StoredItem[]>> {
   const { data, error } = await student.supabase.rpc("bank_link_secret");
   if (error) return { ok: false, error };
-  const rows = (data as { item_id: string; token_ciphertext: string }[] | null) ?? [];
+  const rows = (data as SecretRow[] | null) ?? [];
   return {
     ok: true,
     value: rows.map((row): StoredItem => {
+      const ids = { bankId: row.bank_id, itemId: row.item_id, institutionId: row.institution_id };
       const accessToken = config
         ? openToken(row.token_ciphertext, config.tokenKey, { studentId: student.studentId, itemId: row.item_id })
         : null;
       if (accessToken === null) {
         if (config) console.error(JSON.stringify({ event: "plaid_token_unreadable" }));
-        return { kind: "unreadable", itemId: row.item_id };
+        return { kind: "unreadable", ...ids };
       }
-      return { kind: "token", itemId: row.item_id, accessToken };
+      return { kind: "token", accessToken, ...ids };
     }),
   };
 }
 
-// The student's one linked Item, or none.
-export async function readAccessToken(student: Student, config: PlaidConfig): Promise<StoreResult<StoredToken>> {
-  const items = await readAccessTokens(student, config);
-  if (!items.ok) return items;
-  return { ok: true, value: items.value[0] ?? { kind: "none" } };
+// Only the server saves a link (save_bank_link_as, 20261204150000): it runs
+// with the service role, for the student whose session the route already
+// checked, so no student can save made-up Items with the public key. As the
+// transactions sync (lib/plaid/transactions.ts): without the service key the
+// student's own save_bank_link is tried, which the database refuses once that
+// migration is in.
+type Saver = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: DatabaseError | null }> };
+const FUNCTION_MISSING = "PGRST202";
+
+function serverSaver(serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()): Saver | null {
+  return serviceRoleKey ? (createServiceClient(serviceRoleKey) as unknown as Saver) : null;
 }
 
-// Saves a new link with the token sealed. "conflict" when the student already
-// has a bank (unique_violation).
+// Saves a new bank with its token sealed and answers its id. "conflict" when
+// that Item or that bank (Plaid's institution) is already the student's
+// (unique_violation); "too_many" past 10 banks (54000).
 export async function saveBankLink(
   student: Student,
   config: PlaidConfig,
-  link: { itemId: string; accessToken: string; institutionName: string },
-): Promise<StoreResult<"saved" | "conflict">> {
+  link: { itemId: string; accessToken: string; institutionName: string; institutionId: string | null },
+  server: Saver | null = serverSaver(),
+): Promise<StoreResult<{ kind: "saved"; bankId: string } | { kind: "conflict" } | { kind: "too_many" }>> {
   const tokenCiphertext = sealToken(link.accessToken, config.tokenKey, { studentId: student.studentId, itemId: link.itemId });
-  const { error } = await student.supabase.rpc("save_bank_link", {
+  const args = {
     p_item_id: link.itemId,
     p_token_ciphertext: tokenCiphertext,
     p_institution_name: link.institutionName,
-  });
-  if (error?.code === "23505") return { ok: true, value: "conflict" };
+    p_institution_id: link.institutionId,
+  };
+  let result = server ? await server.rpc("save_bank_link_as", { p_student_id: student.studentId, ...args }) : null;
+  if (!result || result.error?.code === FUNCTION_MISSING) result = await student.supabase.rpc("save_bank_link", args);
+  const { data, error } = result;
+  if (error?.code === "23505") return { ok: true, value: { kind: "conflict" } };
+  if (error?.code === "54000") return { ok: true, value: { kind: "too_many" } };
   if (error) return { ok: false, error };
-  return { ok: true, value: "saved" };
+  return { ok: true, value: { kind: "saved", bankId: data as string } };
 }
 
-// Replaces the balances and marks the link active. False when the bank was
-// disconnected in the meantime.
-export async function saveBalances(student: Student, rows: BalanceRow[]): Promise<StoreResult<boolean>> {
+// Replaces one bank's balances and marks it active, and keeps Plaid's
+// institution id for an Item linked before Dec 4. False when the bank was
+// disconnected in the meantime (or is not the student's).
+export async function saveBalances(student: Student, bankId: string, rows: BalanceRow[], institutionId: string | null = null): Promise<StoreResult<boolean>> {
   const { data, error } = await student.supabase.rpc("save_bank_balances", {
+    p_bank_id: bankId,
     p_accounts: rows.map((row, position) => ({
       position,
+      account_id: row.accountId ?? null,
       name: row.name,
       mask: row.mask,
       kind: row.kind,
+      subtype: row.subtype ?? null,
       balance_cents: row.balanceCents,
     })),
+    p_institution_id: institutionId,
   });
   if (error) return { ok: false, error };
   return { ok: true, value: data === true };
 }
 
-// The bank needs the student to sign in again (reconnect_needed), or the
+// One bank needs the student to sign in again (reconnect_needed), or its
 // Item is gone and only a new link helps (relink_needed).
-export async function markLinkStatus(student: Student, status: "reconnect_needed" | "relink_needed"): Promise<StoreResult<null>> {
-  const { error } = await student.supabase.rpc("mark_bank_link_status", { p_status: status });
+export async function markLinkStatus(student: Student, bankId: string, status: "reconnect_needed" | "relink_needed"): Promise<StoreResult<null>> {
+  const { error } = await student.supabase.rpc("mark_bank_link_status", { p_bank_id: bankId, p_status: status });
   return error ? { ok: false, error } : { ok: true, value: null };
+}
+
+// "Count this account in safe to spend": the student's choice for one of
+// their accounts that is not a card. False when there is no such account.
+export async function setAccountCounted(student: Student, accountId: string, counted: boolean): Promise<StoreResult<boolean>> {
+  const { data, error } = await student.supabase.rpc("set_account_counted", { p_account_id: accountId, p_counted: counted });
+  if (error) return { ok: false, error };
+  return { ok: true, value: data === true };
 }
 
 // Deletes the token, the link, its balances and the answers. False when there
@@ -145,6 +197,15 @@ export async function deleteBankLink(student: Student): Promise<StoreResult<bool
 // queued and the student already has 3 or more waiting; nothing changed.
 export async function disconnectBankLink(student: Student, doneItemIds: string[]): Promise<StoreResult<boolean>> {
   const { data, error } = await student.supabase.rpc("disconnect_bank_link", { p_done_item_ids: doneItemIds });
+  if (error) return { ok: false, error };
+  return { ok: true, value: data === true };
+}
+
+// Disconnects one bank the same way (disconnect_bank, 20261204150000): its
+// token, balances, transactions and its accounts' choices. The last bank
+// takes the answers with it. False when the bank is not the student's.
+export async function disconnectOneBank(student: Student, bankId: string, doneItemIds: string[]): Promise<StoreResult<boolean>> {
+  const { data, error } = await student.supabase.rpc("disconnect_bank", { p_bank_id: bankId, p_done_item_ids: doneItemIds });
   if (error) return { ok: false, error };
   return { ok: true, value: data === true };
 }

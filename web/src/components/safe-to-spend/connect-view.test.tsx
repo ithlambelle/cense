@@ -37,7 +37,7 @@ describe("ConnectView", () => {
   it("says the bank sign-in goes through Plaid or the bank, never Cense, under the button with Secured by Plaid (Ben, Dec 4)", () => {
     render(<ConnectView sandbox={false} />);
     const trust = screen.getByText("You sign in to your bank through Plaid or your bank, never Cense.");
-    expect(trust.previousElementSibling?.textContent).toBe("Secured by Plaid.");
+    expect(trust.previousElementSibling?.textContent).toBe("Secured by Plaid. By continuing you agree to the Privacy Policy.");
   });
 
   it("links Plaid's End User Privacy Policy before Link opens, in a new tab", () => {
@@ -52,8 +52,12 @@ describe("ConnectView", () => {
     render(<ConnectView sandbox />);
     expect(screen.getByRole("button", { name: "Link your bank" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Skip for now" }).getAttribute("href")).toBe("/home");
-    // One way on in the app (Skip for now); the other link is Plaid's privacy policy.
-    expect(screen.getAllByRole("link").filter((link) => link.textContent !== "How Plaid handles your data")).toHaveLength(1);
+    // No back arrow: the only links are Skip for now, our policy and Plaid's.
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Skip for now",
+      "Privacy Policy",
+      "How Plaid handles your data",
+    ]);
   });
 
   it("draws Skip for now 36px tall with a tap area 4px beyond it above and below (44px)", () => {
@@ -64,30 +68,30 @@ describe("ConnectView", () => {
     expect(classes).not.toContain("h-11");
   });
 
-  it("says Secured by Plaid and keeps the Preview and sandbox note, with no Privacy Policy line yet", () => {
+  it("says the frame's footer, linking the public Privacy Policy, and keeps the Preview and sandbox note", () => {
     const { container } = render(<ConnectView sandbox />);
-    expect(screen.getByText("Secured by Plaid.")).toBeTruthy();
+    expect(container.textContent).toContain("Secured by Plaid. By continuing you agree to the Privacy Policy.");
+    expect(screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href")).toBe("/privacy");
     expect(screen.getByText("Preview")).toBeTruthy();
     expect(screen.getByText("Sandbox only, no live data")).toBeTruthy();
-    expect(container.textContent).not.toMatch(/Privacy Policy|agree/);
   });
 
   it("drops the sandbox note on real banks for the pilot, keeping Preview", () => {
     const { container } = render(<ConnectView sandbox={false} />);
-    expect(screen.getByText("Secured by Plaid.")).toBeTruthy();
+    expect(container.textContent).toContain("Secured by Plaid.");
     expect(screen.getByText("Preview")).toBeTruthy();
     expect(container.textContent).not.toMatch(/sandbox|no live data/i);
   });
 
   it("opens Plaid Link with the server's token, then goes on to Penny reading the bank", async () => {
     createLinkToken.mockResolvedValue({ kind: "ok", data: { linkToken: "link-sandbox-1" } });
-    openLink.mockResolvedValue({ kind: "connected", publicToken: "public-sandbox-1" });
+    openLink.mockResolvedValue({ kind: "connected", publicToken: "public-sandbox-1", institutionId: "ins_109508" });
     linkBank.mockResolvedValue({ kind: "ok", data: {} });
     render(<ConnectView sandbox />);
     fireEvent.click(screen.getByRole("button", { name: "Link your bank" }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/safe-to-spend/reading"));
     expect(openLink).toHaveBeenCalledWith("link-sandbox-1", expect.any(Object));
-    expect(linkBank).toHaveBeenCalledWith("public-sandbox-1");
+    expect(linkBank).toHaveBeenCalledWith("public-sandbox-1", "ins_109508");
   });
 
   it("stays on the screen and says so when the student closes Link", async () => {
@@ -109,13 +113,17 @@ describe("ConnectView on first sign-in (E1)", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Link your bank");
     expect(screen.getByRole("button", { name: "Link your bank" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Skip for now" }).getAttribute("href")).toBe("/start/next-step");
-    // One way on in the app (Skip for now); the other link is Plaid's privacy policy.
-    expect(screen.getAllByRole("link").filter((link) => link.textContent !== "How Plaid handles your data")).toHaveLength(1);
+    // No back arrow: the only links are Skip for now, our policy and Plaid's.
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Skip for now",
+      "Privacy Policy",
+      "How Plaid handles your data",
+    ]);
   });
 
   it("still sends a student who links a bank where linking leads today: Penny reading the bank", async () => {
     createLinkToken.mockResolvedValue({ kind: "ok", data: { linkToken: "link-sandbox-1" } });
-    openLink.mockResolvedValue({ kind: "connected", publicToken: "public-sandbox-1" });
+    openLink.mockResolvedValue({ kind: "connected", publicToken: "public-sandbox-1", institutionId: "ins_109508" });
     linkBank.mockResolvedValue({ kind: "ok", data: {} });
     render(<ConnectView firstLogin sandbox />);
     fireEvent.click(screen.getByRole("button", { name: "Link your bank" }));

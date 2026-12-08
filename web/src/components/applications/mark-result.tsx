@@ -10,6 +10,7 @@ import { legacyCard } from "@/components/legacy/answer-card";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { TextField } from "@/components/ui/text-field";
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE, track } from "@/lib/analytics";
 import { apiRequest, failureMessage, isUnauthorized } from "@/lib/api-client/client";
 import type { Application } from "@/lib/api/application";
@@ -150,7 +151,7 @@ export function MarkResult({
                 autoComplete="off"
                 placeholder="$500"
                 value={limit}
-                onChange={(event) => setLimit(event.target.value)}
+                onChange={(event) => setLimit(typedAmount(event))}
                 error={limitError ?? undefined}
                 disabled={pending}
               />

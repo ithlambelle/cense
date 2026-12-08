@@ -4,7 +4,7 @@ import type { Student } from "@/lib/api/auth";
 
 import { itemAlreadyGone, removeItem } from "./client";
 import { plaidConfig, type PlaidConfig } from "./config";
-import { deleteBankLink, disconnectBankLink, readAccessTokens } from "./store";
+import { deleteBankLink, disconnectBankLink, disconnectOneBank, readAccessTokens } from "./store";
 
 export type UnlinkResult =
   // The token, balances, transactions and answers are deleted. Every Item
@@ -51,17 +51,25 @@ const NO_SUCH_FUNCTION = new Set(["PGRST202", "42883"]);
 // not_configured is unchanged: with no Plaid settings there is no key and no
 // Plaid, so nothing is deleted. The route answers 503 before this runs, and
 // production always has the settings.
-export async function removeBankLinksForStudent(student: Student, config: PlaidConfig | null = plaidConfig()): Promise<UnlinkResult> {
-  const items = await readAccessTokens(student, config);
-  if (!items.ok) return { kind: "database_error", error: items.error };
-  if (items.value.length === 0) return { kind: "none" };
+//
+// With bankId, only that one of the student's banks (Dec 4: a student may
+// link several); "none" when it is not theirs. Without, every bank.
+export async function removeBankLinksForStudent(
+  student: Student,
+  config: PlaidConfig | null = plaidConfig(),
+  bankId?: string,
+): Promise<UnlinkResult> {
+  const read = await readAccessTokens(student, config);
+  if (!read.ok) return { kind: "database_error", error: read.error };
+  const items = bankId === undefined ? read.value : read.value.filter((item) => item.bankId === bankId);
+  if (items.length === 0) return { kind: "none" };
   if (!config) return { kind: "not_configured" };
 
   // done: removed at Plaid, already gone there, or a token that cannot be
   // opened. notRemoved: everything else, which the database queues.
   const done: string[] = [];
   const notRemoved: string[] = [];
-  for (const item of items.value) {
+  for (const item of items) {
     if (item.kind === "unreadable") {
       console.error(JSON.stringify({ event: "plaid_item_orphaned", reason: "token_unreadable" }));
       done.push(item.itemId);
@@ -72,8 +80,8 @@ export async function removeBankLinksForStudent(student: Student, config: PlaidC
     else notRemoved.push(item.itemId);
   }
 
-  const disconnected = await disconnectBankLink(student, done);
-  if (!disconnected.ok && disconnected.error.code && NO_SUCH_FUNCTION.has(disconnected.error.code)) {
+  const disconnected = bankId === undefined ? await disconnectBankLink(student, done) : await disconnectOneBank(student, bankId, done);
+  if (bankId === undefined && !disconnected.ok && disconnected.error.code && NO_SUCH_FUNCTION.has(disconnected.error.code)) {
     return disconnectBeforeMigration(student, notRemoved);
   }
   if (!disconnected.ok && disconnected.error.code === "54000") {

@@ -26,41 +26,41 @@ $$;
 
 -- ana's last full month: income of every kind the rule knows, spending of
 -- every kind the rule knows, and rows that are neither.
-insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name) values
+insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name) values
   -- income: wages, a deposit with no name, money from a parent by Zelle
-  ('f0000000-0000-4000-8000-000000000001', 'pay-1', 'chk', pg_temp.last_month(3), -61000, false, 'INCOME', 'INCOME_WAGES', 'Campus Cafe'),
-  ('f0000000-0000-4000-8000-000000000001', 'pay-2', 'chk', pg_temp.last_month(17), -59000, false, 'INCOME', 'INCOME_WAGES', 'Campus Cafe'),
-  ('f0000000-0000-4000-8000-000000000001', 'deposit', 'chk', pg_temp.last_month(8), -4000, false, 'TRANSFER_IN', 'TRANSFER_IN_DEPOSIT', null),
-  ('f0000000-0000-4000-8000-000000000001', 'from-mom', 'chk', pg_temp.last_month(28), -115000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'Zelle from Dana Lee'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'pay-1', 'chk', pg_temp.last_month(3), -61000, false, 'INCOME', 'INCOME_WAGES', 'Campus Cafe'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'pay-2', 'chk', pg_temp.last_month(17), -59000, false, 'INCOME', 'INCOME_WAGES', 'Campus Cafe'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'deposit', 'chk', pg_temp.last_month(8), -4000, false, 'TRANSFER_IN', 'TRANSFER_IN_DEPOSIT', null),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'from-mom', 'chk', pg_temp.last_month(28), -115000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'Zelle from Dana Lee'),
   -- not income: a Venmo cash-out, money from savings, a move between her accounts
-  ('f0000000-0000-4000-8000-000000000001', 'cash-out', 'chk', pg_temp.last_month(12), -3000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'Venmo Cash Out'),
-  ('f0000000-0000-4000-8000-000000000001', 'from-sav', 'chk', pg_temp.last_month(13), -20000, false, 'TRANSFER_IN', 'TRANSFER_IN_SAVINGS', null),
-  ('f0000000-0000-4000-8000-000000000001', 'move-in', 'chk', pg_temp.last_month(21), -15000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'Online transfer'),
-  ('f0000000-0000-4000-8000-000000000001', 'move-out', 'sav', pg_temp.last_month(20), 15000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', 'Online transfer'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'cash-out', 'chk', pg_temp.last_month(12), -3000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'Venmo Cash Out'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'from-sav', 'chk', pg_temp.last_month(13), -20000, false, 'TRANSFER_IN', 'TRANSFER_IN_SAVINGS', null),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'move-in', 'chk', pg_temp.last_month(21), -15000, false, 'TRANSFER_IN', 'TRANSFER_IN_OTHER_TRANSFER_IN', 'Online transfer'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'move-out', 'sav', pg_temp.last_month(20), 15000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', 'Online transfer'),
   -- spending: groceries, a refund, rent by Zelle, a bare Venmo, cash
-  ('f0000000-0000-4000-8000-000000000001', 'groc', 'chk', pg_temp.last_month(4), 5500, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES', 'Trader Joe''s'),
-  ('f0000000-0000-4000-8000-000000000001', 'shirt', 'chk', pg_temp.last_month(5), 3000, false, 'GENERAL_MERCHANDISE', 'GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES', 'Uniqlo'),
-  ('f0000000-0000-4000-8000-000000000001', 'refund', 'chk', pg_temp.last_month(9), -1000, false, 'GENERAL_MERCHANDISE', 'GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES', 'Uniqlo'),
-  ('f0000000-0000-4000-8000-000000000001', 'rent', 'chk', pg_temp.last_month(1), 115000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', 'Zelle to Jordan Lee'),
-  ('f0000000-0000-4000-8000-000000000001', 'venmo', 'chk', pg_temp.last_month(11), 2500, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'Venmo'),
-  ('f0000000-0000-4000-8000-000000000001', 'atm', 'chk', pg_temp.last_month(14), 4000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_WITHDRAWAL', null),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'groc', 'chk', pg_temp.last_month(4), 5500, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES', 'Trader Joe''s'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'shirt', 'chk', pg_temp.last_month(5), 3000, false, 'GENERAL_MERCHANDISE', 'GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES', 'Uniqlo'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'refund', 'chk', pg_temp.last_month(9), -1000, false, 'GENERAL_MERCHANDISE', 'GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES', 'Uniqlo'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'rent', 'chk', pg_temp.last_month(1), 115000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', 'Zelle to Jordan Lee'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'venmo', 'chk', pg_temp.last_month(11), 2500, false, 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', 'Venmo'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'atm', 'chk', pg_temp.last_month(14), 4000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_WITHDRAWAL', null),
   -- not spending: a move to savings, an unnamed transfer out
-  ('f0000000-0000-4000-8000-000000000001', 'to-sav', 'chk', pg_temp.last_month(15), 10000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_SAVINGS', null),
-  ('f0000000-0000-4000-8000-000000000001', 'no-name', 'chk', pg_temp.last_month(16), 1500, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', null),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'to-sav', 'chk', pg_temp.last_month(15), 10000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_SAVINGS', null),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'no-name', 'chk', pg_temp.last_month(16), 1500, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', null),
   -- never listed: pending, and outside the month
-  ('f0000000-0000-4000-8000-000000000001', 'pending', 'chk', pg_temp.last_month(27), 999, true, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES', 'Star Market'),
-  ('f0000000-0000-4000-8000-000000000001', 'this-month', 'chk', date_trunc('month', current_date)::date, 700, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES', 'Star Market'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'pending', 'chk', pg_temp.last_month(27), 999, true, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES', 'Star Market'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'this-month', 'chk', date_trunc('month', current_date)::date, 700, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES', 'Star Market'),
   -- ben's
-  ('f0000000-0000-4000-8000-000000000002', 'ben-groc', 'chk', pg_temp.last_month(6), 7700, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES', 'Star Market');
+  ('f0000000-0000-4000-8000-000000000002', 'item-tx-ben', 'ben-groc', 'chk', pg_temp.last_month(6), 7700, false, 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES', 'Star Market');
 
 -- Rows only the bank's description decides (20261116000000): a parent's Zelle
 -- and a Zelle payment out with no merchant name, a cash-out and a move to her
 -- own checking that say so only in the description.
-insert into plaid.transactions (student_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name, description, payment_app) values
-  ('f0000000-0000-4000-8000-000000000001', 'zelle-dad', 'chk', pg_temp.last_month(22), -50000, false, 'TRANSFER_IN', 'TRANSFER_IN_TRANSFER_IN_FROM_APPS', null, 'ZELLE PAYMENT FROM DAVID ROSS', 'zelle'),
-  ('f0000000-0000-4000-8000-000000000001', 'cashout-2', 'chk', pg_temp.last_month(23), -2500, false, 'TRANSFER_IN', 'TRANSFER_IN_TRANSFER_IN_FROM_APPS', null, 'VENMO CASHOUT', 'venmo'),
-  ('f0000000-0000-4000-8000-000000000001', 'zelle-out', 'chk', pg_temp.last_month(24), 3200, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', null, 'ZELLE PAYMENT TO MAYA PATEL', null),
-  ('f0000000-0000-4000-8000-000000000001', 'to-chk', 'chk', pg_temp.last_month(25), 2000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', null, 'ONLINE TRANSFER TO CHK 1234', null);
+insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending, category, category_detailed, merchant_name, description, payment_app) values
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'zelle-dad', 'chk', pg_temp.last_month(22), -50000, false, 'TRANSFER_IN', 'TRANSFER_IN_TRANSFER_IN_FROM_APPS', null, 'ZELLE PAYMENT FROM DAVID ROSS', 'zelle'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'cashout-2', 'chk', pg_temp.last_month(23), -2500, false, 'TRANSFER_IN', 'TRANSFER_IN_TRANSFER_IN_FROM_APPS', null, 'VENMO CASHOUT', 'venmo'),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'zelle-out', 'chk', pg_temp.last_month(24), 3200, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', null, 'ZELLE PAYMENT TO MAYA PATEL', null),
+  ('f0000000-0000-4000-8000-000000000001', 'item-tx-ana', 'to-chk', 'chk', pg_temp.last_month(25), 2000, false, 'TRANSFER_OUT', 'TRANSFER_OUT_OTHER_TRANSFER_OUT', null, 'ONLINE TRANSFER TO CHK 1234', null);
 
 -- Who can call it.
 select ok(not has_function_privilege('anon', 'public.my_transactions(date)', 'execute'), 'anon cannot call my_transactions');

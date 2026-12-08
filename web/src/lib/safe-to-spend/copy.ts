@@ -63,11 +63,17 @@ export const SAFE_TO_SPEND_COPY = {
   // so "opening to more students" would not be true for them.
   linkSoon: "Bank linking is opening to more students soon.",
   linkFull: "To link a bank, ask the Cense team for a new pilot spot.",
+  // The footer's second sentence (821:9662), ending in the policy link.
+  privacyAgree: "By continuing you agree to the",
+  privacyPolicy: "Privacy Policy",
   familyNote: "Family support counts as income.",
   setAsideTitle: "Anything to keep aside each month?",
   // D4 (Flow D, 709:1427).
   setAsideBody: "Savings or a cushion. We leave this out of your Safe to spend.",
   setAsideLabel: "Set aside each month",
+  // Under a $0 when no account is counted (Ben, Dec 4: one line).
+  noneCounted: "No account counted.",
+  noneCountedLink: "Choose in Profile.",
   reconnect: "Your bank needs you to sign in again.",
   relink: "Your bank connection ended.",
   // Production pilot, no room left for a new link (lib/plaid/offer.ts).

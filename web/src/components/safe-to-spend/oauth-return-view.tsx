@@ -7,7 +7,8 @@ import { linkBank, refreshBank } from "@/lib/api-client/safe-to-spend";
 import { openLink, pendingOAuth } from "@/lib/plaid/link";
 import { ROUTES } from "@/lib/routes";
 
-// No arbitrary next URL: create continues to the bank reading; update to Accounts.
+// No arbitrary next URL: a first bank continues to the bank reading; another
+// bank, or update mode, to Accounts.
 // A ref prevents duplicate Link instances under React's effect replay.
 export function OAuthReturnView({ studentId }: { studentId: string }) {
   const started = useRef(false);
@@ -30,11 +31,11 @@ export function OAuthReturnView({ studentId }: { studentId: string }) {
         setMessage("The bank connection didn’t finish. You can try again from Accounts."); setFailed(true); return;
       }
       // Update mode reuses the existing Item. Never exchange its public token.
-      const result = pending.mode === "update" ? await refreshBank() : await linkBank(outcome.publicToken);
+      const result = pending.mode === "update" ? await refreshBank(pending.bankId) : await linkBank(outcome.publicToken, outcome.institutionId);
       if (result.kind !== "ok") {
         setMessage(result.kind === "failed" ? result.message : "Sign in again to finish connecting your bank."); setFailed(true); return;
       }
-      router.replace(pending.mode === "update" ? ROUTES.accounts : ROUTES.safeToSpendReading);
+      router.replace(pending.mode === "update" || pending.another ? ROUTES.accounts : ROUTES.safeToSpendReading);
       router.refresh();
     }
     void resume();

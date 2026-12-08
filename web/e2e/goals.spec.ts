@@ -75,7 +75,7 @@ test("a student picks Emergency fund with the suggestion, accepts the plan, and 
   await expect(page.getByText("Suggested $310: what your card owes today, from your bank.")).toBeVisible();
   await goals(page).getByRole("button", { name: "Emergency fund" }).click();
   await expect(goals(page).getByRole("button", { name: "Emergency fund" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("How much?")).toHaveValue("1000");
+  await expect(page.getByLabel("How much?")).toHaveValue("1,000");
   await expect(page.getByText("Suggested $1,000: a starter cushion.")).toBeVisible();
   await checkA11y("pick a goal");
 
@@ -106,7 +106,7 @@ test("a student picks Emergency fund with the suggestion, accepts the plan, and 
   await page.getByRole("link", { name: "Back to Pick a goal" }).click();
   await expect(pickGoalHeading(page)).toBeVisible();
   await expect(goals(page).getByRole("button", { name: "Emergency fund" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("How much?")).toHaveValue("1000");
+  await expect(page.getByLabel("How much?")).toHaveValue("1,000");
   await page.getByRole("button", { name: "See my plan" }).click();
   await expect(planHeading(page)).toBeVisible();
   await page.getByRole("link", { name: "Edit" }).click();
