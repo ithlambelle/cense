@@ -1,4 +1,7 @@
+import { moneyAmount } from "@/lib/money";
+
 import type { Bill, CoveredBy } from "./compute";
+import { BEYOND_CUSHION_MIN_CENTS, OVER_PACE_MIN_CENTS, type PayCadence, type PlanStream, type SafeToSpendPlan } from "./plan";
 
 // The words of the safe-to-spend screens, from Flow C (Figma 222:2041,
 // 222:2090, 222:2133). Kept short: in-app copy is read on a phone.
@@ -63,11 +66,17 @@ export const SAFE_TO_SPEND_COPY = {
   // so "opening to more students" would not be true for them.
   linkSoon: "Bank linking is opening to more students soon.",
   linkFull: "To link a bank, ask the Cense team for a new pilot spot.",
+  // The footer's second sentence (821:9662), ending in the policy link.
+  privacyAgree: "By continuing you agree to the",
+  privacyPolicy: "Privacy Policy",
   familyNote: "Family support counts as income.",
   setAsideTitle: "Anything to keep aside each month?",
   // D4 (Flow D, 709:1427).
   setAsideBody: "Savings or a cushion. We leave this out of your Safe to spend.",
   setAsideLabel: "Set aside each month",
+  // Under a $0 when no account is counted (Ben, Dec 4: one line).
+  noneCounted: "No account counted.",
+  noneCountedLink: "Choose in Profile.",
   reconnect: "Your bank needs you to sign in again.",
   relink: "Your bank connection ended.",
   // Production pilot, no room left for a new link (lib/plaid/offer.ts).
@@ -78,3 +87,148 @@ export const SAFE_TO_SPEND_COPY = {
   lastNumbers: "Until then, these are the last numbers we read.",
   plaidCopy: "Plaid keeps its own copy of what it shared. Manage it at my.plaid.com.",
 } as const;
+
+// Safe to spend v2 (plan.ts): the words around the planner's numbers. Each
+// takes the plan's own fields; nothing here works a number out again.
+const CADENCE_WORDS: Record<PayCadence, string> = {
+  weekly: "every week",
+  biweekly: "every two weeks",
+  semimonthly: "twice a month",
+  monthly: "every month",
+};
+
+// "Jan 1"
+export function shortDate(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+// Whole dollars, rounded down: a note is never more generous than the math.
+const dollarsDown = (cents: number) => moneyAmount(Math.floor(cents / 100) * 100);
+
+export const PLAN_COPY = {
+  noPaycheck: "We couldn’t find your paycheck",
+  // Income unknown: the read failed, or the bank has not sent enough yet.
+  payUnread: "We couldn’t read your latest pay",
+  payReading: "Still reading your pay",
+  overdrawn: "Your balance is below $0",
+  overIncome: "Bills and savings are more than your pay",
+  fromPay: "From your pay",
+  pay: "Pay",
+  family: "Family money",
+  billsEachMonth: "Bills each month",
+  leftEachMonth: "Left each month",
+  pace: "Your pace",
+  coveringCards: "Covering your card balance",
+  // Monthly payments found in the bank that no answer covers.
+  foundBills: "Bills we found",
+  // Ben, Dec 4: "estimate the lowest... and then note that clearly".
+  lowestPay: "Counted at your lowest pay, so you’re never short. Extra pay is a bonus.",
+  // The look-ahead's rows (Ben, Dec 6: show why the number is under the pace).
+  payIn: "Pay coming in",
+  billsDue: "Bills due",
+  setAsideDaily: "Set aside day by day",
+} as const;
+
+// "Your cash through Dec 18": the look-ahead's heading, to its tightest day.
+export function lookAheadTitle(through: string): string {
+  return `Your cash through ${shortDate(through)}`;
+}
+
+// "Left through Dec 18".
+export function lookAheadLeft(through: string): string {
+  return `Left through ${shortDate(through)}`;
+}
+
+// Cash the pace never touches (Ben, Dec 6: "beyond your bill cushion" was
+// unclear): "Your extra $258 stays as a cushion, not spending money".
+export function extraCashNote(cents: number): string {
+  return `Your extra ${dollarsDown(cents)} stays as a cushion, not spending money`;
+}
+
+// The detector names a payment sent by transfer "Recurring payment".
+const GENERIC_FOUND = "Recurring payment";
+
+// "Recurring payment and Spotify": the found bills by name, each name once
+// (two transfers are "Recurring payment", never "Recurring payment and
+// Recurring payment").
+export function foundBillsLine(plan: SafeToSpendPlan): string | null {
+  const names = [...new Set(plan.foundBills.map((bill) => bill.name))];
+  if (names.length === 0) return null;
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+// A stream's row: "$1,000 twice a month". Weekly and every two weeks say how
+// many paychecks a month are counted, since some months have more:
+// "$500 every two weeks, counted 2 a month".
+export function streamLine(stream: PlanStream): string {
+  const line = `${moneyAmount(stream.amountCents)} ${CADENCE_WORDS[stream.cadence]}`;
+  return stream.cadence === "weekly" || stream.cadence === "biweekly" ? `${line}, counted ${stream.paychecksPerMonth} a month` : line;
+}
+
+// "Left ÷ 30.4 days", "Left ÷ 35 days".
+export function perDayLine(days: number): string {
+  return `Left ÷ ${days} ${days === 1 ? "day" : "days"}`;
+}
+
+// "Keeping $650 for rent on Jan 1", or null when nothing is being kept. A
+// short gap to payday says so, never the savings goal.
+export function protectingLine(plan: SafeToSpendPlan): string | null {
+  const kept = plan.protecting;
+  if (kept === null) return null;
+  switch (kept.kind) {
+    case "cards":
+      return PLAN_COPY.coveringCards;
+    case "overdrawn":
+      return PLAN_COPY.overdrawn;
+    case "savings":
+      return `Keeping ${moneyAmount(kept.amountCents)} for your savings goal`;
+    case "undated":
+      return `Keeping ${moneyAmount(kept.amountCents)} a month for ${BILL_COPY[kept.bill].label.toLowerCase()}`;
+    case "found":
+      return `Keeping ${moneyAmount(kept.amountCents)} for ${kept.name === GENERIC_FOUND ? "a payment" : kept.name} ${kept.date < plan.today ? "due" : "on"} ${shortDate(kept.date)}`;
+    case "payday":
+      return kept.date <= plan.today ? "Making your cash last until today’s pay comes in" : `Making your cash last until money comes in on ${shortDate(kept.date)}`;
+    default:
+      // A bill already late is still owed: "Keeping $650 for rent due Dec 1".
+      return `Keeping ${moneyAmount(kept.amountCents)} for ${BILL_COPY[kept.bill].label.toLowerCase()} ${kept.date < plan.today ? "due" : "on"} ${shortDate(kept.date)}`;
+  }
+}
+
+// What the screen says about income when none is used: not found, or unknown.
+export function incomeLine(plan: SafeToSpendPlan): string {
+  return plan.incomeStatus === "read_failed" ? PLAN_COPY.payUnread : plan.incomeStatus === "reading" ? PLAN_COPY.payReading : PLAN_COPY.noPaycheck;
+}
+
+// A balance below $0, whatever limits the number: with bills over pay the
+// pace is $0 and the look-ahead never names it, yet it is the first thing to say.
+const overdrawn = (plan: SafeToSpendPlan) => plan.protecting?.kind === "overdrawn" || plan.cashCents < 0;
+// The pace is $0 because bills and savings take all the pay, or all but under
+// 30.4¢ a month (audit, Dec 6: 20¢ left said "From your pay" over $0).
+const overIncome = (plan: SafeToSpendPlan) => plan.incomeFound && plan.paceDailyCents === 0;
+
+// Under the number on Home and Your money: why it is what it is, in one line.
+export function planHeadline(plan: SafeToSpendPlan): string {
+  if (overdrawn(plan)) return PLAN_COPY.overdrawn;
+  if (plan.limitedBy === "no_income") return incomeLine(plan);
+  if (plan.limitedBy === "safety") return protectingLine(plan) ?? PLAN_COPY.fromPay;
+  return overIncome(plan) || plan.leftMonthlyCents <= 0 ? PLAN_COPY.overIncome : PLAN_COPY.fromPay;
+}
+
+// At most three short notes under How it adds up (ruthless brevity).
+export function planNotes(plan: SafeToSpendPlan): string[] {
+  const notes: string[] = [];
+  // With no income used, the number is $0 and the headline says why; an
+  // overdrawn balance takes the headline, so the income line is a note.
+  if (overdrawn(plan) && plan.limitedBy === "no_income") notes.push(incomeLine(plan));
+  // Overdrawn with bills over pay: the headline says the first, a note the second.
+  if (overdrawn(plan) && overIncome(plan)) notes.push(PLAN_COPY.overIncome);
+  if (plan.incomeFound) notes.push(PLAN_COPY.lowestPay);
+  // With a $0 pace no cash is spending money, so "extra" cash says nothing.
+  if (plan.beyondCushionCents !== null && plan.beyondCushionCents >= BEYOND_CUSHION_MIN_CENTS && !overIncome(plan)) {
+    notes.push(extraCashNote(plan.beyondCushionCents));
+  }
+  if (plan.overPaceCents !== null && plan.overPaceCents >= OVER_PACE_MIN_CENTS) {
+    notes.push(`${dollarsDown(plan.overPaceCents)} over pace this month`);
+  }
+  return notes.slice(0, 3);
+}

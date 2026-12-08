@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refres
 
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import { computeSafeToSpend, type BalanceRow, type BillAnswer } from "@/lib/safe-to-spend/compute";
+import { planSafeToSpend } from "@/lib/safe-to-spend/plan";
 
 import { SafeToSpendHome } from "./home-card";
 import { dueBillsLine, HowItAddsUp } from "./how-it-adds-up";
@@ -24,6 +25,7 @@ const NO_BILLS: BillAnswer[] = [
 
 // Yunho's diagnosis of Ben's test account (Dec 4): $900 in checking, a $300
 // card balance and $650 rent due soon leave nothing, whatever last month was.
+const BANK = "11111111-1111-4111-8111-111111111111";
 const ACCOUNTS: BalanceRow[] = [
   { name: "Checking", mask: "0000", kind: "cash", balanceCents: 90000 },
   { name: "Credit Card", mask: "3333", kind: "card", balanceCents: 30000 },
@@ -52,7 +54,7 @@ describe("How it adds up", () => {
     render(<HowItAddsUp sum={ZERO} cardCount={1} bills={BILLS} today="2026-12-04" />);
     expect(screen.getByRole("button", { name: "How it adds up" }).getAttribute("aria-expanded")).toBe("true");
     expect(amounts()).toEqual([
-      { label: "Cash in checking", value: "$900" },
+      { label: "Everyday cash", value: "$900" },
       { label: "Card balance", value: "−$300" },
       { label: "Bills due in 30 daysRent", value: "−$650" },
       { label: "Savings goal", value: "$0" },
@@ -68,7 +70,7 @@ describe("How it adds up", () => {
     render(<HowItAddsUp sum={sum} cardCount={2} bills={bills} today="2026-12-04" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     const rows = amounts();
-    expect(rows.map((row) => row.label)).toEqual(["Cash in checking", "Card balances", "Bills due in 30 daysRent and phone", "Savings goal", "Left for 30 days", "Safe to spendLeft ÷ 30 days"]);
+    expect(rows.map((row) => row.label)).toEqual(["Everyday cash", "Card balances", "Bills due in 30 daysRent and phone", "Savings goal", "Left for 30 days", "Safe to spendLeft ÷ 30 days"]);
     const [cash, card, billsLine, aside, left, daily] = rows.map((row) => cents(row.value));
     expect(cash + card + billsLine + aside).toBe(left);
     expect(left).toBe(sum.leftCents);
@@ -114,7 +116,9 @@ describe("Home's safe to spend card", () => {
     linkedAt: "2026-11-01T12:00:00.000Z",
     refreshedAt: new Date().toISOString(),
     answered: true,
-    accounts: ACCOUNTS,
+    bankUpdateAt: null,
+    banks: [{ id: BANK, institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: new Date().toISOString(), bankUpdateAt: null }],
+    accounts: ACCOUNTS.map((account) => ({ ...account, bankId: BANK, accountId: null, subtype: null, counted: account.kind === "card" ? null : true })),
     bills: BILLS,
     ...sum,
   });
@@ -138,6 +142,21 @@ describe("Home's safe to spend card", () => {
     expect(screen.getByText("Left for 30 days")).toBeTruthy();
   });
 
+  it("says under a $0 that no account is counted, linking to where the student chooses", () => {
+    const none = home(ZERO);
+    render(<SafeToSpendHome safeToSpend={{ ...none, accounts: none.accounts.map((account) => (account.kind === "card" ? account : { ...account, counted: false })) }} />);
+    const card = screen.getByRole("region", { name: "Safe to spend" });
+    expect(card.textContent).toContain("No account counted. Choose in Profile.");
+    expect(card.textContent).not.toContain("For the next 30 days");
+    expect(within(card).getByRole("link", { name: "Choose in Profile." }).getAttribute("href")).toBe("/settings/safe-to-spend");
+  });
+
+  it("says nothing about counting while an account counts", () => {
+    render(<SafeToSpendHome safeToSpend={home(ZERO)} />);
+    expect(screen.queryByText(/No account counted/)).toBeNull();
+    expect(screen.getByText("For the next 30 days")).toBeTruthy();
+  });
+
   it("shows no working for a broken link, only what to do", () => {
     render(<SafeToSpendHome safeToSpend={{ ...home(ZERO), status: "reconnect_needed" }} />);
     expect(screen.queryByRole("button", { name: "How it adds up" })).toBeNull();
@@ -145,6 +164,17 @@ describe("Home's safe to spend card", () => {
 });
 
 describe("Your money, Today", () => {
+  it("says under a $0 that no account is counted, linking to where the student chooses", async () => {
+    const { YourMoneyView } = await import("@/components/your-money/your-money-view");
+    const accounts = ACCOUNTS.map((account) => ({ ...account, counted: account.kind === "card" ? null : false }));
+    const sum = computeSafeToSpend({ accounts, bills: BILLS, setAsideCents: 0, today: "2026-12-04" });
+    const data = { institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, answered: true, accounts, bills: BILLS, ...sum } as never;
+    render(<YourMoneyView tab="today" data={data} budget={null} today="2026-12-04" />);
+    const hero = screen.getByRole("region", { name: "Safe to spend today" });
+    expect(hero.textContent).toContain("$0 a day");
+    expect(within(hero).getByRole("link", { name: "Choose in Profile." }).getAttribute("href")).toBe("/settings/safe-to-spend");
+  });
+
   it("keeps it one tap away in the hero (the rows below show the working open), and it follows what the student types", async () => {
     const { YourMoneyView } = await import("@/components/your-money/your-money-view");
     const data = { institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, answered: true, accounts: ACCOUNTS, bills: BILLS, ...ZERO } as never;
@@ -153,7 +183,7 @@ describe("Your money, Today", () => {
     const button = within(hero).getByRole("button", { name: "How it adds up" });
     expect(button.getAttribute("aria-expanded")).toBe("false");
     // The rows under the hero already show it: total and the line saying why.
-    expect(screen.getByText("Cards, bills and your savings goal are more than your checking.")).toBeTruthy();
+    expect(screen.getByText("Cards, bills and your savings goal are more than your everyday cash.")).toBeTruthy();
     fireEvent.click(button);
     expect(within(hero).getByText("−$50")).toBeTruthy();
     // Rent typed down to $350: the working and the number change together.
@@ -163,3 +193,159 @@ describe("Your money, Today", () => {
     expect(hero.textContent).toContain("$8.33 a day");
   });
 });
+
+// Safe to spend v2 (SAFE_TO_SPEND_MODEL=v2): with a plan, every line is one
+// of the planner's own fields. Students and arithmetic as in plan.test.ts.
+describe("How it adds up, v2", () => {
+  const MAYA_BILLS: BillAnswer[] = [{ bill: "rent", coveredBy: "me", monthlyCents: 50000, dueDay: 1 }, { bill: "phone", coveredBy: "me", monthlyCents: 4000, dueDay: 15 }, ...NO_BILLS.slice(1)];
+  const maya = (today: string, checking: number, nextDate: string) =>
+    planSafeToSpend({
+      today,
+      accounts: [{ kind: "cash", counted: true, balanceCents: checking }],
+      bills: MAYA_BILLS,
+      savingsMonthlyCents: 5000,
+      income: [{ name: "Campus cafe", familySupport: false, amountCents: 50000, cadence: "biweekly", nextDate }],
+      spentThisMonthCents: 30000,
+    });
+  const notes = () => within(screen.getByRole("list", { name: "About this number" })).getAllByRole("listitem").map((item) => item.textContent);
+
+  it("Maya: pay − bills − savings goal = left each month, ÷ 30.4 days", () => {
+    const plan = maya("2026-12-04", 62000, "2026-12-11");
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={MAYA_BILLS} today="2026-12-04" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    expect(amounts()).toEqual([
+      { label: "Pay$500 every two weeks, counted 2 a month", value: "$1,000" },
+      { label: "Bills each monthRent and phone", value: "−$540" },
+      { label: "Savings goal", value: "−$50" },
+      { label: "Left each month", value: "$410" },
+      { label: "Safe to spendLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
+    ]);
+    // Cushion 51,407¢ → $514; over pace 30,000 − 4 × 1,348.68 = 24,605¢ → $246.
+    // The lowest-pay note first (Ben, Dec 4), at most three notes.
+    expect(notes()).toEqual(["Counted at your lowest pay, so you’re never short. Extra pay is a bonus.", "Your extra $514 stays as a cushion, not spending money", "$246 over pace this month"]);
+  });
+
+  it("Maya on Dec 31 with $560: the number keeps rent covered and says so", () => {
+    const plan = maya("2026-12-31", 56000, "2027-01-08");
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={MAYA_BILLS} today="2026-12-31" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    // The pace stays in view, so the drop to the number is explained.
+    // Then the cash side, to the tightest day (Jan 7, the day before payday):
+    // $560 − rent $500 − 8 days × $50 ÷ 30.4 ($13.16) = $46.84, ÷ 8 days = $5.85.
+    expect(amounts().slice(-7)).toEqual([
+      { label: "Your paceLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
+      { label: "Your cash through Jan 7", value: "Your cash through Jan 7" },
+      { label: "Everyday cash", value: "$560" },
+      { label: "Bills due", value: "−$500" },
+      { label: "Set aside day by daySavings goal", value: "−$13.16" },
+      { label: "Left through Jan 7", value: "$46.84" },
+      { label: "Safe to spendLeft ÷ 8 days", value: "$5.85\u00a0a\u00a0day" },
+    ]);
+  });
+
+  it("Jordan: no paycheck found, so pay is $0 and so is the number; cash is never spread", () => {
+    const bills: BillAnswer[] = [{ bill: "rent", coveredBy: "me", monthlyCents: 60000, dueDay: 1 }, ...NO_BILLS];
+    const plan = planSafeToSpend({ today: "2026-12-04", accounts: [{ kind: "cash", counted: true, balanceCents: 90000 }], bills, savingsMonthlyCents: 0, income: [], spentThisMonthCents: null });
+    // $0: open on arrival, so a $0 never looks broken.
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={bills} today="2026-12-04" />);
+    expect(amounts()).toEqual([
+      { label: "PayWe couldn’t find your paycheck", value: "$0" },
+      { label: "Bills each monthRent", value: "−$600" },
+      { label: "Savings goal", value: "$0" },
+      { label: "Left each month", value: "−$600" },
+      { label: "Safe to spendWe couldn’t find your paycheck", value: "$0\u00a0a\u00a0day" },
+    ]);
+    expect(screen.queryByRole("list", { name: "About this number" })).toBeNull();
+  });
+
+  it("bills found in the bank are their own line, by name", () => {
+    const plan = planSafeToSpend({
+      today: "2026-12-04",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 64000 }],
+      bills: NO_BILLS,
+      savingsMonthlyCents: 0,
+      income: [{ name: "Campus Dining", familySupport: false, amountCents: 60000, cadence: "biweekly", nextDate: "2026-12-11" }],
+      foundBills: [
+        { name: "Recurring payment", amountCents: 65000, nextDate: "2027-01-01", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" },
+        { name: "Spotify", amountCents: 1200, nextDate: "2026-12-14", categoryDetailed: null },
+      ],
+      spentThisMonthCents: null,
+    });
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={NO_BILLS} today="2026-12-04" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    expect(amounts().slice(0, 4)).toEqual([
+      { label: "Pay$600 every two weeks, counted 2 a month", value: "$1,200" },
+      { label: "Bills each month", value: "$0" },
+      { label: "Bills we foundRecurring payment and Spotify", value: "−$662" },
+      { label: "Savings goal", value: "$0" },
+    ]);
+  });
+
+  it("Your money, Today shows the plan's number and total, not today's model's", async () => {
+    const { YourMoneyView } = await import("@/components/your-money/your-money-view");
+    const plan = maya("2026-12-04", 62000, "2026-12-11");
+    const data = { ...homeData(), accounts: [{ bankId: BANK, accountId: null, subtype: null, counted: true, name: "Checking", mask: "0000", kind: "cash" }], bills: MAYA_BILLS, dailyCents: plan.dailyCents, plan } as never;
+    render(<YourMoneyView tab="today" data={data} budget={null} today="2026-12-04" />);
+    const hero = screen.getByRole("region", { name: "Safe to spend today" });
+    expect(hero.textContent).toContain("$13.48");
+    expect(hero.textContent).toContain("From your pay");
+    expect(screen.getByText(/^Left each month · \$13\.48.a.day$/)).toBeTruthy();
+    expect(screen.getByText("$410")).toBeTruthy();
+    expect(screen.queryByText("Cards, bills and your savings goal are more than your checking.")).toBeNull();
+  });
+
+  // Audit of #191: every stream row is "Pay" (or "Family money"), so rows
+  // keyed by label collided with two jobs.
+  it("two paychecks render as two rows without duplicate React keys", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const plan = planSafeToSpend({
+      today: "2026-12-04",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 200000 }],
+      bills: [],
+      savingsMonthlyCents: 0,
+      income: [
+        { name: "Campus cafe", familySupport: false, amountCents: 40000, cadence: "biweekly", nextDate: "2026-12-11" },
+        { name: "Library", familySupport: false, amountCents: 30000, cadence: "biweekly", nextDate: "2026-12-18" },
+      ],
+      spentThisMonthCents: null,
+    });
+    render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={NO_BILLS} today="2026-12-04" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    const keyWarnings = errors.mock.calls.filter((call) => String(call[0]).includes("same key"));
+    errors.mockRestore();
+    expect(screen.getAllByText(/every two weeks/)).toHaveLength(2);
+    expect(keyWarnings).toEqual([]);
+  });
+
+  it("Your money, Today shows an overdrawn balance as −$111.58, never \"$-\"", async () => {
+    const { YourMoneyView } = await import("@/components/your-money/your-money-view");
+    const plan = planSafeToSpend({ today: "2026-12-04", accounts: [{ kind: "cash", counted: true, balanceCents: -11158 }], bills: BILLS, savingsMonthlyCents: 0, income: [], spentThisMonthCents: null });
+    const data = { ...homeData(), accounts: [{ bankId: BANK, accountId: null, subtype: null, counted: true, name: "Checking", mask: "0000", kind: "cash", balanceCents: -11158 }], dailyCents: plan.dailyCents, plan } as never;
+    const { container } = render(<YourMoneyView tab="today" data={data} budget={null} today="2026-12-04" />);
+    expect(container.textContent).toContain("Your balance is below $0");
+    expect(container.textContent).toContain("−$111.58");
+    expect(container.textContent).not.toContain("$-");
+  });
+
+  it("Home says why under the number", () => {
+    const plan = planSafeToSpend({ today: "2026-12-04", accounts: [{ kind: "cash", counted: true, balanceCents: 90000 }], bills: BILLS, savingsMonthlyCents: 0, income: [], spentThisMonthCents: null });
+    render(<SafeToSpendHome safeToSpend={{ ...homeData(), dailyCents: plan.dailyCents, plan }} />);
+    const card = screen.getByRole("region", { name: "Safe to spend" });
+    expect(card.textContent).toContain("We couldn’t find your paycheck");
+    expect(card.textContent).not.toContain("For the next 30 days");
+  });
+});
+
+function homeData(): SafeToSpend {
+  return {
+    institutionName: "Bank",
+    status: "active",
+    linkedAt: "2026-11-01T12:00:00.000Z",
+    refreshedAt: new Date().toISOString(),
+    answered: true,
+    banks: [{ id: BANK, institutionName: "Bank", status: "active", linkedAt: "2026-11-01T12:00:00.000Z", refreshedAt: null, bankUpdateAt: null }],
+    accounts: ACCOUNTS.map((account) => ({ bankId: BANK, accountId: null, subtype: null, counted: account.kind === "card" ? null : true, ...account })),
+    bills: BILLS,
+    ...ZERO,
+  };
+}

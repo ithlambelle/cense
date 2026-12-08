@@ -36,6 +36,8 @@ import {
 import { privacySettingsSchema, updatePrivacySettingsSchema } from "../src/lib/api/privacy";
 import { acceptGoalPlanSchema, removedGoalSchema, savedGoalSchema, saveGoalSchema } from "../src/lib/api/goals";
 import {
+  accountCountedSchema,
+  bankChoiceSchema,
   createBankLinkSchema,
   linkTokenSchema,
   safeToSpendSchema,
@@ -430,30 +432,41 @@ registry.registerPath({
 });
 registry.registerPath({
   method: "post", path: "/bank-link/link-token", operationId: "createBankLinkToken",
-  summary: "Create a Plaid Link token: a new bank, or update mode for one that needs a new sign-in",
-  description: "With PLAID_ENV production, only pilot students get one (403 pilot_only), and a new bank only while their allowance and the pilot's Item budget have room (503 bank_link_full).",
+  summary: "Create a Plaid Link token: a new bank (the first or another), or update mode for one bank that needs a new sign-in",
+  description: "No body, or no bankId: a new bank. With { bankId }: update mode for that bank, which must need a new sign-in (409 already_linked otherwise, 409 relink_needed when only linking again helps, 404 not_linked when it is not the student's). With PLAID_ENV production, only pilot students get one (403 pilot_only), and a new bank only while their allowance and the pilot's Item budget have room (503 bank_link_full). At most 10 banks (409 bank_limit).",
   security: [{ studentSession: [] }],
-  responses: { 200: ok(registry.register("LinkToken", linkTokenSchema)), 403: failure("Not in the pilot"), 409: failure("Already linked, or link again"), 502: failure("Plaid unreachable, or the pilot exchange failed (pilot_link_failed)"), ...safeToSpendResponses, 503: failure("Data unavailable, safe to spend off, or no room for a new bank") },
+  request: { body: { required: false, ...body(bankChoiceSchema) } },
+  responses: { 200: ok(registry.register("LinkToken", linkTokenSchema)), 400: failure("Invalid bank ID"), 403: failure("Not in the pilot"), 404: failure("That bank is not the student's"), 409: failure("Already linked, link again, or 10 banks already"), 502: failure("Plaid unreachable, or the pilot exchange failed (pilot_link_failed)"), ...safeToSpendResponses, 503: failure("Data unavailable, safe to spend off, or no room for a new bank") },
 });
 registry.registerPath({
   method: "post", path: "/bank-link", operationId: "createBankLink",
-  summary: "Link a bank: exchange Link's public token on the server and read the balances once",
-  description: "With PLAID_ENV production, only pilot students may link (403 pilot_only), and each exchange first takes one slot of their allowance and of the pilot's Item budget, never given back (503 bank_link_full when none is left; the public token is not exchanged). A failed exchange after the slot was taken answers 502 pilot_link_failed, since trying again would only meet bank_link_full.",
+  summary: "Link a bank, the first or another: exchange Link's public token on the server and read the balances once",
+  description: "A student may link several banks, each one Plaid Item, but never the same bank (Plaid institution) twice: 409 already_linked, before the exchange when institutionId (from Link's onSuccess metadata) names a bank already linked, after it when Plaid's own answer does (the new Item is removed at Plaid). A bank linked before Dec 4 has no institution id saved, so it is named with Plaid's /item/get first: while one cannot be named, every new bank is refused before the slot (502 bank_unavailable, try again; 409 relink_needed when its token cannot be opened or its Item is gone). A new Item Plaid cannot name while another bank is linked is removed at Plaid, and the answer is 502 bank_unavailable. At most 10 banks (409 bank_limit). With PLAID_ENV production, only pilot students may link (403 pilot_only), and each exchange first takes one slot of their allowance and of the pilot's Item budget, never given back (503 bank_link_full when none is left; the public token is not exchanged). A failed exchange after the slot was taken answers 502 pilot_link_failed, since trying again would only meet bank_link_full.",
   security: [{ studentSession: [] }],
   request: { body: body(createBankLinkSchema) },
-  responses: { 201: ok(safeToSpendContract), 400: failure("Invalid or expired public token"), 403: failure("Not in the pilot"), 409: failure("Already linked"), 502: failure("Plaid unreachable, or the pilot exchange failed (pilot_link_failed)"), ...safeToSpendResponses, 503: failure("Data unavailable, safe to spend off, or no room for a new bank") },
+  responses: { 201: ok(safeToSpendContract), 400: failure("Invalid or expired public token"), 403: failure("Not in the pilot"), 409: failure("That bank is already linked, 10 banks already, or an older bank must be linked again first"), 502: failure("Plaid unreachable or could not name a bank (try again), or the pilot exchange failed (pilot_link_failed)"), ...safeToSpendResponses, 503: failure("Data unavailable, safe to spend off, or no room for a new bank") },
 });
 registry.registerPath({
   method: "delete", path: "/bank-link", operationId: "deleteBankLink",
-  summary: "Disconnect: delete the token, balances, transactions and answers now; an Item Plaid did not remove is queued and removed at Plaid later",
+  summary: "Disconnect every bank: delete the tokens, balances, transactions and answers now; an Item Plaid did not remove is queued and removed at Plaid later",
   security: [{ studentSession: [] }],
   responses: { 204: { description: "Disconnected, even while Plaid is down" }, 404: failure("No bank linked"), 429: failure("An Item would be queued and 3 already wait for removal at Plaid; nothing changed"), 502: failure("Plaid unreachable on a database without disconnect_bank_link; nothing changed"), ...safeToSpendResponses },
 });
 registry.registerPath({
-  method: "post", path: "/bank-link/refresh", operationId: "refreshBankLink",
-  summary: "Read the balances from Plaid again",
+  method: "delete", path: "/bank-link/banks/{bankId}", operationId: "deleteBank",
+  summary: "Disconnect one bank: its token, balances, transactions and its accounts' choices now; the answers stay while another bank is linked",
+  description: "As DELETE /bank-link, for one of the student's banks. The last bank takes the answers with it.",
   security: [{ studentSession: [] }],
-  responses: { 200: ok(safeToSpendContract), 404: failure("No bank linked"), 409: failure("Reconnect or link again"), 502: failure("Plaid unreachable"), ...safeToSpendResponses },
+  request: { params: z.object({ bankId: z.uuid() }) },
+  responses: { 204: { description: "Disconnected, even while Plaid is down" }, 400: failure("Invalid bank ID"), 404: failure("That bank is not the student's"), 429: failure("An Item would be queued and 3 already wait for removal at Plaid; nothing changed"), ...safeToSpendResponses },
+});
+registry.registerPath({
+  method: "post", path: "/bank-link/refresh", operationId: "refreshBankLink",
+  summary: "Read the balances from Plaid again: every bank, or with { bankId } one",
+  description: "Each bank's trouble is saved on that bank and the others are still read. 200 when at least one bank was read (a bank whose save failed then counts as unreachable); otherwise the trouble the student can act on first, whichever bank has it: 409 relink_needed, then 409 reconnect_needed, then 404 not_linked, then 503 data_unavailable, then 502 bank_unavailable.",
+  security: [{ studentSession: [] }],
+  request: { body: { required: false, ...body(bankChoiceSchema) } },
+  responses: { 200: ok(safeToSpendContract), 400: failure("Invalid bank ID"), 404: failure("No bank linked"), 409: failure("Reconnect or link again"), 502: failure("Plaid unreachable"), ...safeToSpendResponses },
 });
 registry.registerPath({
   method: "post", path: "/bank-link/findings", operationId: "readBankFindings",
@@ -466,6 +479,13 @@ registry.registerPath({
   summary: "Read safe to spend as last read: balances, answers and each step of the sum",
   security: [{ studentSession: [] }],
   responses: { 200: ok(safeToSpendContract), 404: failure("No bank linked"), ...safeToSpendResponses },
+});
+registry.registerPath({
+  method: "put", path: "/safe-to-spend/accounts", operationId: "saveAccountCounted",
+  summary: "Count this account in safe to spend, or not: the student's choice for one account that is not a card",
+  security: [{ studentSession: [] }],
+  request: { body: body(accountCountedSchema) },
+  responses: { 200: ok(safeToSpendContract), 400: failure("Invalid choice"), 404: failure("No such account, a card, or no bank linked"), ...safeToSpendResponses },
 });
 registry.registerPath({
   method: "put", path: "/safe-to-spend/answers", operationId: "saveSafeToSpendAnswers",

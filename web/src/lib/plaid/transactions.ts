@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Student } from "@/lib/api/auth";
 import { reportServerError } from "@/lib/server-errors";
+import { createServiceClient } from "@/lib/supabase/service";
 
 import { syncTransactionsPage, type PlaidFailure, type PlaidTransaction } from "./client";
 import type { PlaidConfig } from "./config";
@@ -28,6 +29,20 @@ import type { StoreResult } from "./store";
 export const MAX_SYNC_PAGES = 200;
 const CAP_REACHED = "54000";
 
+// Only the server saves transactions (bank data hardening, Dec 4,
+// 20261204120000_bank_data_hardening.sql): the save runs with the service
+// role, for the student whose session the route already checked, so no
+// student can write rows into their own history with the public key. Until
+// that migration is pasted the new function does not exist yet (PostgREST
+// PGRST202), so the save falls back to the old one; once it is pasted the
+// database refuses the old one to students, whatever the app does.
+type Saver = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string } | null }> };
+const FUNCTION_MISSING = "PGRST202";
+
+function serverSaver(serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()): Saver | null {
+  return serviceRoleKey ? (createServiceClient(serviceRoleKey) as unknown as Saver) : null;
+}
+
 const CATEGORY = /^[A-Z_]{1,64}$/;
 const CATEGORY_DETAILED = /^[A-Z_]{1,100}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -42,8 +57,8 @@ export type StoredTransaction = {
   category: string | null;
   category_detailed: string | null;
   merchant_name: string | null;
-  // The bank's description, up to 200 characters, and the payment app that
-  // carried the money, if any.
+  // The bank's description (the database keeps up to 200 characters) and the
+  // payment app that carried the money, if any.
   description: string | null;
   payment_app: PaymentApp | null;
   counterparty_name: string | null;
@@ -76,11 +91,17 @@ function clip(text: string | null | undefined, max: number): string | null {
 // Plaid's transaction as Cense keeps it, or null for one it does not keep: in
 // a currency other than dollars, or without a usable date. Any age is kept:
 // rows stay while the bank is linked (20261119000000).
+// The merchant name, description and other party are sent a little past their
+// column's length (100, 200, 100): the database masks long numbers first and
+// then cuts (plaid.mask_digit_runs, 20261204120000_bank_data_hardening.sql),
+// so a cut here never leaves the first digits of a number at the edge.
+const MASK_MARGIN = 40;
+
 export function toStoredTransaction(transaction: PlaidTransaction): StoredTransaction | null {
   if (transaction.iso_currency_code !== "USD" || !DATE.test(transaction.date)) return null;
   const category = transaction.personal_finance_category ?? null;
-  const merchant = clip(transaction.merchant_name, 100);
-  const description = clip(transaction.name, 200);
+  const merchant = clip(transaction.merchant_name, 100 + MASK_MARGIN);
+  const description = clip(transaction.name, 200 + MASK_MARGIN);
   // Plaid's counterparty marked as a payment app first, then the names.
   const app =
     (transaction.counterparties ?? [])
@@ -101,7 +122,7 @@ export function toStoredTransaction(transaction: PlaidTransaction): StoredTransa
     payment_app: app,
     counterparty_name: (transaction.counterparties ?? [])
       .filter((party) => party.type !== "payment_app" && party.type !== "financial_institution")
-      .map((party) => clip(party.name, 100))
+      .map((party) => clip(party.name, 100 + MASK_MARGIN))
       .find((name) => name !== null) ?? null,
     location_city: clip(transaction.location?.city, 100),
     location_state: clip(transaction.location?.region, 50),
@@ -129,6 +150,7 @@ export async function syncStudentTransactions(
   student: Student,
   config: PlaidConfig,
   item: { itemId: string; accessToken: string },
+  server: Saver | null = serverSaver(),
 ): Promise<SyncOutcome> {
   const { itemId, accessToken } = item;
   const saved = await student.supabase.rpc("plaid_transactions_cursor", { p_item_id: itemId });
@@ -165,14 +187,23 @@ export async function syncStudentTransactions(
 
     const keep = (list: PlaidTransaction[]) => list.map(toStoredTransaction).filter((row) => row !== null);
     const rows = { added: keep(added), modified: keep(modified) };
-    const { data, error } = await student.supabase.rpc("apply_plaid_transactions_sync", {
+    const args = {
       p_item_id: itemId,
       p_start_cursor: start ?? "",
       p_added: rows.added,
       p_modified: rows.modified,
       p_removed: removed,
       p_cursor: cursor ?? "",
-    });
+    };
+    // Without the key the save can only go through the student's client,
+    // which the migration refuses (42501): say why, or every link and
+    // refresh would save nothing with only a bare database failure logged.
+    if (!server) console.error(JSON.stringify({ event: "plaid_transactions_not_configured", missing: ["SUPABASE_SERVICE_ROLE_KEY"] }));
+    let result = server ? await server.rpc("apply_plaid_transactions_sync_as", { p_student_id: student.studentId, ...args }) : null;
+    if (!result || result.error?.code === FUNCTION_MISSING) {
+      result = await student.supabase.rpc("apply_plaid_transactions_sync", args);
+    }
+    const { data, error } = result;
     if (error?.code === CAP_REACHED) {
       await reportCapReached("rows");
       return { kind: "too_many_rows" };

@@ -189,6 +189,14 @@ describe("S3's over-30% fact", () => {
     expect(screen.queryByText("Above $300")).toBeNull();
   });
 
+  it("puts the commas in as another amount is typed", () => {
+    render(<SpendLimitPick applicationId={ID} creditLimitCents={100000} suggestedCents={30000} tighterCents={20000} savedCents={null} from="setup" />);
+    const other = screen.getByLabelText("Another amount") as HTMLInputElement;
+    for (const digit of "1000000") fireEvent.input(other, { target: { value: other.value + digit }, inputType: "insertText" });
+    expect(other.value).toBe("1,000,000");
+    expect(screen.getByText("Above $300")).toBeTruthy();
+  });
+
   it("is not shown on a saved limit under the suggestion", () => {
     render(<SpendLimitPick applicationId={ID} creditLimitCents={100000} suggestedCents={30000} tighterCents={20000} savedCents={10000} from="home" />);
     expect((screen.getByLabelText("Another amount") as HTMLInputElement).value).toBe("100");

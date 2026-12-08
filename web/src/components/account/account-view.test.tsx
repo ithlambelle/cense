@@ -66,9 +66,21 @@ describe("AccountView", () => {
     expect(screen.queryByRole("link", { name: "Budget answers" })).toBeNull();
   });
 
-  it("shows Accounts (Figma E4), only once a bank is linked", () => {
-    render(<AccountView email={null} card={CARD} bankLinked />);
+  it("shows Accounts (Figma E4) and Safe to spend, only once a bank is linked", () => {
+    const { unmount } = render(<AccountView email={null} card={CARD} bankLinked />);
     expect(screen.getByRole("link", { name: "Accounts" }).getAttribute("href")).toBe("/settings/accounts");
+    expect(screen.getByRole("link", { name: "Safe to spend" }).getAttribute("href")).toBe("/settings/safe-to-spend");
+    unmount();
+    render(<AccountView email={null} card={CARD} />);
+    expect(screen.queryByRole("link", { name: "Safe to spend" })).toBeNull();
+  });
+
+  it("shows Goal and plan once a bank is linked, opening the plan from Profile (Ben, Dec 5)", () => {
+    const { unmount } = render(<AccountView email={null} card={CARD} bankLinked />);
+    expect(screen.getByRole("link", { name: "Goal and plan" }).getAttribute("href")).toBe("/start/plan?from=account");
+    unmount();
+    render(<AccountView email={null} card={CARD} />);
+    expect(screen.queryByRole("link", { name: "Goal and plan" })).toBeNull();
   });
 
   it("shows Updates with the new count, the latest one and See all, both to Updates", () => {

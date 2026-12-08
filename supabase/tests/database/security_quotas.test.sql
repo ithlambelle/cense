@@ -199,12 +199,14 @@ select ok((select gave_up_at is null and unreadable_failures = 0 from plaid.acco
 
 -- save_bank_link refuses what is not a sealed token -----------------------------
 
+-- the server saves a link for the student (save_bank_link_as, 20261204150000)
+set local role service_role;
+select throws_ok($$select public.save_bank_link_as('f4000000-0000-4000-8000-000000000004', 'quota-bank-item', 'v1.garbage', 'First Platypus Bank', null)$$, '22023', null,
+  'a value too short to be a sealed token is refused');
+select lives_ok($$select public.save_bank_link_as('f4000000-0000-4000-8000-000000000004', 'quota-bank-item', 'v1.' || repeat('B', 40), 'First Platypus Bank', null)$$,
+  'a sealed-token shape is saved');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"f4000000-0000-4000-8000-000000000004","role":"authenticated"}';
-select throws_ok($$select public.save_bank_link('quota-bank-item', 'v1.garbage', 'First Platypus Bank')$$, '22023', null,
-  'a value too short to be a sealed token is refused');
-select lives_ok($$select public.save_bank_link('quota-bank-item', 'v1.' || repeat('B', 40), 'First Platypus Bank')$$,
-  'a sealed-token shape is saved');
 select is((select count(*)::int from public.bank_link_secret()), 1,
   'and read back through bank_link_secret with row level security on plaid.items');
 reset role;

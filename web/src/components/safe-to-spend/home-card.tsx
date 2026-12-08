@@ -4,14 +4,15 @@ import { BankUpdateNotice } from "./bank-update-notice";
 
 import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { RefreshWhenStale } from "@/components/safe-to-spend/refresh-when-stale";
-import { PreviewLabel } from "@/components/safe-to-spend/parts";
+import { NoneCounted, PreviewLabel } from "@/components/safe-to-spend/parts";
 import { UpdatedTime } from "@/components/safe-to-spend/updated-time";
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import { MoneyHero } from "@/components/your-money/parts";
 import { todayDate, type SafeToSpend } from "@/lib/api/safe-to-spend";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES } from "@/lib/routes";
-import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
+import { noneCounted } from "@/lib/safe-to-spend/compute";
+import { planHeadline, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 
 // The link under a broken bank's notice: 44px tall to tap.
 const NAVY_LINK =
@@ -87,7 +88,9 @@ export function SafeToSpendHome({
       label="Safe to spend today:"
       amount={moneyAmount(safeToSpend.dailyCents)}
       unit=" a day"
-      left={`For the next ${safeToSpend.days} days`}
+      // Nothing counted says so first; v2 says why the number is what it is;
+      // today's model, its 30 days.
+      left={noneCounted(safeToSpend.accounts) ? <NoneCounted /> : safeToSpend.plan ? planHeadline(safeToSpend.plan) : `For the next ${safeToSpend.days} days`}
       right={<UpdatedTime refreshedAt={safeToSpend.refreshedAt} />}
       link={{ href: ROUTES.safeToSpend, label: "Your money" }}
     >
@@ -97,6 +100,7 @@ export function SafeToSpendHome({
         cardCount={safeToSpend.accounts.filter((account) => account.kind === "card").length}
         bills={safeToSpend.bills}
         today={todayDate()}
+        plan={safeToSpend.plan}
       />
       <RefreshWhenStale refreshedAt={safeToSpend.refreshedAt} />
     </MoneyHero>

@@ -14,7 +14,7 @@ import { moneyAmount } from "@/lib/money";
 import type { ProfileUpdates } from "@/lib/profile-updates";
 import { QUIZ_RETAKE, quizProgress } from "@/lib/quiz/progress";
 import type { ResultView } from "@/lib/results/compute";
-import { fromAccount, quizPath, ROUTES, safeToSpendSetupPath } from "@/lib/routes";
+import { fromAccount, quizPath, ROUTES, safeToSpendSetupPath, startPlanPath } from "@/lib/routes";
 import { UI_VERSION } from "@/lib/ui-version";
 import { cn } from "@/lib/utils";
 
@@ -55,10 +55,14 @@ export function AccountView({
     ...(card ? [done ? { href: ROUTES.results, label: "Card quiz results" } : quiz] : []),
     // No Cards row: Cards is its own tab (Ben, Dec 4).
     { href: fromAccount(ROUTES.addCard), label: "Add a card I already have" },
-    ...(bankLinked ? [{ href: ROUTES.accounts, label: "Accounts" }] : []),
+    ...(bankLinked ? [{ href: ROUTES.accounts, label: "Accounts" }, { href: ROUTES.countedAccounts, label: "Safe to spend" }] : []),
     // Who covers which bills and the set-aside, changed any time after Looks
     // right (Ben, Dec 4); the same questions as Accounts' "Change your answers".
     ...(bankLinked ? [{ href: safeToSpendSetupPath(1, true), label: "Budget answers" }] : []),
+    // The student's goal and the plan it made, to see again and change any
+    // time (Ben, Dec 5). Goals need a linked bank, like the plan's set-aside.
+    // Opens Your plan, or Pick a goal when there is no goal yet.
+    ...(bankLinked ? [{ href: startPlanPath(true), label: "Goal and plan" }] : []),
     { href: ROUTES.reminderSettings, label: "Reminder settings" },
     { href: ROUTES.privacy, label: "Security and privacy" },
   ];

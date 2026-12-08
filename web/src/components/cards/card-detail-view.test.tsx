@@ -22,7 +22,7 @@ function catalogCard(id: string) {
 }
 
 const DISCOVER = "discover-it-student-cash-back";
-const N1 = "This issuer has no preapproval check, so applying is the only way to find out.";
+const N1 = "This card has no preapproval check, so applying is the only way to find out.";
 const N2 = "This card has no credit check to apply.";
 const ID = "00000000-0000-4000-8000-000000000001";
 

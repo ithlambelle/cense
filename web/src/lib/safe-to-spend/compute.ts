@@ -2,8 +2,10 @@
 // balances and the student's own answers, with every step shown on "How we
 // got this". Pure and shared by the server and the screens.
 //
-// Safe to spend a day = (cash in checking - card balances - bills you cover
-// - set aside) / 30, never below zero.
+// Safe to spend a day = (cash in counted accounts - card balances - bills you
+// cover - set aside) / 30, never below zero. A student may link several banks
+// (Ben, Dec 4): the cash is every counted account at every bank, and the
+// cards are every card at every bank.
 // - A rolling 30 days, not "until payday": student income is lumpy (family
 //   transfers, aid refunds, shifts), and any new money simply raises the cash
 //   it starts from.
@@ -18,7 +20,11 @@
 //   can land twice (January 31 and February 28) or, rarely, not at all (January
 //   2 to 31 misses a bill on the 1st). Tuition is asked per semester, turned
 //   into a monthly figure and has no due day, so it is always kept back once.
-// - Savings and similar accounts are shown but not counted.
+// - Which accounts count is the student's choice ("Count this account in safe
+//   to spend", Ben, Dec 4), kept per account in the database. With no choice,
+//   checking, money market, cash management and prepaid count and savings does
+//   not (the bank_accounts view, 20261204150000_multi_bank.sql, is the one
+//   place for that default). A card is never a choice: always subtracted.
 
 import { addDays, datesOnDay } from "@/lib/reminders/schedule";
 
@@ -28,6 +34,16 @@ export type Bill = (typeof BILLS)[number];
 // The questions' steps: 1 to 5 are the bills, 6 is the set-aside.
 export const SET_ASIDE_STEP = BILLS.length + 1;
 
+// Plaid's detailed categories for each bill: how Cense reads a bill from the
+// bank (infer.ts), and which spending a bill already budgets (plan.ts).
+export const BILL_CATEGORIES: Record<Bill, readonly string[]> = {
+  rent: ["RENT_AND_UTILITIES_RENT"],
+  phone: ["RENT_AND_UTILITIES_TELEPHONE"],
+  tuition: ["GENERAL_SERVICES_EDUCATION"],
+  groceries: ["FOOD_AND_DRINK_GROCERIES"],
+  car: ["LOAN_PAYMENTS_CAR_PAYMENT", "TRANSPORTATION_GAS", "TRANSPORTATION_PARKING"],
+};
+
 export const COVERED_BY = ["me", "family", "split", "none"] as const;
 export type CoveredBy = (typeof COVERED_BY)[number];
 
@@ -35,10 +51,37 @@ export type AccountKind = "cash" | "card" | "other";
 
 export const SPREAD_DAYS = 30;
 
+// The most banks one student may link (save_bank_link, 20261204150000).
+export const MAX_BANKS = 10;
+
 // The largest monthly amount a student can enter for one bill or the set-aside.
 export const MAX_MONTHLY_CENTS = 10_000_000;
 
-export type BalanceRow = { name: string; mask: string | null; kind: AccountKind; balanceCents: number };
+// One account as read from the bank. accountId and subtype are Plaid's
+// (null on a row read before Dec 4). counted: whether it counts in safe to
+// spend (null for a card); when left out, an everyday account counts and
+// anything else does not.
+export type BalanceRow = {
+  name: string;
+  mask: string | null;
+  kind: AccountKind;
+  balanceCents: number;
+  accountId?: string | null;
+  subtype?: string | null;
+  counted?: boolean | null;
+};
+
+// Whether an account's balance is part of the cash safe to spend starts from.
+export function isCounted(account: Pick<BalanceRow, "kind" | "counted">): boolean {
+  if (account.kind === "card") return false;
+  return account.counted ?? account.kind === "cash";
+}
+// The bank shows money accounts, and the student counts none of them: the
+// number is $0 because of that choice, which the screens then say.
+export function noneCounted(accounts: Pick<BalanceRow, "kind" | "counted">[]): boolean {
+  return accounts.some((account) => account.kind !== "card") && !accounts.some(isCounted);
+}
+
 // dueDay: the day of the month the bill is due (1 to 31), for the bills the
 // student pays; null for tuition and for bills they do not pay.
 export type BillAnswer = { bill: Bill; coveredBy: CoveredBy; monthlyCents: number | null; dueDay: number | null };
@@ -95,7 +138,7 @@ export function computeSafeToSpend({
   // Today on the student's calendar (YYYY-MM-DD).
   today: string;
 }): SafeToSpendSum {
-  const cashCents = accounts.filter((a) => a.kind === "cash").reduce((sum, a) => sum + a.balanceCents, 0);
+  const cashCents = accounts.filter(isCounted).reduce((sum, a) => sum + a.balanceCents, 0);
   // A card paid past zero owes nothing; it does not add cash.
   const cardCents = accounts.filter((a) => a.kind === "card").reduce((sum, a) => sum + Math.max(0, a.balanceCents), 0);
   const billsCents = bills.reduce((sum, answer) => sum + billCents(answer, today), 0);
@@ -113,6 +156,7 @@ export function computeSafeToSpend({
 
 // Plaid's account as far as Cense reads it.
 export type BankAccountInput = {
+  account_id: string;
   balances: { available: number | null; current: number | null; iso_currency_code: string | null };
   mask: string | null;
   name: string;
@@ -149,7 +193,9 @@ export function balanceRows(accounts: BankAccountInput[]): BalanceRow[] {
     if (dollars === null || !Number.isFinite(dollars)) continue;
     const mask = account.mask && /^[0-9A-Za-z]{1,4}$/.test(account.mask) ? account.mask : null;
     const name = account.name.trim().slice(0, 100) || "Account";
-    rows.push({ name, mask, kind, balanceCents: toCents(dollars) });
+    const accountId = /^[A-Za-z0-9_-]{1,200}$/.test(account.account_id) ? account.account_id : null;
+    const subtype = account.subtype ? account.subtype.trim().slice(0, 50) || null : null;
+    rows.push({ name, mask, kind, balanceCents: toCents(dollars), accountId, subtype });
     if (rows.length === 50) break;
   }
   return rows;

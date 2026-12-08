@@ -12,6 +12,7 @@ import { limitToCents } from "@/components/applications/mark-result";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { TextField } from "@/components/ui/text-field";
+import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE } from "@/lib/analytics";
 import { saveCreditLimit } from "@/lib/api-client/applications";
 import { centsToInput } from "@/lib/money";
@@ -86,7 +87,7 @@ export function SpendLimitCredit({
           hint={known ? "From your card. Edit it if it is wrong." : "Find it in the approval email or the issuer’s app."}
           value={value}
           onChange={(event) => {
-            setValue(event.target.value);
+            setValue(typedAmount(event));
             setError(null);
           }}
           error={error ?? undefined}
