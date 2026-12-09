@@ -372,7 +372,9 @@ describe("How it adds up, v2", () => {
     // Lowered by spending earlier this month: Home does not say why (Ben, Dec 8).
     expect(hero.textContent).not.toContain("Lowered by");
     expect(hero.textContent).toContain("From your pay");
-    expect(screen.getByText(/^Left each month · \$4\.21.a.day$/)).toBeTruthy();
+    // Beside the month's total: that total spread over a month ($410 ÷ 30.4),
+    // as How it adds up's daily amount, not today's $4.21 (Dec 8 audit).
+    expect(screen.getByText(/^Left each month · \$13\.48.a.day$/)).toBeTruthy();
     expect(screen.getByText("$410")).toBeTruthy();
     expect(screen.queryByText("Cards, bills and your savings goal are more than your checking.")).toBeNull();
   });

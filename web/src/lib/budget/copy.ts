@@ -54,8 +54,20 @@ export const YOUR_MONEY_COPY = {
 
 // "Bank numbers are from October." under This month's lines, and why Today's
 // daily number is not this one spread out: it starts from the bank balance.
-export function bankMonthLine(monthName: string): string {
+// Safe to spend v2 starts from pay, not from checking (Dec 8 audit: the old
+// sentence was false with v2 on), so it says that instead, and that numbers
+// typed on This month count too (#201).
+export function bankMonthLine(monthName: string, fromPay = false): string {
+  if (fromPay) return `Bank numbers are from ${monthName}. Safe to spend counts your pay ahead and the numbers you type here.`;
   return `Bank numbers are from ${monthName}. Safe to spend starts from what’s in checking today.`;
+}
+
+// This month's hero with safe to spend v2 on. Today also says "Left each
+// month", worked out from pay ahead, so this one names the month its bank
+// numbers are from (Dec 8 audit: the same page showed two different "each
+// month" amounts).
+export function monthLeftLabel(monthName: string, short: boolean): string {
+  return short ? `Short in ${monthName} by:` : `Left over in ${monthName}:`;
 }
 
 // Under a This month line with bills from the safe-to-spend answers that the

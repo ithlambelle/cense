@@ -18,7 +18,7 @@ import type { Budget } from "@/lib/api/budget";
 import { deleteBudgetLine, saveBudgetLine, type BudgetLineKey } from "@/lib/api-client/budget";
 import { parseAmount, saveSafeToSpendAnswers } from "@/lib/api-client/safe-to-spend";
 import { parseDollarsToCents } from "@/lib/budget/amount";
-import { bankMonthLine, bankNumberLabel, fromAnswersLine, noIncomeLine, YOUR_MONEY_COPY } from "@/lib/budget/copy";
+import { bankMonthLine, bankNumberLabel, fromAnswersLine, monthLeftLabel, noIncomeLine, YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { monthName, summarize, untypedCents, withBillAmount, type BudgetLine, type BudgetLines } from "@/lib/budget/lines";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
@@ -34,7 +34,9 @@ function parseLine(line: BudgetLine, text: string): number | null {
 // `shared` holds the bills and savings goal for both tabs (YourMoneyView):
 // saving is the savings goal, so it shows and saves the shared copy, never
 // an older one from before a save on Today.
-export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAnswers }) {
+// fromPay: safe to spend v2 is on, so Today's number starts from pay ahead,
+// not from this month's bank numbers.
+export function MonthTab({ budget, shared, fromPay = false }: { budget: Budget; shared: SharedAnswers; fromPay?: boolean }) {
   const router = useRouter();
   // Bills from the answers and the savings goal follow the shared copy too,
   // so a bill changed on Today shows here even before the page reloads.
@@ -224,7 +226,7 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
         />
       ) : (
         <MoneyHero
-          label={short ? YOUR_MONEY_COPY.shortLabel : YOUR_MONEY_COPY.leftLabel}
+          label={fromPay && budget.hasBankData ? monthLeftLabel(month, short) : short ? YOUR_MONEY_COPY.shortLabel : YOUR_MONEY_COPY.leftLabel}
           amount={moneyAmount(short ? summary.shortfallCents : summary.remainingCents)}
           left={short && summary.fixedOverIncome ? YOUR_MONEY_COPY.fixedOverIncome : YOUR_MONEY_COPY.leftLine}
         />
@@ -236,7 +238,7 @@ export function MonthTab({ budget, shared }: { budget: Budget; shared: SharedAns
       {group("needs", YOUR_MONEY_COPY.needs, lines.needs)}
       {group("wants", YOUR_MONEY_COPY.wants, lines.wants)}
       {group("saving", YOUR_MONEY_COPY.saving, [{ ...savingLine, label: YOUR_MONEY_COPY.setAside }])}
-      {budget.hasBankData ? <p className="pt-2 text-[13px] leading-[18px] text-indigo-black/70">{bankMonthLine(month)}</p> : null}
+      {budget.hasBankData ? <p className="pt-2 text-[13px] leading-[18px] text-indigo-black/70">{bankMonthLine(month, fromPay)}</p> : null}
       <LineTransactionsSheet
         line={opened === null ? null : ([lines.income, ...lines.needs, ...lines.wants].find((entry) => entry.key === opened.key) ?? null)}
         open={opened?.open ?? false}
