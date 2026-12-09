@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup as cleanupRender, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SignInFlow } from "./sign-in-flow";
@@ -42,6 +42,30 @@ describe("SignInFlow", () => {
     const policy = screen.getByRole("link", { name: "Privacy Policy" });
     expect(policy.getAttribute("href")).toBe("/privacy");
     expect(policy.parentElement?.textContent).toBe("Privacy Policy");
+  });
+
+  // Staging (lib/auth/password-only.ts): Google and email codes cannot work
+  // there, so the password form is the first and only way in (Dec 8 audit).
+  it("on staging, opens on the password form with no Google, code or reset", () => {
+    render(<SignInFlow mode="sign-up" next={null} initialError={null} passwordOnly />);
+    expect(screen.getByRole("button", { name: "Sign up" })).toBeTruthy();
+    expect(screen.getByLabelText("Repeat password")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Continue with Google" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Email me a code instead" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Log in" }).getAttribute("href")).toBe("/sign-in");
+    expect(screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href")).toBe("/privacy");
+    cleanupRender();
+    render(<SignInFlow mode="sign-in" next="/quiz" initialError={null} passwordOnly />);
+    expect(screen.getByRole("button", { name: "Log in" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Forgot password?" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Email me a code instead" })).toBeNull();
+  });
+
+  it("everywhere else, the password form still offers a code and Forgot password", () => {
+    render(<SignInFlow mode="sign-in" next={null} initialError={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "Use a password instead" }));
+    expect(screen.getByRole("link", { name: "Forgot password?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Email me a code instead" })).toBeTruthy();
   });
 
   it("offers Google first, pointed at an allowed place to return to", () => {
