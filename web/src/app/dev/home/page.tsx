@@ -5,6 +5,7 @@ import { HomeView } from "@/components/home/home-view";
 import { listCards } from "@/lib/cards/catalog";
 import { devPagesEnabled } from "@/lib/dev-only";
 import type { Application } from "@/lib/api/application";
+import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import { calendarDate } from "@/lib/api/reminders";
 import { comingUpRows } from "@/lib/home/coming-up";
 import { homeState, type CardDetail } from "@/lib/home/state";
@@ -49,16 +50,43 @@ function sampleComingUp() {
   });
 }
 
+// A sample linked bank: checking and a student credit card.
+function sampleBankWithCard(): SafeToSpend {
+  const bankId = "00000000-0000-4000-8000-0000000000b1";
+  const linkedAt = new Date().toISOString();
+  return {
+    institutionName: "Sample Bank",
+    status: "active",
+    linkedAt,
+    refreshedAt: linkedAt,
+    answered: true,
+    banks: [{ id: bankId, institutionName: "Sample Bank", status: "active", linkedAt, refreshedAt: linkedAt, bankUpdateAt: null }],
+    accounts: [
+      { bankId, accountId: "chk", name: "Checking", mask: "0000", kind: "cash", subtype: "checking", balanceCents: 105_000, counted: true },
+      { bankId, accountId: "crd", name: "Student card", mask: "4242", kind: "card", subtype: "credit card", balanceCents: 0, counted: null },
+    ],
+    bills: [],
+    setAsideCents: 0,
+    cashCents: 105_000,
+    cardCents: 0,
+    billsCents: 0,
+    leftCents: 105_000,
+    days: 30,
+    dailyCents: 3_500,
+  };
+}
+
 // Every Home state on sample data, without signing in.
 // ?state=no_quiz (default), started, matched, stretch, no_card, applied,
 // rejected (no reason yet), denied (with a reason), waiting (no letter yet),
 // approved, several.
 // Add &celebrate=1 to approved for the arrival from Mark result, and &lit=
 // for that many stars (0 to 3 approved, 0 to 5 denied). The approved and
-// denied cards use sample stars and save nothing.
-export default async function HomePreviewPage({ searchParams }: { searchParams: Promise<{ state?: string; celebrate?: string; lit?: string }> }) {
+// denied cards use sample stars and save nothing. Add &bank=card for a sample
+// linked bank that shows a credit card (audit M4).
+export default async function HomePreviewPage({ searchParams }: { searchParams: Promise<{ state?: string; celebrate?: string; lit?: string; bank?: string }> }) {
   if (!devPagesEnabled()) notFound();
-  const { state = "no_quiz", celebrate, lit } = await searchParams;
+  const { state = "no_quiz", celebrate, lit, bank } = await searchParams;
   const sampleStars = Math.min(5, Math.max(0, Number.parseInt(lit ?? "0", 10) || 0));
   const cards = listCards();
   const none = computeResult(undefined, cards);
@@ -91,6 +119,7 @@ export default async function HomePreviewPage({ searchParams }: { searchParams: 
       celebrateId={celebrate ? SAMPLE_ID : null}
       sampleStars={sampleStars}
       comingUp={state === "approved" ? sampleComingUp() : []}
+      safeToSpend={bank === "card" ? sampleBankWithCard() : undefined}
     />
   );
 }

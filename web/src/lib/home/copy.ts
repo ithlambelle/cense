@@ -67,3 +67,13 @@ export const NEXT_STEP_COPY = {
     seePlan: "See your plan",
   },
 } as const;
+
+// Home before the quiz when the linked bank shows a credit card and none is
+// tracked in Cense (audit M4, Dec 8): never invited as if they had no card.
+// The quiz fills in what the bank shows (lib/quiz/from-bank.ts).
+export const BANK_CARD_COPY = {
+  greeting: "We found a credit card at your bank.",
+  quizHeading: (questions: string) => `${questions} to see what else fits`,
+  quizBody: "We fill in what your bank shows. You just check it.",
+  addCard: "Add your card",
+} as const;

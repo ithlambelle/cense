@@ -63,6 +63,24 @@ describe("HomeView", () => {
     expect(stars(resumed.container)).toEqual([true, true, ...Array(QUIZ_STEP_COUNT - 2).fill(false)]);
   });
 
+  // Audit M4 (Dec 8): a bank that shows a credit card is not invited as if it had none.
+  it("before the quiz, says the bank shows a credit card and offers to add it, and the quiz fills in what it can", () => {
+    const card = { bankId: "11111111-1111-4111-8111-111111111111", accountId: "crd", name: "Student card", mask: "4242", kind: "card" as const, subtype: "credit card", balanceCents: 0, counted: null };
+    const { unmount } = render(<HomeView state={homeState([], NONE, 0)} initial="M" safeToSpend={linked({ accounts: [card] })} />);
+    expect(screen.getByText("We found a credit card at your bank.")).toBeTruthy();
+    expect(screen.queryByText("Let’s find a card that fits.")).toBeNull();
+    expect(screen.getByRole("heading", { name: `${QUIZ_STEP_COUNT} questions to see what else fits` })).toBeTruthy();
+    expect(screen.getByText("We fill in what your bank shows. You just check it.")).toBeTruthy();
+    expect(link("Start the quiz")).toBe("/quiz");
+    expect(link("Add your card")).toBe("/home/add-card");
+    expect(screen.queryByText("I already have a card")).toBeNull();
+    unmount();
+    // No card at the bank: as before.
+    render(<HomeView state={homeState([], NONE, 0)} initial="M" safeToSpend={linked()} />);
+    expect(screen.getByText("Let’s find a card that fits.")).toBeTruthy();
+    expect(link("I already have a card")).toBe("/home/add-card");
+  });
+
   it("shows the match and sends the student to its card page", () => {
     const state = homeState([], computeResult(ALL_SIX, cards), 1);
     if (state.kind !== "matched") throw new Error("expected a match");

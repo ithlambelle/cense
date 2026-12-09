@@ -29,6 +29,7 @@ import { SENSITIVE } from "@/lib/analytics";
 import type { Application } from "@/lib/api/application";
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import type { ComingUpRow } from "@/lib/home/coming-up";
+import { BANK_CARD_COPY } from "@/lib/home/copy";
 import type { NextStep as PriorityStep } from "@/lib/home/next-step";
 import { ALL_REMINDERS_ON, celebrating, nextStatementLabel, paymentReminderOn, type CardDetail, type HomeState, type StarSettings } from "@/lib/home/state";
 import { moneyAmount } from "@/lib/money";
@@ -156,6 +157,7 @@ export function HomeView({
             }
             ahead={<ComingUp rows={comingUp} />}
             quizPrompt={nextStep?.id !== "find_a_card"}
+            bankCard={safeToSpend?.accounts.some((account) => account.kind === "card") ?? false}
           />
         </main>
         {celebrate ? <StarConfetti /> : null}
@@ -179,6 +181,7 @@ function HomeContent({
   top,
   ahead,
   quizPrompt,
+  bankCard,
 }: {
   state: HomeState;
   detail: CardDetail | null;
@@ -194,21 +197,24 @@ function HomeContent({
   ahead: ReactNode;
   // False when the next step is Find a card that fits, which says the same.
   quizPrompt: boolean;
+  // The linked bank shows a credit card. Before the quiz (nothing tracked
+  // yet), Home says so rather than inviting them as if they had none.
+  bankCard: boolean;
 }) {
   if (state.kind === "no_quiz") {
     return (
       <>
         <div className="flex items-end justify-between gap-3">
-          <Greeting subtitle="Let’s find a card that fits." />
+          <Greeting subtitle={bankCard ? BANK_CARD_COPY.greeting : "Let’s find a card that fits."} />
           <MascotStill pose="idle" size={72} className="shrink-0" />
         </div>
         {top}
-        {quizPrompt ? <QuizPrompt answered={state.answered} /> : null}
+        {quizPrompt ? <QuizPrompt answered={state.answered} bankCard={bankCard} /> : null}
         <Link
           href={ROUTES.addCard}
           className="min-h-11 content-center self-center text-body-s text-violet underline underline-offset-2 hover:text-violet-deep focus-visible:outline-2 focus-visible:outline-ring"
         >
-          I already have a card
+          {bankCard ? BANK_CARD_COPY.addCard : "I already have a card"}
         </Link>
         {ahead}
       </>
@@ -488,10 +494,11 @@ function NextStep({
 // answers ("5 more questions"), and one star is lit per answer; before that,
 // the first star is lit, as drawn. Words from quizProgress, as on Results.
 // Not "your first card", as drawn: it may not be the student's first
-// (Mikhaela, 2026-11-09), and Home cannot know before the quiz.
-function QuizPrompt({ answered }: { answered: number }) {
+// (Mikhaela, 2026-11-09), and Home cannot know before the quiz. When the
+// bank shows a card (`bankCard`), the words say so (BANK_CARD_COPY).
+function QuizPrompt({ answered, bankCard }: { answered: number; bankCard: boolean }) {
   const progress = quizProgress(answered);
-  const heading = `${progress.questions} to a card that fits`;
+  const heading = bankCard ? BANK_CARD_COPY.quizHeading(progress.questions) : `${progress.questions} to a card that fits`;
   const lit = (index: number) => (answered === 0 ? index === 0 : index < answered);
   return (
     <section aria-labelledby="quiz-prompt" className="flex flex-col rounded-card bg-off-white p-5">
@@ -512,7 +519,7 @@ function QuizPrompt({ answered }: { answered: number }) {
         {heading}
       </h2>
       <p className="pt-3 text-body-s text-indigo-black/70">
-        Light up each star and we’ll match you with cards built for where you are.
+        {bankCard ? BANK_CARD_COPY.quizBody : "Light up each star and we’ll match you with cards built for where you are."}
       </p>
       <Link href={ROUTES.quiz} className={cn(buttonVariants({ chevron: false }), "mt-10")}>
         {progress.action}
