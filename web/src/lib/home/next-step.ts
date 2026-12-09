@@ -5,8 +5,9 @@
 //
 // The order follows the r/personalfinance US flowchart, credited on the card.
 // Shipped rows (Ben, Nov 26): 1 Link your bank, 2 Check your budget, 3 Cover
-// the essentials, 4 Turn on autopay, 5 Start your emergency fund, 7 Find a
-// card that fits, 9 Your goals. Emergency fund comes before a card (Ben,
+// the essentials, 3b a goal that does not fit (Ben, Dec 9; shown as Your
+// goals), 4 Turn on autopay, 5 Start your emergency fund, 7 Find a card that
+// fits, 9 Your goals. Emergency fund comes before a card (Ben,
 // Nov 21). Rows 6 (Pay down your card, APR 10% or more) and 8 (Grow your
 // emergency fund, under 3 months of essentials) are behind the cut line: each
 // is one more entry in RULES, in its place, with its id in NEXT_STEP_IDS.
@@ -116,6 +117,12 @@ const RULES: readonly Rule[] = [
     const copy = NEXT_STEP_COPY.coverEssentials;
     return step("cover_essentials", copy.title, copy.why(month.spentCents, month.incomeCents), copy.action, yourMoneyPath("month"));
   },
+  // 3b. The goal's plan is set but more than the month leaves, so safe to
+  // spend is $0 a day. It comes before every later step (Ben, Dec 9): a $0
+  // day is the most urgent thing on Home, and a student with no card would
+  // otherwise see "Find a card that fits" and never learn why. Shown under
+  // Your goals, its own step id unchanged.
+  ({ goal }) => (goal?.short ? shortGoalStep(goal.name, goal.short) : null),
   // 4. An approved card without autopay (any autopay pays at least the
   // minimum). The most recently changed one first. Said as missing only when
   // the student said it is off; unknown is asked.
@@ -153,15 +160,21 @@ const RULES: readonly Rule[] = [
   // 8. Grow your emergency fund: cut for the demo.
 ];
 
-// 9. Otherwise, the student's goal: Your plan for the one they have, or Pick
-// a goal. A plan that is set but more than the month leaves says so with the
+// A plan that is set but more than the month leaves says so with the
 // student's numbers and opens Pick a goal, where the amount changes: Home
 // never says "is set" under a $0 day with no word on why (walk, Dec 8). The
 // numbers are shown, the choice is theirs (Gap Plan: show, don't prescribe).
+function shortGoalStep(name: string, short: { monthlyCents: number; fitsCents: number }): NextStep {
+  const copy = NEXT_STEP_COPY.goals;
+  return step("your_goals", copy.title, copy.planShort(name, short.monthlyCents, short.fitsCents), copy.changeGoal, ROUTES.startGoal);
+}
+
+// 9. Otherwise, the student's goal: Your plan for the one they have, or Pick
+// a goal. (A plan that does not fit was answered earlier, by rule 3b.)
 function goalsStep({ goal }: NextStepInputs): NextStep {
   const copy = NEXT_STEP_COPY.goals;
   if (!goal) return step("your_goals", copy.title, copy.noGoal, copy.pickGoal, ROUTES.startGoal);
-  if (goal.short) return step("your_goals", copy.title, copy.planShort(goal.name, goal.short.monthlyCents, goal.short.fitsCents), copy.changeGoal, ROUTES.startGoal);
+  if (goal.short) return shortGoalStep(goal.name, goal.short);
   const why = goal.plan === "set" ? copy.planSet(goal.name) : goal.plan === "changed" ? copy.planChanged(goal.name) : copy.planReady(goal.name);
   return step("your_goals", copy.title, why, copy.seePlan, ROUTES.startPlan);
 }

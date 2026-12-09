@@ -207,10 +207,22 @@ describe("nextStep: edges", () => {
     expect(changed.action).toEqual({ label: "See your plan", href: "/start/plan" });
   });
 
-  it("a goal that does not fit still waits its turn behind the earlier rules", () => {
+  // Ben, Dec 9: a goal that does not fit comes right after Cover the
+  // essentials, ahead of autopay and Find a card, because a $0 day is the
+  // most urgent thing on Home.
+  it("a goal that does not fit comes right after Cover the essentials, before every later step", () => {
     const goal = { preset: "trip", name: "Trip", accepted: true, plan: "set", short: { monthlyCents: 25_000, fitsCents: 0 } } as const;
+    const fix = { label: "Change your goal", href: "/start/goal" };
+    // Still behind the bank steps and a month that spent more than it took in.
+    expect(nextStep({ ...DONE, bank: null, goal }).id).toBe("link_bank");
+    expect(nextStep(with_({ budgetChecked: false }, { goal })).id).toBe("check_budget");
     expect(nextStep(with_({ lastMonth: { incomeCents: 100_000, spentCents: 120_000 } }, { goal })).id).toBe("cover_essentials");
-    expect(nextStep(with_({ hasCardAccount: false }, { goal })).id).toBe("find_a_card");
+    // Ahead of autopay and of Find a card.
+    expect(nextStep(with_({}, { goal, approvedCards: [{ applicationId: CARD_A, name: "Discover it Student", autopay: "off" }] })).action).toEqual(fix);
+    expect(nextStep(with_({ hasCardAccount: false }, { goal })).action).toEqual(fix);
+    expect(nextStep(with_({ hasCardAccount: false, savingsCents: 0 }, { goal })).id).toBe("your_goals");
+    // A goal that fits leaves the order as it was.
+    expect(nextStep(with_({ hasCardAccount: false }, { goal: { ...goal, short: null } })).id).toBe("find_a_card");
   });
 
   it("a tracked card, approved, waiting or turned down, is not a missing card", () => {
