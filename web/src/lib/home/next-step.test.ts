@@ -166,25 +166,51 @@ describe("nextStep: edges", () => {
 
   it("an emergency fund goal already started moves past the emergency fund, accepted or not", () => {
     const goal = { preset: "emergency_fund", name: "Emergency fund" } as const;
-    expect(nextStep(with_({ savingsCents: 0 }, { goal: { ...goal, accepted: false } })).id).toBe("your_goals");
-    expect(nextStep(with_({ savingsCents: 0 }, { goal: { ...goal, accepted: true } })).id).toBe("your_goals");
+    expect(nextStep(with_({ savingsCents: 0 }, { goal: { ...goal, accepted: false, plan: "ready", short: null } })).id).toBe("your_goals");
+    expect(nextStep(with_({ savingsCents: 0 }, { goal: { ...goal, accepted: true, plan: "set", short: null } })).id).toBe("your_goals");
   });
 
   // The student's own accepted plan stands (Gap Plan: show, don't prescribe);
   // a goal only saved still gets the emergency fund first.
   it("another goal's accepted plan is not pushed aside for the emergency fund; one only saved is", () => {
-    expect(nextStep(with_({ savingsCents: 0 }, { goal: { preset: "trip", name: "Trip", accepted: true } })).id).toBe("your_goals");
-    expect(nextStep(with_({ savingsCents: 0 }, { goal: { preset: "pay_off_card", name: "Pay off my card", accepted: true } })).id).toBe("your_goals");
-    expect(nextStep(with_({ savingsCents: 0 }, { goal: { preset: "trip", name: "Trip", accepted: false } })).id).toBe("start_emergency_fund");
+    expect(nextStep(with_({ savingsCents: 0 }, { goal: { preset: "trip", name: "Trip", accepted: true, plan: "set", short: null } })).id).toBe("your_goals");
+    expect(nextStep(with_({ savingsCents: 0 }, { goal: { preset: "pay_off_card", name: "Pay off my card", accepted: true, plan: "set", short: null } })).id).toBe("your_goals");
+    expect(nextStep(with_({ savingsCents: 0 }, { goal: { preset: "trip", name: "Trip", accepted: false, plan: "ready", short: null } })).id).toBe("start_emergency_fund");
   });
 
   it("a goal opens Your plan, saying whether it is accepted", () => {
-    const ready = nextStep(with_({}, { goal: { preset: "trip", name: "Trip", accepted: false } }));
+    const ready = nextStep(with_({}, { goal: { preset: "trip", name: "Trip", accepted: false, plan: "ready", short: null } }));
     expect(ready.action).toEqual({ label: "See your plan", href: "/start/plan" });
     expect(ready.why).toBe("Your plan for Trip is ready. Accept it to set money aside each month.");
-    const set = nextStep(with_({}, { goal: { preset: "trip", name: "Trip", accepted: true } }));
+    const set = nextStep(with_({}, { goal: { preset: "trip", name: "Trip", accepted: true, plan: "set", short: null } }));
     expect(set.action).toEqual({ label: "See your plan", href: "/start/plan" });
     expect(set.why).toBe("Your plan for Trip is set. Change it anytime.");
+  });
+
+  // Walk, Dec 8: "$0 a day" with "Your plan for Trip is set" under it, and
+  // no word that the goal was what did not fit.
+  it("a set plan the month cannot cover says so with the numbers and opens Pick a goal", () => {
+    const trip = { preset: "trip", name: "Trip", accepted: true, plan: "set" } as const;
+    const short = nextStep(with_({}, { goal: { ...trip, short: { monthlyCents: 25_000, fitsCents: 18_000 } } }));
+    expect(short.id).toBe("your_goals");
+    expect(short.why).toBe("Your plan for Trip sets aside $250 a month. $180 fits after your bills.");
+    expect(short.action).toEqual({ label: "Change your goal", href: "/start/goal" });
+    const none = nextStep(with_({}, { goal: { ...trip, short: { monthlyCents: 25_000, fitsCents: 0 } } }));
+    expect(none.why).toBe("Your plan for Trip sets aside $250 a month. Your bills already use all your pay.");
+    // Numbers, never advice (Gap Plan: show, don't prescribe).
+    expect(`${short.why} ${none.why}`).not.toMatch(/should|need to|must|lower|cut/i);
+  });
+
+  it("a plan accepted and then set aside differently is not called set", () => {
+    const changed = nextStep(with_({}, { goal: { preset: "trip", name: "Trip", accepted: true, plan: "changed", short: null } }));
+    expect(changed.why).toBe("Your plan for Trip no longer matches what you set aside.");
+    expect(changed.action).toEqual({ label: "See your plan", href: "/start/plan" });
+  });
+
+  it("a goal that does not fit still waits its turn behind the earlier rules", () => {
+    const goal = { preset: "trip", name: "Trip", accepted: true, plan: "set", short: { monthlyCents: 25_000, fitsCents: 0 } } as const;
+    expect(nextStep(with_({ lastMonth: { incomeCents: 100_000, spentCents: 120_000 } }, { goal })).id).toBe("cover_essentials");
+    expect(nextStep(with_({ hasCardAccount: false }, { goal })).id).toBe("find_a_card");
   });
 
   it("a tracked card, approved, waiting or turned down, is not a missing card", () => {
@@ -229,7 +255,7 @@ describe("nextStep: a student who cannot link a bank yet", () => {
   it("has no step once a card is tracked and autopay is on, rather than one that needs a bank", () => {
     expect(nextStep({ ...NO_LINK, cardTracked: true })).toBeNull();
     expect(nextStep({ ...NO_LINK, cardTracked: true, approvedCards: [{ applicationId: CARD_A, name: "A", autopay: "on" }] })).toBeNull();
-    expect(nextStep({ ...NO_LINK, cardTracked: true, goal: { preset: "trip", name: "Trip", accepted: false } })).toBeNull();
+    expect(nextStep({ ...NO_LINK, cardTracked: true, goal: { preset: "trip", name: "Trip", accepted: false, plan: "ready", short: null } })).toBeNull();
   });
 
   it("never offers a step that needs a bank", () => {
@@ -249,7 +275,7 @@ describe("nextStep: a student who cannot link a bank yet", () => {
   it("over every combination: one step whenever there is a bank or Link, never a bank step without a bank, and no bank in the card step's why", () => {
     const banks = [null, BANK, { ...BANK, answered: false }, { ...BANK, hasCardAccount: false }, { ...BANK, savingsCents: null }];
     const cards: NextStepInputs["approvedCards"][] = [[], [{ applicationId: "a", name: "A", autopay: "off" }], [{ applicationId: "a", name: "A", autopay: "unknown" }]];
-    const goals: NextStepInputs["goal"][] = [null, { preset: "trip", name: "Trip", accepted: false }, { preset: "emergency_fund", name: "E", accepted: true }];
+    const goals: NextStepInputs["goal"][] = [null, { preset: "trip", name: "Trip", accepted: false, plan: "ready", short: null }, { preset: "emergency_fund", name: "E", accepted: true, plan: "set", short: null }];
     const bankSteps = new Set(["link_bank", "check_budget", "cover_essentials", "start_emergency_fund", "your_goals"]);
     for (const bank of banks) for (const canLink of [true, false]) for (const approvedCards of cards) for (const cardTracked of [true, false])
       for (const quiz of ["unfinished", "match", "no_card"] as const) for (const goal of goals) {
@@ -305,7 +331,59 @@ describe("nextStepInputs", () => {
       savingsCents: 60_000,
       hasCardAccount: true,
     });
-    expect(inputs.goal).toEqual({ preset: "emergency_fund", name: "Emergency fund", accepted: false });
+    expect(inputs.goal).toEqual({ preset: "emergency_fund", name: "Emergency fund", accepted: false, plan: "ready", short: null });
+  });
+
+  // The plan is set only while the set-aside is the amount it wrote, the
+  // rule Your plan uses (your-plan.tsx), and short comes from safe to spend
+  // v2's own month.
+  describe("the goal", () => {
+    const trip = { preset: "trip", name: "Trip", monthlyCents: 25_000, acceptedMonthlyCents: 25_000 } as Goal;
+    const month = (leftMonthlyCents: number, rest: object = {}) => ({ incomeFound: true, savingsMonthlyCents: 25_000, leftMonthlyCents, ...rest });
+    const linked = (setAsideCents: number, plan?: object) => ({ ...money, setAsideCents, ...(plan ? { plan } : {}) }) as SafeToSpend;
+    const read = (safeToSpend: SafeToSpend, goal: Goal = trip) => nextStepInputs({ ...base, safeToSpend, goal }).goal;
+
+    it("saved and never accepted is ready", () => {
+      expect(read(linked(0), { ...trip, acceptedMonthlyCents: null })).toEqual({ preset: "trip", name: "Trip", accepted: false, plan: "ready", short: null });
+    });
+
+    it("accepted, with the set-aside still that amount, is set", () => {
+      expect(read(linked(25_000))).toEqual({ preset: "trip", name: "Trip", accepted: true, plan: "set", short: null });
+    });
+
+    it("edited after it was accepted is ready again, and still counts as accepted for the emergency fund rule", () => {
+      expect(read(linked(25_000), { ...trip, monthlyCents: 30_000 })).toMatchObject({ accepted: true, plan: "ready", short: null });
+    });
+
+    it("accepted, then the set-aside changed or cleared, is changed, not set", () => {
+      expect(read(linked(10_000))).toMatchObject({ accepted: true, plan: "changed", short: null });
+      expect(read(linked(0))).toMatchObject({ accepted: true, plan: "changed", short: null });
+    });
+
+    it("set and more than the month leaves is short by safe to spend's own numbers", () => {
+      // $250 set aside, the month $70 over: $180 fits.
+      expect(read(linked(25_000, month(-7_000)))?.short).toEqual({ monthlyCents: 25_000, fitsCents: 18_000 });
+      // The bills alone are over the pay: nothing fits, never a negative amount.
+      expect(read(linked(25_000, month(-40_000)))?.short).toEqual({ monthlyCents: 25_000, fitsCents: 0 });
+    });
+
+    it("is not short when the month covers it, exactly or with room", () => {
+      expect(read(linked(25_000, month(0)))?.short).toBeNull();
+      expect(read(linked(25_000, month(12_000)))?.short).toBeNull();
+    });
+
+    it("is not short with no pay found (nothing to judge it against), before v2 answers, or when the plan is not set", () => {
+      expect(read(linked(25_000, month(-7_000, { incomeFound: false })))?.short).toBeNull();
+      expect(read(linked(25_000))?.short).toBeNull();
+      expect(read(linked(10_000, month(-7_000, { savingsMonthlyCents: 10_000 })))?.short).toBeNull();
+      expect(read(linked(25_000, month(-7_000)), { ...trip, acceptedMonthlyCents: null })?.short).toBeNull();
+    });
+
+    it("end to end: Home's step for a set plan that does not fit", () => {
+      const step = nextStep(nextStepInputs({ ...base, safeToSpend: linked(25_000, month(-7_000)), goal: trip }));
+      expect(step?.id).toBe("your_goals");
+      expect(step?.why).toBe("Your plan for Trip sets aside $250 a month. $180 fits after your bills.");
+    });
   });
 
   it("savings is the kind of account, whatever counts in safe to spend: a counted money market is savings, an unticked checking is not", () => {

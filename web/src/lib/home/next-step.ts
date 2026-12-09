@@ -66,8 +66,23 @@ export type NextStepInputs = {
   cardTracked: boolean;
   // Where the card quiz stands: not finished, a match, or no card fits.
   quiz: "unfinished" | "match" | "no_card";
-  // The student's one goal, or null. accepted: Accept plan has set its money aside.
-  goal: { preset: GoalPreset; name: string; accepted: boolean } | null;
+  // The student's one goal, or null.
+  goal: {
+    preset: GoalPreset;
+    name: string;
+    // Accept plan has set money aside for it. It stays so through an edit,
+    // until the edit is accepted or the goal is cleared.
+    accepted: boolean;
+    // Where the plan stands, judged as Your plan judges it (your-plan.tsx):
+    // ready: saved or edited, and not accepted as it is now. set: the
+    // set-aside is the amount this plan wrote. changed: accepted as it is,
+    // but the set-aside is another amount now.
+    plan: "ready" | "set" | "changed";
+    // The plan is set and a month's pay does not cover the bills and it
+    // (safe to spend's own month, pay found): what it sets aside a month and
+    // how much of that fits after the bills, never below 0. Null otherwise.
+    short: { monthlyCents: number; fitsCents: number } | null;
+  } | null;
 };
 
 // The first cushion: $1,000 or one month of essentials, whichever is more,
@@ -138,11 +153,17 @@ const RULES: readonly Rule[] = [
   // 8. Grow your emergency fund: cut for the demo.
 ];
 
-// 9. Otherwise, the student's goal: Your plan for the one they have, or Pick a goal.
+// 9. Otherwise, the student's goal: Your plan for the one they have, or Pick
+// a goal. A plan that is set but more than the month leaves says so with the
+// student's numbers and opens Pick a goal, where the amount changes: Home
+// never says "is set" under a $0 day with no word on why (walk, Dec 8). The
+// numbers are shown, the choice is theirs (Gap Plan: show, don't prescribe).
 function goalsStep({ goal }: NextStepInputs): NextStep {
   const copy = NEXT_STEP_COPY.goals;
   if (!goal) return step("your_goals", copy.title, copy.noGoal, copy.pickGoal, ROUTES.startGoal);
-  return step("your_goals", copy.title, goal.accepted ? copy.planSet(goal.name) : copy.planReady(goal.name), copy.seePlan, ROUTES.startPlan);
+  if (goal.short) return step("your_goals", copy.title, copy.planShort(goal.name, goal.short.monthlyCents, goal.short.fitsCents), copy.changeGoal, ROUTES.startGoal);
+  const why = goal.plan === "set" ? copy.planSet(goal.name) : goal.plan === "changed" ? copy.planChanged(goal.name) : copy.planReady(goal.name);
+  return step("your_goals", copy.title, why, copy.seePlan, ROUTES.startPlan);
 }
 
 // Always exactly one step for a student who may link a bank. One who cannot
@@ -213,6 +234,25 @@ export function nextStepInputs({
     }),
     cardTracked: applications.length > 0,
     quiz,
-    goal: goal && { preset: goal.preset, name: goal.name, accepted: goal.acceptedMonthlyCents !== null },
+    goal: goal && goalInput(goal, safeToSpend),
   };
+}
+
+// The goal as the rules read it. The plan is set only while the set-aside is
+// still the amount it wrote, the rule Your plan uses before it says "This
+// plan is set" (your-plan.tsx): accepted once is not enough, since the
+// student can change or clear the set-aside afterwards.
+function goalInput(goal: Goal, safeToSpend: SafeToSpend | null): NonNullable<NextStepInputs["goal"]> {
+  const acceptedAsIs = goal.acceptedMonthlyCents === goal.monthlyCents;
+  const plan = !acceptedAsIs ? "ready" : safeToSpend?.setAsideCents === goal.monthlyCents ? "set" : "changed";
+  // Short: read from safe to spend v2's month, never worked out again here.
+  // leftMonthlyCents is pay less every bill and the set-aside, so the
+  // set-aside plus it is what fits. With no pay found there is nothing to
+  // judge the goal against, and Home says that in its own words.
+  const month = safeToSpend?.plan;
+  const short =
+    plan === "set" && month && month.incomeFound && month.savingsMonthlyCents > 0 && month.leftMonthlyCents < 0
+      ? { monthlyCents: month.savingsMonthlyCents, fitsCents: Math.max(0, month.savingsMonthlyCents + month.leftMonthlyCents) }
+      : null;
+  return { preset: goal.preset, name: goal.name, accepted: goal.acceptedMonthlyCents !== null, plan, short };
 }

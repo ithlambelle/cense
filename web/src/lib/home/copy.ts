@@ -63,7 +63,14 @@ export const NEXT_STEP_COPY = {
     noGoal: "Pick something to save for. Cense builds a plan around your bills.",
     planReady: (name: string) => `Your plan for ${name} is ready. Accept it to set money aside each month.`,
     planSet: (name: string) => `Your plan for ${name} is set. Change it anytime.`,
+    // Accepted, then the set-aside was changed or cleared somewhere else.
+    planChanged: (name: string) => `Your plan for ${name} no longer matches what you set aside.`,
+    // Set, and more than a month's pay leaves after the bills. fitsCents 0:
+    // the bills alone take the pay. Numbers only, no advice.
+    planShort: (name: string, monthlyCents: number, fitsCents: number) =>
+      `Your plan for ${name} sets aside ${moneyAmount(monthlyCents)} a month. ${fitsCents > 0 ? `${moneyAmount(fitsCents)} fits after your bills.` : "Your bills already use all your pay."}`,
     pickGoal: "Pick a goal",
     seePlan: "See your plan",
+    changeGoal: "Change your goal",
   },
 } as const;
