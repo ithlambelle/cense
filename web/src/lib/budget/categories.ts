@@ -102,6 +102,16 @@ export function censeCategory(primary: string | null, detailed: string | null): 
   return "other";
 }
 
+// Cense's category for a Plaid detailed category alone (a found bill keeps
+// only its detailed category): its primary is the known primary it starts
+// with. Null when it is not spending.
+export function censeCategoryOfDetailed(detailed: string): CategoryKey | null {
+  const primary = [...Object.keys(BY_PRIMARY), ...NOT_SPENDING_PRIMARY]
+    .filter((key) => detailed.startsWith(`${key}_`))
+    .sort((a, b) => b.length - a.length)[0] ?? null;
+  return censeCategory(primary, detailed);
+}
+
 // One row of spending_by_detailed_category(): a month's posted money out and
 // money in for one Plaid category.
 export type DetailedTotal = {

@@ -15,7 +15,7 @@ import {
   type CoveredBy,
 } from "@/lib/safe-to-spend/compute";
 import { PAYCHECK_ANSWERS } from "@/lib/safe-to-spend/income-questions";
-import { planSafeToSpend, type FoundBill, type IncomeStream, type LongBill, type Payment, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
+import { planSafeToSpend, type FoundBill, type IncomeStream, type LongBill, type Payment, type SafeToSpendPlan, type TypedAmounts } from "@/lib/safe-to-spend/plan";
 
 extendZodWithOpenApi(z);
 
@@ -168,6 +168,11 @@ export const safeToSpendPlanSchema = z
     // "The least you're sure you'll make in a month" (Dec 7) when it is the
     // income counted: no paycheck on a schedule was found. Null otherwise.
     leastMonthlyCents: z.int().min(0).nullable(),
+    // Typed on This month and counted (Dec 8): the income a month, null when
+    // not typed; and how much the typed need lines move the bills a month
+    // (positive: more than found), with their line names, null when none.
+    typedIncomeMonthlyCents: z.int().min(0).nullable(),
+    typedNeeds: z.strictObject({ lines: z.array(z.string()), adjustCents: z.int() }).nullable(),
     incomeMonthlyCents: z.int(),
     billsMonthlyCents: z.int(),
     // Monthly payments found in the bank that no answer covers (rent sent by
@@ -464,6 +469,7 @@ export function safeToSpendFromRows(
     monthIncome?: IncomeStream[];
     longBills?: LongBill[];
     leastMonthlyCents?: number | null;
+    typed?: TypedAmounts;
   },
 ): SafeToSpend {
   const banks = [...bankRows]
