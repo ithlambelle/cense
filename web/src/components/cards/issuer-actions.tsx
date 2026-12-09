@@ -10,6 +10,7 @@ import {
   type IssuerKind,
   useIssuerHandOff,
 } from "@/components/cards/issuer-hand-off";
+import { SoftCheckNote } from "@/components/cards/soft-check-note";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { NoteLine } from "@/components/ui/note";
@@ -51,10 +52,13 @@ const SECONDARY = cn(WRAPS, "pr-4.5 pl-5 text-center text-button text-violet act
 // next before the student leaves Cense (lo-fi 219:909, screens 02 and 04).
 // The click is saved first; the API answers with the address to open. Cense
 // never submits an application. The hand-off itself (issuer-hand-off.tsx) is
-// shared with the top match on Your match. On the card page the buttons stand
-// alone, as K2 draws them: the sheets say the check won’t affect a credit
-// score and that Cense doesn’t submit the application, and the rules’ card
-// notes are under What the issuer looks for.
+// shared with the top match on Your match. K2 draws the buttons alone. The
+// line that the check won’t affect a credit score is back under the
+// preapproval button (Dec 8), as on Your match, with "See why": the sheet
+// said it only after the tap, and students who feared a hard pull did not
+// tap. Not in K2: for design to refine. The sheets still say it, and that
+// Cense doesn’t submit the application; the rules’ card notes are under What
+// the issuer looks for.
 export function IssuerActions({ card, signedIn, tracked = false }: IssuerActionsProps) {
   const router = useRouter();
   const handOff = useIssuerHandOff(card, cardPath(card.id), "card_page");
@@ -88,13 +92,17 @@ export function IssuerActions({ card, signedIn, tracked = false }: IssuerActions
   return (
     <div className="flex flex-col gap-3">
       {card.preapprovalUrl !== null ? (
-        <Button
-          aria-label={`${PREAPPROVAL_LABEL}: ${cardDisplayName(card)}`}
-          className={PRIMARY}
-          onClick={() => start("preapproval")}
-        >
-          {PREAPPROVAL_LABEL}
-        </Button>
+        <>
+          <Button
+            aria-label={`${PREAPPROVAL_LABEL}: ${cardDisplayName(card)}`}
+            className={PRIMARY}
+            onClick={() => start("preapproval")}
+          >
+            {PREAPPROVAL_LABEL}
+          </Button>
+          {/* Back to this card from Penny's answer; Ask Penny needs an account. */}
+          <SoftCheckNote from={signedIn ? card.id : null} />
+        </>
       ) : null}
       {/* Apply is the primary when the issuer has no preapproval check. */}
       <Button

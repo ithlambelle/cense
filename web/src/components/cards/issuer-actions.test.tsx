@@ -106,9 +106,33 @@ describe("IssuerActions", () => {
     expect(buttons[0].className).toContain("bg-violet");
     expect(buttons[1].className).toContain("border-violet");
     expect(buttons[1].className).toContain("text-violet");
-    // The lines under the buttons are gone from the page; the sheets say them.
-    expect(screen.queryByText("This check won’t affect your credit score.")).toBeNull();
+    // The hand-off line stays in the sheets only.
     expect(screen.queryByText(/doesn’t submit applications/)).toBeNull();
+  });
+
+  // Four students assumed the check was a hard pull, and two did not tap
+  // (Mikhaela, Lily, Taral, Ella). The sheet said it only after the tap.
+  it("says the check won’t affect the credit score under the preapproval button, before any tap, with See why", () => {
+    render(<IssuerActions signedIn card={card} />);
+    const [preapproval, apply] = screen.getAllByRole("button");
+    const line = screen.getByText("This check won’t affect your credit score.");
+    expect(preapproval.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(apply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const link = within(line).getByRole("link", { name: "See why this check won’t affect your credit score" });
+    // Penny's checked answer, whose back arrow returns to this card.
+    expect(link.getAttribute("href")).toBe(`/learn/penny?answer=preapproval-vs-applying&from=${card.id}`);
+  });
+
+  it("a signed-out visitor sees the line without the link, since Ask Penny needs an account", () => {
+    render(<IssuerActions signedIn={false} card={card} />);
+    expect(screen.getByText("This check won’t affect your credit score.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /See why/ })).toBeNull();
+  });
+
+  it("a card with no preapproval check has no credit score line", () => {
+    render(<IssuerActions signedIn card={{ ...card, preapprovalUrl: null }} />);
+    expect(screen.queryByText("This check won’t affect your credit score.")).toBeNull();
+    expect(screen.queryByRole("link", { name: /See why/ })).toBeNull();
   });
 
   it("says the check won’t affect the credit score in the preapproval sheet, before the student leaves", async () => {

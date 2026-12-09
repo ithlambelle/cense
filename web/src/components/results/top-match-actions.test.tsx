@@ -100,6 +100,19 @@ describe("TopMatchActions", () => {
     expect(preapprovalLine.className).toContain("text-center");
   });
 
+  // Four students assumed the check was a hard pull, and two did not tap
+  // (Mikhaela, Lily, Taral, Ella): the line links to Penny's sourced answer.
+  it("offers See why beside the credit score line, opening Penny's checked answer and returning to Your match", () => {
+    const { unmount } = renderActions({ pennyFrom: "results" });
+    const link = screen.getByRole("link", { name: "See why this check won’t affect your credit score" });
+    expect(link.getAttribute("href")).toBe("/learn/penny?answer=preapproval-vs-applying&from=results");
+    expect(screen.getByText(PREAPPROVAL_LINE).contains(link)).toBe(true);
+    unmount();
+    // No preapproval check, no line and no link.
+    renderActions({ hasPreapproval: false, pennyFrom: "results" });
+    expect(screen.queryByRole("link", { name: /See why/ })).toBeNull();
+  });
+
   it("keeps the hand-off line but not the credit score line when there is no preapproval check", () => {
     renderActions({ hasPreapproval: false });
     expect(screen.queryByText(PREAPPROVAL_LINE)).toBeNull();
