@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { BillAnswer } from "@/lib/safe-to-spend/compute";
 
-import { addMonthsIso, DEFAULT_MONTHS, easternToday, monthlySetAside, monthsLeft, planAtSave, planSummary } from "./plan";
+import { addMonthsIso, DEFAULT_MONTHS, easternToday, monthlySetAside, monthsLeft, planAtSave, planForSave, planSummary, type PlanBefore } from "./plan";
 
 describe("monthsLeft", () => {
   it("uses 6 months when the goal has no date", () => {
@@ -80,6 +80,43 @@ describe("planAtSave", () => {
 
   it("keeps the goal's own date and spreads the amount over the months left", () => {
     expect(planAtSave({ preset: "trip", amountCents: 60_000, targetDate: "2027-03-01" }, "2026-11-26")).toEqual({ targetDate: "2027-03-01", monthlyCents: 20_000 });
+  });
+});
+
+// The plan a save writes (the store saves with it, and Pick a goal judges the
+// same amount before saving, lib/goals/fit.ts).
+describe("planForSave", () => {
+  const today = "2026-11-26";
+  // Saved weeks ago with no date: 6 months from then, $200 a month.
+  const noDate: PlanBefore = { preset: "emergency_fund", amountCents: 124_000, targetDate: "2027-04-20", dateChosen: false, monthlyCents: 20_000 };
+  // Saved weeks ago with the student's date, when more months were left.
+  const dated: PlanBefore = { preset: "trip", amountCents: 150_000, targetDate: "2027-05-26", dateChosen: true, monthlyCents: 21_429 };
+
+  it("plans a first goal from today", () => {
+    expect(planForSave(null, { preset: "trip", amountCents: 124_000, targetDate: null }, today)).toEqual({ targetDate: "2027-05-26", monthlyCents: 20_667 });
+    expect(planForSave(null, { preset: "trip", amountCents: 60_000, targetDate: "2027-03-01" }, today)).toEqual({ targetDate: "2027-03-01", monthlyCents: 20_000 });
+    expect(planForSave(null, { preset: "trip", amountCents: 124_000 }, today)).toEqual({ targetDate: "2027-05-26", monthlyCents: 20_667 });
+  });
+
+  it("keeps a goal with no date where it was, with its monthly amount, when it is saved again unchanged", () => {
+    expect(planForSave(noDate, { preset: "emergency_fund", amountCents: 124_000, targetDate: null }, today)).toEqual({ targetDate: "2027-04-20", monthlyCents: 20_000 });
+  });
+
+  it("keeps the monthly amount when the amount and the date are the same again", () => {
+    expect(planForSave(dated, { preset: "trip", amountCents: 150_000, targetDate: "2027-05-26" }, today)).toEqual({ targetDate: "2027-05-26", monthlyCents: 21_429 });
+  });
+
+  it("plans again from today when the amount, the date or the goal changes", () => {
+    expect(planForSave(dated, { preset: "trip", amountCents: 120_000, targetDate: "2027-05-26" }, today)).toEqual({ targetDate: "2027-05-26", monthlyCents: 20_000 });
+    expect(planForSave(dated, { preset: "trip", amountCents: 150_000, targetDate: "2027-11-26" }, today)).toEqual({ targetDate: "2027-11-26", monthlyCents: 12_500 });
+    expect(planForSave(dated, { preset: "car", amountCents: 150_000, targetDate: "2027-05-26" }, today)).toEqual({ targetDate: "2027-05-26", monthlyCents: 25_000 });
+    expect(planForSave(noDate, { preset: "emergency_fund", amountCents: 124_000, targetDate: "2027-05-26" }, today)).toEqual({ targetDate: "2027-05-26", monthlyCents: 20_667 });
+    // The date taken off a dated goal: 6 months from today.
+    expect(planForSave({ ...dated, targetDate: "2027-09-01" }, { preset: "trip", amountCents: 150_000, targetDate: null }, today)).toEqual({ targetDate: "2027-05-26", monthlyCents: 25_000 });
+  });
+
+  it("sets nothing aside for Pay off my card", () => {
+    expect(planForSave(dated, { preset: "pay_off_card", amountCents: 31_000, targetDate: null }, today).monthlyCents).toBe(0);
   });
 });
 

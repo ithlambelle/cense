@@ -70,6 +70,26 @@ export function planAtSave(
   return { targetDate: date, monthlyCents: preset === "pay_off_card" ? 0 : monthlySetAside(amountCents, monthsLeft(today, date)) };
 }
 
+// What saving a goal writes for its plan, given the goal saved before (null:
+// none). Saving the same goal, amount and date again (or still no date) keeps
+// the date and monthly amount already saved, so they never drift as days
+// pass; anything else is planned from today (planAtSave). The store saves
+// with it, and Pick a goal judges the same amount before it saves.
+export type PlanBefore = { preset: string; amountCents: number; targetDate: string; dateChosen: boolean; monthlyCents: number };
+
+export function planForSave(
+  before: PlanBefore | null,
+  goal: { preset: GoalPreset; amountCents: number; targetDate?: string | null },
+  today: string,
+): { targetDate: string; monthlyCents: number } {
+  const targetDate = goal.targetDate ?? null;
+  const same = before !== null && before.preset === goal.preset && before.amountCents === goal.amountCents;
+  // Still no date: the 6-month default stays where it was fixed.
+  if (same && targetDate === null && !before.dateChosen) return { targetDate: before.targetDate, monthlyCents: before.monthlyCents };
+  const plan = planAtSave({ preset: goal.preset, amountCents: goal.amountCents, targetDate }, today);
+  return same && before.targetDate === plan.targetDate ? { targetDate: plan.targetDate, monthlyCents: before.monthlyCents } : plan;
+}
+
 export type PlanSummary = {
   // A month's money in, or null when the bank has not shown any yet.
   incomeCents: number | null;

@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { YourPlan } from "@/components/goals/your-plan";
 import { planMonthLines } from "@/components/safe-to-spend/month-lines";
 import { loadBudget } from "@/lib/budget/store";
+import { goalFit } from "@/lib/goals/fit";
 import { planSummary } from "@/lib/goals/plan";
 import { autopayApplicationId, loadGoal } from "@/lib/goals/store";
 import { plaidConfig } from "@/lib/plaid/config";
@@ -29,6 +30,13 @@ export default async function StartPlanPage({ searchParams }: PageProps<"/start/
   if (!money.value) redirect(ROUTES.safeToSpendConnect);
   if (!money.value.answered) redirect(safeToSpendSetupPath());
   if (!goal.value) redirect(startGoalPath(undefined, fromAccount));
+  // A plan that is not set yet and needs more a month than fits after the
+  // bills cannot be accepted (Ben, Dec 9; lib/goals/fit.ts): Pick a goal says
+  // so with the student's numbers, where the amount and date change. One that
+  // is set stays readable here; Home says when it stops fitting.
+  const set = goal.value.acceptedMonthlyCents === goal.value.monthlyCents && money.value.setAsideCents === goal.value.monthlyCents;
+  const fit = goalFit(goal.value.monthlyCents, money.value.plan);
+  if (!set && fit.known && !fit.fits) redirect(startGoalPath(undefined, fromAccount));
 
   // Safe to spend v2: the month How it adds up shows on Home, looking forward
   // (the pay the planner counts, the bills we found), with this goal's

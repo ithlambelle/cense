@@ -327,7 +327,7 @@ export interface paths {
         get?: never;
         /**
          * Save the student's goal, replacing any they had
-         * @description The date is optional, from today to 30 years out; left out or null, it is fixed at 6 months from the save. The monthly amount (the amount over the whole months left, rounded up to the cent) is fixed at the save too, and kept when the same amount and date are saved again.
+         * @description The date is optional, from today to 30 years out; left out or null, it is fixed at 6 months from the save. The monthly amount (the amount over the whole months left, rounded up to the cent) is fixed at the save too, and kept when the same amount and date are saved again. 409 goal_does_not_fit, with nothing saved, when safe to spend v2 found the student's pay and the monthly amount is more than a month leaves after their bills (details: monthlyCents, fitsCents); with no pay found the goal is not judged.
          */
         put: operations["saveGoal"];
         post?: never;
@@ -352,7 +352,7 @@ export interface paths {
         put?: never;
         /**
          * Accept the goal's plan: its monthly amount becomes the set-aside
-         * @description Sends the monthly amount the screen showed. Writes only bank_links.set_aside_cents (through accept_goal_plan()), never the bill answers. 409 plan_changed when the goal was saved again since (the screen reloads the plan), 409 nothing_to_set_aside for a plan that sets nothing aside (Pay off my card), 404 not_found with no goal, 404 not_linked with no bank, 400 too_much past $100,000 a month.
+         * @description Sends the monthly amount the screen showed. Writes only bank_links.set_aside_cents (through accept_goal_plan()), never the bill answers. 409 plan_changed when the goal was saved again since (the screen reloads the plan), 409 nothing_to_set_aside for a plan that sets nothing aside (Pay off my card), 409 goal_does_not_fit when the amount is more than a month leaves after the student's bills (as PUT /me/goal), 404 not_found with no goal, 404 not_linked with no bank, 400 too_much past $100,000 a month.
          */
         post: operations["acceptGoalPlan"];
         delete?: never;
@@ -2595,6 +2595,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description The goal needs more a month than fits after the student's bills (goal_does_not_fit) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description Data unavailable */
             503: {
                 headers: {
@@ -2691,7 +2700,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The plan changed, or there is nothing to set aside */
+            /** @description The plan changed, there is nothing to set aside, or it does not fit after the bills */
             409: {
                 headers: {
                     [name: string]: unknown;
