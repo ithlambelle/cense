@@ -405,6 +405,11 @@ export function learnTopicPath(topic: string): string {
   return `${ROUTES.learn}/${encodeURIComponent(topic)}`;
 }
 
+// One checked answer as a page to read, inside its topic (Learn).
+export function learnAnswerPath(topic: string, answer: string): string {
+  return `${learnTopicPath(topic)}/${encodeURIComponent(answer)}`;
+}
+
 // Ask Penny, showing one checked answer when `answer` is given. `from` is
 // where it was opened: "learn", or a topic's slug. Its back arrow returns there.
 export function pennyPath(answer?: string, from?: string): string {
@@ -455,6 +460,9 @@ const NEXT_ALLOW_LIST: readonly string[] = [
 // A Learn topic page, so a signed-out visitor returns to it after signing in.
 const LEARN_TOPIC_PATH = /^\/learn\/[a-z-]{1,40}$/;
 
+// One answer's page inside a topic, for the same reason.
+const LEARN_ANSWER_PATH = /^\/learn\/[a-z-]{1,40}\/[a-z-]{1,60}$/;
+
 // A card page, for a visitor who pressed an issuer button while signed out.
 const CARD_PATH = /^\/cards\/[a-z0-9-]{1,100}$/;
 
@@ -469,7 +477,7 @@ const UPDATE_PATH = /^\/updates\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
 // from the address bar is attacker-controlled, so anything else is dropped.
 export function allowedNext(value: string | null | undefined): string | null {
   if (!value) return null;
-  if (NEXT_ALLOW_LIST.includes(value) || CARD_PATH.test(value) || APPLICATION_PATH.test(value) || UPDATE_PATH.test(value) || LEARN_TOPIC_PATH.test(value)) {
+  if (NEXT_ALLOW_LIST.includes(value) || CARD_PATH.test(value) || APPLICATION_PATH.test(value) || UPDATE_PATH.test(value) || LEARN_TOPIC_PATH.test(value) || LEARN_ANSWER_PATH.test(value)) {
     return value;
   }
   return null;

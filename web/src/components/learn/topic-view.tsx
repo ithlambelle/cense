@@ -4,11 +4,21 @@ import { AppHeader } from "@/components/ui/app-header";
 import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { choiceCardClass } from "@/components/ui/choice-card";
 import { topicAnswers, type PennyTopic } from "@/lib/penny/answers";
-import { pennyPath, ROUTES } from "@/lib/routes";
+import { learnAnswerPath, pennyPath, ROUTES } from "@/lib/routes";
+import { type LearnAnswersLook, UI_VERSION } from "@/lib/ui-version";
 
 // A topic page (Flow 5 A1, 144:3285; C21): Penny's checked answers for one
-// topic as Choice cards, as on the quiz. Tapping one opens it in Ask Penny.
-export function TopicView({ topic }: { topic: { slug: PennyTopic; label: string } }) {
+// topic as Choice cards, as on the quiz. Tapping one opens it as a page to
+// read (answer-view.tsx; Ben, Dec 9), or in Ask Penny as it did before when
+// UI_VERSION.learnAnswers is "chat" (lib/ui-version.ts).
+export function TopicView({
+  topic,
+  answers = UI_VERSION.learnAnswers,
+}: {
+  topic: { slug: PennyTopic; label: string };
+  // For tests; screens leave it to UI_VERSION.
+  answers?: LearnAnswersLook;
+}) {
   return (
     <div className="flex min-h-dvh justify-center bg-background">
       <div className="flex w-full max-w-phone flex-col">
@@ -21,7 +31,10 @@ export function TopicView({ topic }: { topic: { slug: PennyTopic; label: string 
           <ul className="flex flex-col gap-4">
             {topicAnswers(topic.slug).map((answer) => (
               <li key={answer.id}>
-                <Link href={pennyPath(answer.id, topic.slug)} className={choiceCardClass()}>
+                <Link
+                  href={answers === "page" ? learnAnswerPath(topic.slug, answer.id) : pennyPath(answer.id, topic.slug)}
+                  className={choiceCardClass()}
+                >
                   {answer.question}
                 </Link>
               </li>

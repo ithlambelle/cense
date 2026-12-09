@@ -24,7 +24,7 @@ import { PAYCHECK_ANSWERS } from "./safe-to-spend/income-questions";
 // reminder job, an email's unsubscribe link).
 
 // Bump when an event or property is added, changed or removed.
-export const TRACKING_PLAN_VERSION = 9;
+export const TRACKING_PLAN_VERSION = 10;
 
 const cardId = z.string().regex(/^[a-z0-9-]{1,100}$/);
 const fitTier = z.enum(["likely_fit", "stretch", "not_yet"]);
@@ -141,13 +141,18 @@ export const EVENTS = {
   },
   penny_question_asked: {
     question:
-      "S34's cut rule: do students use Ask Penny, how (tapped or typed), and how often does Penny answer rather than decline or fail? Never the question's text.",
+      "S34's cut rule: do students use Ask Penny, how (tapped or typed), and how often does Penny answer rather than decline or fail? Also counts a checked answer read as a page in a Learn topic (surface page), apart from the chat. Never the question's text.",
     owner: "Ben",
     addedIn: 2,
     properties: z.strictObject({
-      // starter: on Learn; topic: on a topic page; suggestion: offered in the
-      // chat; typed: asked in words; link: opened from anywhere else.
+      // starter: on Learn; topic: on a topic page, or Ask Penny about this
+      // on one of its answers; suggestion: offered in the chat; typed: asked
+      // in words; link: opened from anywhere else.
       source: z.enum(["starter", "topic", "suggestion", "typed", "link"]),
+      // Plan 10: "page" when the checked answer was read as a page inside its
+      // Learn topic, with no chat. Left out for every answer the chat shows,
+      // so answers read and questions asked are counted apart.
+      surface: z.enum(["page"]).optional(),
       // No outcome for a crisis: a crisis sends no event at all, because
       // reaching the 988 line is health data and students are identified.
       outcome: z.enum(["answered", "advice", "off_topic", "unknown", "limit", "unavailable", "offline", "signed_out"]),
