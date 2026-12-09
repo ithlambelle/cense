@@ -172,7 +172,7 @@ test("a new student who signs up from a link goes straight there, and is welcome
   await expect(heading(page, W1)).toBeVisible();
 });
 
-test("with reduced motion the welcome shows its words with no movement, and still moves on", async ({ page }) => {
+test("with reduced motion the welcome shows its words with no movement, and Continue still moves on", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signUp(page, uniqueEmail("first-login-still"), async () => {}, { welcome: true });
   await expect(heading(page, W1)).toBeVisible();
@@ -181,7 +181,12 @@ test("with reduced motion the welcome shows its words with no movement, and stil
   );
   expect(still.length).toBeGreaterThan(8);
   expect(new Set(still)).toEqual(new Set(["none"]));
-  await expect(heading(page, W2)).toBeVisible({ timeout: 4000 });
+  // W1 waits for the student; its button is there at once, with no entrance.
+  const next = page.getByRole("button", { name: "Continue" });
+  await expect(next).toBeVisible();
+  expect(await next.evaluate((button) => getComputedStyle(button.parentElement!).animationName)).toBe("none");
+  await next.click();
+  await expect(heading(page, W2)).toBeVisible();
   const stillOnW2 = await page.evaluate(() =>
     [...document.querySelectorAll("main img, main h1, main button")].map((element) => getComputedStyle(element).animationName),
   );
