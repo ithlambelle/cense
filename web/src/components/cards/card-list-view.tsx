@@ -2,6 +2,7 @@ import ChevronRight from "@gravity-ui/icons/ChevronRight";
 import Link from "next/link";
 
 import { CardArt } from "@/components/cards/card-art";
+import { YourCards } from "@/components/cards/your-cards";
 import { AppHeader } from "@/components/ui/app-header";
 import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { bankSectionId, groupCardsByBank, type BankGroup } from "@/lib/cards/ban
 import type { Card } from "@/lib/cards/catalog";
 import { cardRewards } from "@/lib/cards/rewards";
 import { cardDisplayName, cardTypeLabel, type FitTier } from "@/lib/copy/results";
+import type { TrackedCards } from "@/lib/home/state";
 import { moneyAmount } from "@/lib/money";
 import { cardPath, quizPath, ROUTES, signInPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -30,11 +32,14 @@ export function CardListView({
   cards,
   signedIn,
   yourMatch = null,
+  tracked = null,
   fromAccount = false,
 }: {
   cards: Card[];
   signedIn: boolean;
   yourMatch?: YourMatch | null;
+  // Every card the student tracks, for "Your cards" (your-cards.tsx).
+  tracked?: TrackedCards | null;
   // Opened from Profile (F6, Figma 477:2856): a back arrow returns there.
   // From the bottom bar, as a tab, it has none.
   fromAccount?: boolean;
@@ -53,6 +58,7 @@ export function CardListView({
         <main className={cn("stagger flex flex-1 flex-col gap-6 px-6 pb-6", header ? "pt-3" : "pt-8")}>
           <div className="flex flex-col gap-4">
             <h1 className="font-heading text-h2 font-medium text-navy">Cards</h1>
+            {tracked ? <YourCards {...tracked} /> : null}
             <p className="text-body-m text-indigo-black">
               {yourMatch
                 ? "Cards picked for students. Your match is on top."
