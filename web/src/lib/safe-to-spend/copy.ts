@@ -136,7 +136,7 @@ export const PLAN_COPY = {
   family: "Family money",
   billsEachMonth: "Bills each month",
   leftEachMonth: "Left each month",
-  pace: "Your pace",
+  pace: "Your daily amount",
   coveringCards: "Covering your card balance",
   // Income with no schedule (Dec 7): no pay is counted before it lands.
   onHand: "Counting only money you have now",
@@ -167,7 +167,7 @@ export const PLAN_COPY = {
   keptForBills: "Kept for bills",
   // Ben, Dec 7: the first tier of an emergency fund, so bills never wait on payday.
   billCushion: "Bill cushion",
-  paceLessCushion: "Your pace − bill cushion",
+  paceLessCushion: "Your daily amount − bill cushion",
 } as const;
 
 // "Building a $180 bill cushion by Dec 31, so bills never wait on payday",
@@ -200,7 +200,7 @@ export function cushionExplainer(plan: SafeToSpendPlan): string[] | null {
     noPayday(plan)
       ? `A ${dollarsDown(cushion.neededCents)} cushion is money kept in your account, so bills are paid on time.`
       : `A ${dollarsDown(cushion.neededCents)} cushion is money kept in your account, so bills due before payday are paid on time.`,
-    `We set aside ${moneyAmount(cushion.dailyCents)} a day ${until}. Then your full pace comes back.`,
+    `We set aside ${moneyAmount(cushion.dailyCents)} a day ${until}. Then your full daily amount comes back.`,
     noPayday(plan) ? "So you’re never waiting on money to come in to pay your bills." : "So you’re never waiting on a paycheck to pay your bills.",
   ];
 }
@@ -220,10 +220,10 @@ export function monthTitle(today: string): string {
 // "$13.48 a day × 31 days": how the month's spending money is made. When the
 // month's pace was set on the 1st and today's pace is different (a paycheck
 // since then moved the estimate), it says so, so the two rows never look like
-// they disagree: "$13.48 a day × 31 days, your pace on Dec 1".
+// they disagree: "$13.48 a day × 31 days, your daily amount on Dec 1".
 export function spendingMoneyLine(dailyCents: number, days: number, setOn: string | null = null, todayPaceCents: number | null = null): string {
   const line = cushionDaysLine(dailyCents, days);
-  return setOn !== null && todayPaceCents !== dailyCents ? `${line}, your pace on ${shortDate(setOn)}` : line;
+  return setOn !== null && todayPaceCents !== dailyCents ? `${line}, your daily amount on ${shortDate(setOn)}` : line;
 }
 
 // This month's spending money, when pay counted since the 1st raised the
@@ -253,9 +253,9 @@ export function rolloverLine(plan: SafeToSpendPlan): string | null {
   return rolled > 0 ? `Includes ${dollarsDown(rolled)} you didn’t spend this month` : overspentLine(-rolled);
 }
 
-// "Lowered by $57 you spent over pace this month": a note under How it adds
-// up, beside "Your pace", never on Home (Ben, Dec 8). Always $5 or more.
-const overspentLine = (cents: number) => `Lowered by ${dollarsDown(cents)} you spent over pace this month`;
+// "Lowered by $57 you overspent this month": a note under How it adds
+// up, beside "Your daily amount", never on Home (Ben, Dec 8). Always $5 or more.
+const overspentLine = (cents: number) => `Lowered by ${dollarsDown(cents)} you overspent this month`;
 
 // Spending over the pace earlier this month left nothing for today: the
 // number is $0 because this month's spending money is used up. Home says

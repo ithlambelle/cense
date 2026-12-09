@@ -161,7 +161,7 @@ export function AccountsView({ data, canLink = true, canUpdate = true, sandbox =
       <div className="flex w-full max-w-phone flex-col">
         <AppHeader backHref={ROUTES.settings} backLabel="Your account" />
         <main className="flex flex-1 flex-col gap-3 px-6 pt-3 pb-6">
-          <h1 className="font-heading text-h1 font-semibold text-navy">Accounts</h1>
+          <h1 className="font-heading text-h1 font-medium text-navy">Accounts</h1>
           {data.banks.map((bank) => {
             const accounts = data.accounts.filter((account) => account.bankId === bank.id);
             const reconnectNeeded = bank.status === "reconnect_needed";

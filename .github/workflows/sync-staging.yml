@@ -1,0 +1,39 @@
+# Created with Claude Code (2026-12-08).
+# Keeps the staging branch (the judges' Demo Day copy on Plaid sandbox, served
+# at staging.censefinance.com) equal to main: every push to main fast-forwards
+# it, and Vercel deploys staging from that push. It only ever fast-forwards: if
+# staging has a commit that is not on main, the job fails and staging is left
+# alone for someone to look at. Run it by hand from the Actions tab too.
+name: Sync staging
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-staging
+  cancel-in-progress: false
+
+jobs:
+  fast-forward:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fast-forward staging to main
+        run: |
+          git fetch origin staging
+          main_sha="$(git rev-parse origin/main)"
+          if git merge-base --is-ancestor origin/staging "$main_sha"; then
+            git push origin "$main_sha:refs/heads/staging"
+            echo "staging is now at $main_sha"
+          else
+            echo "::error::staging has commits that are not on main, so it was not moved. Bring them into main, or reset staging to main by hand."
+            exit 1
+          fi

@@ -216,7 +216,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
       <section aria-labelledby="from-bank" className="flex flex-col gap-2">
         <GroupHeading id="from-bank">{YOUR_MONEY_COPY.fromBank}</GroupHeading>
         {broken ? <p className="text-body-s text-indigo-black/70">{SAFE_TO_SPEND_COPY.lastNumbers}</p> : null}
-        <ul aria-labelledby="from-bank" className="flex flex-col gap-2">
+        <ul aria-labelledby="from-bank" className="flex flex-col">
           {/* Overdrawn reads "−$111.58", with a true minus sign. */}
           <ReadRow label={YOUR_MONEY_COPY.cash} value={signedMoney(plan ? plan.cashCents : sum.cashCents)} />
           {/* $0 owed is "$0", never "−$0" (walk, Dec 4: no card left after a disconnect). */}
@@ -229,7 +229,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
 
       <section aria-labelledby="from-you" className="flex flex-col gap-2">
         <GroupHeading id="from-you">{YOUR_MONEY_COPY.fromYou}</GroupHeading>
-        <ul aria-labelledby="from-you" className="flex flex-col gap-2">
+        <ul aria-labelledby="from-you" className="flex flex-col">
           {paidBills(bills).map((answer) =>
             field(answer.bill, BILL_COPY[answer.bill].label, billLine(answer, today, plan !== undefined), `${BILL_COPY[answer.bill].label} each month`),
           )}

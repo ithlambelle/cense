@@ -23,7 +23,7 @@
 // not spent that the bills still need) is left for the days left, and that ÷
 // the days left is the number, unless the look-ahead below it is lower. The
 // month's pace is set from the pay found as of the 1st (Dec 7), so its row
-// names that pace, and says "your pace on Dec 1" when it differs from today's.
+// names that pace, and says "your daily amount on Dec 1" when it differs from today's.
 import ChevronDown from "@gravity-ui/icons/ChevronDown";
 import { useId, useState } from "react";
 
@@ -89,7 +89,7 @@ type Section = { title: string; lines: Line[]; total: { label: string; value: st
 // month: v2.1, this month's spending money, spent so far and left for the
 // days left (Ben, Dec 7: rollover within the month).
 // lookAhead: v2 only, when cash until the tightest day is what lowers the
-// number: the cash side of the working, so the step from "Your pace" to the
+// number: the cash side of the working, so the step from "Your daily amount" to the
 // number is never one unexplained line (Ben, Dec 6).
 type Working = {
   lines: Line[];
