@@ -307,7 +307,7 @@ describe("Your money, This month (709:1769)", () => {
     render(<YourMoneyView tab="month" data={{ ...DATA, plan }} budget={budget()} today="2026-11-05" />);
     expect(hero().textContent).toContain("Left over in October:");
     expect(hero().textContent).toContain("$780");
-    expect(screen.getByText("Bank numbers are from October. Safe to spend counts your pay ahead.")).toBeTruthy();
+    expect(screen.getByText("Bank numbers are from October. Safe to spend counts your pay ahead and the numbers you type here.")).toBeTruthy();
     expect(screen.queryByText(/starts from what’s in checking/)).toBeNull();
   });
 

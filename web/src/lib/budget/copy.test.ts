@@ -24,7 +24,7 @@ describe("Your money's words", () => {
   });
 
   it("with safe to spend v2, says it counts pay ahead and names the month on This month's total", () => {
-    expect(bankMonthLine("November", true)).toBe("Bank numbers are from November. Safe to spend counts your pay ahead.");
+    expect(bankMonthLine("November", true)).toBe("Bank numbers are from November. Safe to spend counts your pay ahead and the numbers you type here.");
     expect(monthLeftLabel("November", false)).toBe("Left over in November:");
     expect(monthLeftLabel("November", true)).toBe("Short in November by:");
   });
