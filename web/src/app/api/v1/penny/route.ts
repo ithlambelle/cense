@@ -4,10 +4,14 @@ import { authenticatedStudent } from "@/lib/api/auth";
 import { databaseError } from "@/lib/api/database";
 import { claimQuota } from "@/lib/api/quota";
 import { apiError, parseJson, validationError } from "@/lib/api/errors";
-import { askPennySchema } from "@/lib/api/penny";
+import type { Student } from "@/lib/api/auth";
+import { askPennySchema, type PennyReply } from "@/lib/api/penny";
 import { askPenny, declined, pennyConfigured } from "@/lib/penny/ask";
 import { isCrisis } from "@/lib/penny/crisis";
 import { scrubPersonalDetails } from "@/lib/penny/guards";
+import { asksAboutSafeToSpend, generalSafeToSpend, yourSafeToSpend } from "@/lib/penny/safe-to-spend";
+import { plaidConfig } from "@/lib/plaid/config";
+import { loadSafeToSpend } from "@/lib/plaid/store";
 
 // A model call can take a while, with one retry: room for the slowest answer.
 export const maxDuration = 60;
@@ -23,6 +27,18 @@ function failure(error: unknown) {
   return { kind: "unexpected" };
 }
 
+// Why safe to spend is what it is (audit M3), from the student's numbers as
+// Your money shows them: read only, the same read as Your money (no Plaid
+// call, nothing written). How it works in general when Your money would not
+// show them: no bank linked, the questions not answered, or a failed read.
+async function safeToSpendReply(student: Student): Promise<PennyReply> {
+  if (!plaidConfig()) return generalSafeToSpend(false);
+  const loaded = await loadSafeToSpend(student);
+  if (!loaded.ok) console.warn(JSON.stringify({ event: "penny_safe_to_spend_read_failed", code: loaded.error.code ?? null }));
+  if (!loaded.ok || !loaded.value || !loaded.value.answered) return generalSafeToSpend(true);
+  return yourSafeToSpend(loaded.value);
+}
+
 // One typed question to Penny (S34). Nothing about it is stored: the daily
 // count keeps who and when, and the logs keep only failures' kinds.
 export async function POST(request: Request): Promise<Response> {
@@ -34,6 +50,10 @@ export async function POST(request: Request): Promise<Response> {
 
   // A student in danger is answered at once, with no limit and no model call.
   if (isCrisis(parsed.data.question)) return Response.json(declined("crisis"), NO_STORE);
+
+  // A question about safe to spend is answered here, with no model call, so
+  // it never uses up a typed question.
+  if (asksAboutSafeToSpend(parsed.data.question)) return Response.json(await safeToSpendReply(student), NO_STORE);
 
   // Checked before counting, so a missing key never uses up a question.
   if (!pennyConfigured()) {

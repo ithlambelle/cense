@@ -26,6 +26,8 @@ import {
 import { PENNY_COPY } from "@/lib/penny/copy";
 import { isCrisis } from "@/lib/penny/crisis";
 import { peekHandedOffQuestion, takeHandedOffQuestion } from "@/lib/penny/pending-question";
+import { questionTopic } from "@/lib/penny/question-topic";
+import { EXPLAINED_IDS } from "@/lib/penny/safe-to-spend";
 import { learnTopicPath, ROUTES, signInPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -44,7 +46,9 @@ type Message =
       action?: { kind: "retry"; question: string } | { kind: "sign-in" };
     }
   // The 988 line, with a call and a text one tap away.
-  | { id: number; from: "penny"; kind: "crisis"; text: string };
+  | { id: number; from: "penny"; kind: "crisis"; text: string }
+  // Why safe to spend is what it is (audit M3), with the way to Your money.
+  | { id: number; from: "penny"; kind: "explained"; text: string; points: string[]; link: { href: string; label: string } | null };
 
 type Source = "starter" | "topic" | "suggestion" | "typed" | "link";
 type Outcome = "answered" | "advice" | "off_topic" | "unknown" | "limit" | "unavailable" | "offline" | "signed_out";
@@ -117,6 +121,7 @@ function crisisMessage(): Message {
 function replyMessage(reply: PennyReply): Message {
   if (reply.kind === "declined" && reply.reason === "crisis") return crisisMessage();
   if (reply.kind === "answer") return { id: newId(), from: "penny", kind: "answer", text: reply.text, answer: reply.answer };
+  if (reply.kind === "explained") return { id: newId(), from: "penny", kind: "explained", text: reply.text, points: reply.points, link: reply.link };
   return { id: newId(), from: "penny", kind: "note", text: reply.text, suggestions: reply.suggestions };
 }
 
@@ -148,13 +153,13 @@ function failureMessage(failure: ApiFailure, question: string): { message: Messa
 
 // Null for a crisis, which is never sent anywhere.
 function outcomeOf(reply: PennyReply): Outcome | null {
-  if (reply.kind === "answer") return "answered";
+  if (reply.kind === "answer" || reply.kind === "explained") return "answered";
   return reply.reason === "crisis" ? null : reply.reason;
 }
 
 function sendEvent(source: Source, outcome: Outcome, answerId?: string) {
   // Only a catalog answer id, the same for every student, goes with the event.
-  const answer_id = PENNY_ANSWER_IDS.find((id) => id === answerId);
+  const answer_id = [...PENNY_ANSWER_IDS, ...EXPLAINED_IDS].find((id) => id === answerId);
   track("penny_question_asked", answer_id ? { source, outcome, answer_id } : { source, outcome });
 }
 
@@ -206,7 +211,10 @@ export function PennyChat({ initialAnswerId, from, back, canType }: Props) {
       const reply = replyMessage(result.data);
       setMessages((current) => [...current, withFreshSuggestions(reply, current)]);
       const outcome = outcomeOf(result.data);
-      if (outcome) sendEvent("typed", outcome, result.data.kind === "answer" ? result.data.answer.id : undefined);
+      if (outcome) sendEvent("typed", outcome, result.data.kind === "answer" ? result.data.answer.id : result.data.kind === "explained" ? result.data.id : undefined);
+      // No checked answer (audit M3): which kind of question, as a coarse
+      // topic code only, never its words.
+      if (outcome === "unknown") track("penny_unanswered_question_asked", { topic: questionTopic(question) });
       return;
     }
     const { message, outcome } = failureMessage(result, question);
@@ -362,6 +370,14 @@ function MessageView({ message, from, latest, lastRef, onPick, onRetry, busy }: 
       <div className="flex max-w-[302px] flex-col gap-1.5 rounded-[20px] bg-light-blue/50 px-4 py-2.5">
         {/* Masked too: a typed answer can restate the question. */}
         <p className={cn(SENSITIVE, "text-body-s text-navy")}>{message.text}</p>
+        {message.kind === "explained" && message.points.length > 0 ? (
+          // The student's own amounts: masked in session replay.
+          <ul className={cn(SENSITIVE, "flex list-disc flex-col gap-1 pl-5 text-body-s text-navy")}>
+            {message.points.map((point) => (
+              <li key={point}>{point}</li>
+            ))}
+          </ul>
+        ) : null}
         {message.kind === "answer" ? (
           <a
             href={message.answer.source.url}
@@ -375,6 +391,7 @@ function MessageView({ message, from, latest, lastRef, onPick, onRetry, busy }: 
       </div>
 
       {message.kind === "answer" && message.answer.topic !== from ? <TopicCard topic={message.answer.topic} /> : null}
+      {message.kind === "explained" && message.link ? <YourMoneyCard href={message.link.href} label={message.link.label} /> : null}
 
       {/* The app's primary then secondary pair (as on Second look). */}
       {message.kind === "crisis" ? (
@@ -418,6 +435,23 @@ function MessageView({ message, from, latest, lastRef, onPick, onRetry, busy }: 
         </Link>
       ) : null}
     </article>
+  );
+}
+
+// The way from Penny's safe-to-spend answer to Your money, where How it adds
+// up shows every line of the number. Drawn like the topic card below.
+function YourMoneyCard({ href, label }: { href: string; label: string }) {
+  return (
+    <Link
+      href={href}
+      className="flex w-full flex-col gap-1 rounded-card border-[1.5px] border-violet bg-white px-5 py-4 transition-colors hover:bg-off-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <span className="text-caption text-indigo-black/65">YOUR MONEY</span>
+      <span className="flex items-center gap-2">
+        <span className="flex-1 font-heading text-[16px] leading-[22px] font-medium text-navy">{label}</span>
+        <ChevronRight aria-hidden="true" width={16} height={16} className="shrink-0 text-violet" />
+      </span>
+    </Link>
   );
 }
 

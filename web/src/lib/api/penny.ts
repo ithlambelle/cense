@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { PENNY_TOPICS } from "@/lib/penny/answers";
+import { EXPLAINED_IDS } from "@/lib/penny/safe-to-spend";
 
 // The longest typed question Penny takes. Students ask in a line or two.
 export const MAX_QUESTION_LENGTH = 300;
@@ -36,6 +37,17 @@ export const pennyReplySchema = z.discriminatedUnion("kind", [
     text: z.string(),
     // Up to two questions Penny can answer instead (none for a crisis).
     suggestions: z.array(questionRefSchema).max(2),
+  }),
+  // A question about safe to spend ("Why is my safe to spend $0?", audit M3),
+  // answered on the server with no model call (lib/penny/safe-to-spend.ts).
+  // safe-to-spend: from the student's own numbers; safe-to-spend-general:
+  // how it works, when they cannot be read. link: Your money, when it exists.
+  z.strictObject({
+    kind: z.literal("explained"),
+    id: z.enum(EXPLAINED_IDS),
+    text: z.string(),
+    points: z.array(z.string()).max(3),
+    link: z.strictObject({ href: z.string().regex(/^\/(?!\/)/), label: z.string() }).nullable(),
   }),
 ]);
 

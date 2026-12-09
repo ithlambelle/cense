@@ -3,6 +3,8 @@ import { z } from "zod";
 import { GOAL_PRESETS } from "./goals/presets";
 import { NEXT_STEP_IDS } from "./home/next-step";
 import { PENNY_ANSWER_IDS } from "./penny/answers";
+import { QUESTION_TOPICS } from "./penny/question-topic";
+import { EXPLAINED_IDS } from "./penny/safe-to-spend";
 import { PAYCHECK_ANSWERS } from "./safe-to-spend/income-questions";
 
 // The tracking plan: every analytics event Cense sends, the question it
@@ -24,7 +26,7 @@ import { PAYCHECK_ANSWERS } from "./safe-to-spend/income-questions";
 // reminder job, an email's unsubscribe link).
 
 // Bump when an event or property is added, changed or removed.
-export const TRACKING_PLAN_VERSION = 9;
+export const TRACKING_PLAN_VERSION = 10;
 
 const cardId = z.string().regex(/^[a-z0-9-]{1,100}$/);
 const fitTier = z.enum(["likely_fit", "stretch", "not_yet"]);
@@ -151,9 +153,18 @@ export const EVENTS = {
       // No outcome for a crisis: a crisis sends no event at all, because
       // reaching the 988 line is health data and students are identified.
       outcome: z.enum(["answered", "advice", "off_topic", "unknown", "limit", "unavailable", "offline", "signed_out"]),
-      // The checked answer shown, the same id for every student.
-      answer_id: z.enum(PENNY_ANSWER_IDS).optional(),
+      // The checked answer shown, the same id for every student. Plan 10
+      // added Penny's two safe-to-spend explanations: safe-to-spend (from the
+      // student's own numbers) and safe-to-spend-general.
+      answer_id: z.enum([...PENNY_ANSWER_IDS, ...EXPLAINED_IDS]).optional(),
     }),
+  },
+  penny_unanswered_question_asked: {
+    question:
+      "Audit M3: which questions does Penny have no checked answer for, so we know which to write next? Sent with each typed question Penny answers with \"I don’t have a checked answer for that yet\" (penny_question_asked counts it too, as outcome unknown). A coarse topic from a few keywords, worked out in the browser; never the question's text, a word of it or an amount.",
+    owner: "Ben",
+    addedIn: 10,
+    properties: z.strictObject({ topic: z.enum(QUESTION_TOPICS) }),
   },
   reminder_setup_saved: {
     question: "US-08: how many students with an approved card save payment reminders, and which of the two emails they keep on?",

@@ -658,7 +658,7 @@ export interface paths {
         put?: never;
         /**
          * Ask Penny one typed question
-         * @description Answered from Penny's checked answers, with the source; personal details are removed before the model sees it, and nothing about the question is stored. A tapped question never calls this: its checked answer ships with the app. Each student may ask 20 a day and all students 300 (429 penny_limit). 503 penny_unavailable when the model cannot answer.
+         * @description Answered from Penny's checked answers, with the source; personal details are removed before the model sees it, and nothing about the question is stored. A question about safe to spend is explained from the student's own numbers (kind explained), with no model call and nothing counted. A tapped question never calls this: its checked answer ships with the app. Each student may ask 20 a day and all students 300 (429 penny_limit). 503 penny_unavailable when the model cannot answer.
          */
         post: operations["askPenny"];
         delete?: never;
@@ -1223,6 +1223,17 @@ export interface components {
                 id: string;
                 question: string;
             }[];
+        } | {
+            /** @enum {string} */
+            kind: "explained";
+            /** @enum {string} */
+            id: "safe-to-spend" | "safe-to-spend-general";
+            text: string;
+            points: string[];
+            link: {
+                href: string;
+                label: string;
+            } | null;
         };
         SafeToSpend: {
             institutionName: string;
