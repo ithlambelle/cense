@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Created with Claude Code (2026-11-26). Your plan: the month in four lines,
 // Accept saves the set-aside with the student's bills unchanged, then Home.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const replace = vi.fn();
@@ -17,6 +17,11 @@ vi.mock("@/lib/analytics", () => ({ SENSITIVE: "ph-sensitive", track: (...args: 
 import type { Goal } from "@/lib/api/goals";
 import type { BillAnswer } from "@/lib/api-client/safe-to-spend";
 import { planSummary } from "@/lib/goals/plan";
+import { computeSafeToSpend } from "@/lib/safe-to-spend/compute";
+import { planSafeToSpend, type PlanInput, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
+
+import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
+import { planMonthLines } from "@/components/safe-to-spend/month-lines";
 
 import { YourPlan } from "./your-plan";
 
@@ -52,6 +57,7 @@ const rows = () => within(screen.getByRole("region", { name: "Each month" })).ge
 
 afterEach(() => {
   vi.clearAllMocks();
+  cleanup();
 });
 
 describe("YourPlan", () => {
@@ -174,5 +180,101 @@ describe("YourPlan", () => {
   it("seen again from Profile once accepted, Done returns to Profile", () => {
     show({ goal: { ...GOAL, acceptedMonthlyCents: GOAL.monthlyCents }, previous: GOAL.monthlyCents, fromAccount: true });
     expect(screen.getByRole("link", { name: "Done" }).getAttribute("href")).toBe("/settings");
+  });
+});
+
+// Ben, Dec 8: the plan said $135.45 left each month (last month's actual pay,
+// no bills we found) while Home said $95.96 (the pay the planner counts going
+// forward, Spotify included). With safe to spend v2 the plan shows How it adds
+// up's own month, so the two can never disagree again.
+describe("YourPlan with safe to spend v2", () => {
+  // Jordan on staging, Dec 8: paid $612.50 every two weeks, rent $850 on the
+  // 27th, phone $45 on the 6th, groceries about $55, Spotify found in the bank.
+  const JORDAN_BILLS: BillAnswer[] = [
+    { bill: "rent", coveredBy: "me", monthlyCents: 85_000, dueDay: 27 },
+    { bill: "phone", coveredBy: "me", monthlyCents: 4_500, dueDay: 6 },
+    { bill: "tuition", coveredBy: "none", monthlyCents: null, dueDay: null },
+    { bill: "groceries", coveredBy: "me", monthlyCents: 5_538, dueDay: null },
+    { bill: "car", coveredBy: "none", monthlyCents: null, dueDay: null },
+  ];
+  const JORDAN_GOAL: Goal = { ...GOAL, amountCents: 100_000, targetDate: "2027-06-08", monthlyCents: 16_667 };
+  const jordan = (savedSetAsideCents: number, typed?: PlanInput["typed"]) =>
+    planSafeToSpend({
+      typed,
+      today: "2026-12-08",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 164_000 }],
+      bills: JORDAN_BILLS,
+      savingsMonthlyCents: savedSetAsideCents,
+      income: [{ name: "Brightway Cafe", familySupport: false, amountCents: 61_250, cadence: "biweekly", nextDate: "2026-12-21" }],
+      foundBills: [{ name: "Spotify", amountCents: 1_199, nextDate: "2027-01-02", categoryDetailed: null }],
+      spentThisMonthCents: 0,
+    });
+  const showV2 = (plan: SafeToSpendPlan, previous: number, goal: Goal = JORDAN_GOAL) =>
+    render(
+      <YourPlan
+        goal={goal}
+        previousSetAsideCents={previous}
+        summary={planSummary({ incomeCents: 125_250, bills: JORDAN_BILLS, setAsideCents: goal.monthlyCents })}
+        month={planMonthLines(plan, JORDAN_BILLS, false, goal.monthlyCents)}
+      />,
+    );
+  // How it adds up's month: every row down to Left each month.
+  function homeMonth(plan: SafeToSpendPlan): (string | null)[] {
+    render(<HowItAddsUp sum={computeSafeToSpend({ accounts: [], bills: JORDAN_BILLS, setAsideCents: 0, today: "2026-12-08" })} plan={plan} cardCount={0} bills={JORDAN_BILLS} today="2026-12-08" />);
+    fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
+    const items = within(screen.getByRole("list", { name: "How it adds up" })).getAllByRole("listitem").map((row) => row.textContent);
+    const end = items.findIndex((text) => text?.startsWith("Left each month"));
+    cleanup();
+    return items.slice(0, end + 1);
+  }
+
+  it("once accepted, shows exactly Home's month: the pay counted going forward and the bills we found", () => {
+    const plan = jordan(JORDAN_GOAL.monthlyCents);
+    const home = homeMonth(plan);
+    showV2(plan, JORDAN_GOAL.monthlyCents, { ...JORDAN_GOAL, acceptedMonthlyCents: JORDAN_GOAL.monthlyCents });
+    expect(rows()).toEqual(home);
+    expect(rows()).toEqual([
+      "Pay$612.50 every two weeks, counted 2 a month$1,225",
+      "Bills each monthRent, phone and groceries−$950.38",
+      "Bills we foundSpotify−$11.99",
+      "Savings goal−$166.67",
+      "Left each month$95.96",
+    ]);
+    // Never last month's actual pay ($1,252.50 with the $640 paycheck).
+    expect(screen.queryByText("$1,252.50")).toBeNull();
+  });
+
+  it("before Accept, shows the month with this goal's set-aside, and Home shows the same once it is saved", () => {
+    showV2(jordan(0), 0);
+    const before = rows();
+    expect(before.at(-2)).toBe("Savings goal−$166.67");
+    expect(before.at(-1)).toBe("Left each month$95.96");
+    cleanup();
+    expect(homeMonth(jordan(JORDAN_GOAL.monthlyCents))).toEqual(before);
+  });
+
+  // #201 (Yunho, Dec 8): numbers typed on This month show on Home's month, so
+  // they show on the plan too, or the two disagree again.
+  it("numbers typed on This month show on the plan exactly as on Home", () => {
+    const typed: PlanInput["typed"] = { income: { monthlyCents: 140_000, typedOn: "2026-11-20" }, needs: { groceries: 20_000 } };
+    const plan = jordan(JORDAN_GOAL.monthlyCents, typed);
+    const home = homeMonth(plan);
+    showV2(plan, JORDAN_GOAL.monthlyCents, { ...JORDAN_GOAL, acceptedMonthlyCents: JORDAN_GOAL.monthlyCents });
+    expect(rows()).toEqual(home);
+    // $1,400 − $950.38 − $11.99 − ($200 − $55.38) − $166.67 = $126.34.
+    expect(rows()).toEqual([
+      "PayYou typed on This month$1,400",
+      "Bills each monthRent, phone and groceries−$950.38",
+      "Bills we foundSpotify−$11.99",
+      "You typed on This monthGroceries−$144.62",
+      "Savings goal−$166.67",
+      "Left each month$126.34",
+    ]);
+  });
+
+  it("a goal more than is left shows Left each month below zero, as Home would", () => {
+    const big = { ...JORDAN_GOAL, monthlyCents: 30_000 };
+    showV2(jordan(0), 0, big);
+    expect(rows().at(-1)).toBe("Left each month−$37.37");
   });
 });

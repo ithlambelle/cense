@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import type { MonthLines } from "@/components/safe-to-spend/month-lines";
 import { GroupHeading, ReadRow, TotalRow } from "@/components/your-money/parts";
 import { BACK_CONTROL } from "@/components/ui/app-header";
 import { Button, ButtonChevron, buttonVariants } from "@/components/ui/button";
@@ -30,10 +31,15 @@ import { cn } from "@/lib/utils";
 // and says the step instead. Per month, not per paycheck: pay frequency is not
 // saved anywhere yet.
 // No Figma frame exists for it; the rows are Looks right?'s and This month's.
+// With safe to spend v2 on (Dec 8), the month is How it adds up's own lines
+// (month-lines.ts) with this goal's set-aside, so the plan and Home always
+// show the same month, looking forward: the pay the planner counts, never
+// last month's actual pay, and the bills we found too.
 export function YourPlan({
   goal,
   previousSetAsideCents,
   summary,
+  month = null,
   autopayHref = null,
   fromAccount = false,
 }: {
@@ -42,6 +48,8 @@ export function YourPlan({
   autopayHref?: string | null;
   previousSetAsideCents: number;
   summary: PlanSummary;
+  // Safe to spend v2's month, shown instead of `summary`. Null: today's model.
+  month?: MonthLines | null;
   // Opened from Profile's Goal and plan row: Back and Edit keep the flag, and
   // the last button returns to Profile instead of Home.
   fromAccount?: boolean;
@@ -139,12 +147,24 @@ export function YourPlan({
               <section aria-labelledby="plan-month" className="flex flex-col gap-1">
                 <GroupHeading id="plan-month">{PLAN_COPY.monthHeading}</GroupHeading>
                 <ul className="flex flex-col">
-                  {summary.incomeCents !== null ? <ReadRow label={PLAN_COPY.income} value={moneyAmount(summary.incomeCents)} /> : null}
-                  <ReadRow label={PLAN_COPY.bills} value={moneyAmount(summary.billsCents)} />
-                  <ReadRow label={PLAN_COPY.setAside} value={moneyAmount(summary.setAsideCents)} />
-                  {summary.leftCents !== null ? (
-                    <TotalRow label={short ? PLAN_COPY.short : PLAN_COPY.left} value={moneyAmount(Math.abs(summary.leftCents))} />
-                  ) : null}
+                  {month ? (
+                    <>
+                      {/* Two paychecks are two "Pay" lines: keyed by place too. */}
+                      {month.lines.map((line, index) => (
+                        <ReadRow key={`${index}-${line.label}`} label={line.label} sub={line.sub} value={line.value} />
+                      ))}
+                      <TotalRow label={month.total.label} value={month.total.value} />
+                    </>
+                  ) : (
+                    <>
+                      {summary.incomeCents !== null ? <ReadRow label={PLAN_COPY.income} value={moneyAmount(summary.incomeCents)} /> : null}
+                      <ReadRow label={PLAN_COPY.bills} value={moneyAmount(summary.billsCents)} />
+                      <ReadRow label={PLAN_COPY.setAside} value={moneyAmount(summary.setAsideCents)} />
+                      {summary.leftCents !== null ? (
+                        <TotalRow label={short ? PLAN_COPY.short : PLAN_COPY.left} value={moneyAmount(Math.abs(summary.leftCents))} />
+                      ) : null}
+                    </>
+                  )}
                 </ul>
               </section>
 
