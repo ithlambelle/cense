@@ -1,6 +1,8 @@
 import Link from "next/link";
+import type { ComponentProps } from "react";
 import { BankUpdateNotice } from "./bank-update-notice";
 
+import { TrackOnMount } from "@/components/analytics/track-on-mount";
 import { PlanHeadline } from "@/components/safe-to-spend/bill-cushion-info";
 import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { RefreshWhenStale } from "@/components/safe-to-spend/refresh-when-stale";
@@ -13,6 +15,7 @@ import { moneyAmount } from "@/lib/money";
 import { ROUTES } from "@/lib/routes";
 import { noneCounted } from "@/lib/safe-to-spend/compute";
 import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
+import { safeToSpendState } from "@/lib/safe-to-spend/drop-off-events";
 
 // The link under a broken bank's notice: 44px tall to tap.
 const NAVY_LINK =
@@ -25,7 +28,7 @@ const NAVY_LINK =
 // Nothing at all when safe to spend is off (no Plaid settings).
 // `preview` false drops the Preview label from the invite and setup cards:
 // Home's approval celebration never says "Preview" (Ben, 2026-11-08).
-export function SafeToSpendHome({
+function SafeToSpendCard({
   safeToSpend,
   preview = true,
   sandbox = true,
@@ -108,6 +111,20 @@ export function SafeToSpendHome({
     {/* One question about income at most (Dec 7): a new paycheck, or the
         least the student makes when no payday is set. */}
     {safeToSpend.income ? <IncomeQuestion income={safeToSpend.income} place="home" /> : null}
+    </>
+  );
+}
+
+// The card above, and what it shows counted once (safe_to_spend_viewed, Dec
+// 9): which of its states, never the number. Keyed by the state, so a card
+// that changes while Home is open (a background read finds the bank needs a
+// new sign-in) is counted again, and a re-render is not.
+export function SafeToSpendHome(props: ComponentProps<typeof SafeToSpendCard>) {
+  const state = safeToSpendState(props.safeToSpend);
+  return (
+    <>
+      <TrackOnMount key={state} event="safe_to_spend_viewed" props={{ state }} />
+      <SafeToSpendCard {...props} />
     </>
   );
 }

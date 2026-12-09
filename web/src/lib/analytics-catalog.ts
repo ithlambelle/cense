@@ -5,6 +5,7 @@ import { NEXT_STEP_IDS } from "./home/next-step";
 import { PENNY_ANSWER_IDS } from "./penny/answers";
 import { QUESTION_TOPICS } from "./penny/question-topic";
 import { EXPLAINED_IDS } from "./penny/safe-to-spend";
+import { COMING_UP_KINDS, LINK_EXIT_STATUSES, LINK_PURPOSES, REFRESH_FAILURE_REASONS, REFRESH_PLACES, SAFE_TO_SPEND_STATES } from "./safe-to-spend/drop-off-events";
 import { PAYCHECK_ANSWERS } from "./safe-to-spend/income-questions";
 
 // The tracking plan: every analytics event Cense sends, the question it
@@ -26,7 +27,7 @@ import { PAYCHECK_ANSWERS } from "./safe-to-spend/income-questions";
 // reminder job, an email's unsubscribe link).
 
 // Bump when an event or property is added, changed or removed.
-export const TRACKING_PLAN_VERSION = 10;
+export const TRACKING_PLAN_VERSION = 11;
 
 const cardId = z.string().regex(/^[a-z0-9-]{1,100}$/);
 const fitTier = z.enum(["likely_fit", "stretch", "not_yet"]);
@@ -41,6 +42,9 @@ const cushionInfoPlace = z.enum(["home", "your_money", "how_it_adds_up"]);
 export type CushionInfoPlace = z.infer<typeof cushionInfoPlace>;
 const payrollCue = z.enum(["bank_line", "category", "both"]);
 const reminderKind = z.enum(["statement_closing", "payment_due", "check_autopay", "reapply", "heard_back", "letter_check"]);
+// The drop-off events (plan 11, Dec 9): what Plaid Link was opened for. The
+// words come from lib/safe-to-spend/drop-off-events.ts. Never the bank.
+const linkPurpose = z.enum(LINK_PURPOSES);
 
 // The answer fields the quiz asks about, in order (a test keeps this in step
 // with lib/quiz/questions.ts).
@@ -300,6 +304,68 @@ export const EVENTS = {
       source: z.enum(["reading", "budget_answers", "home"]),
       amount: z.enum(["lowest_month", "below_lowest", "above_lowest"]),
     }),
+  },
+  bank_link_started: {
+    question:
+      "Pilot funnel, step 1: how many students open Plaid Link, and what for: their first bank, another bank, or signing in again to a bank that asked (reconnect, Plaid's update mode)? Sent once each time Link is asked to open, and not again when it carries on after a bank's own sign-in page. Never the bank.",
+    owner: "Ben",
+    addedIn: 11,
+    properties: z.strictObject({ purpose: linkPurpose }),
+  },
+  bank_link_exited: {
+    question:
+      "Where do students leave Plaid Link without connecting? outcome: cancelled (the student closed it), failed (Plaid or the bank reported an error) or unavailable (Link never loaded). status is Plaid's own exit status, the Link screen the student was on (none when Plaid gave none, other for a status this list does not know). Never the bank, an error's message or anything typed.",
+    owner: "Ben",
+    addedIn: 11,
+    properties: z.strictObject({
+      purpose: linkPurpose,
+      outcome: z.enum(["cancelled", "failed", "unavailable"]),
+      status: z.enum(LINK_EXIT_STATUSES),
+    }),
+  },
+  bank_link_completed: {
+    question:
+      "Pilot funnel, step 2: of the students who open Plaid Link, how many end with a bank Cense can read? Sent once Cense has saved the new bank (first_bank, another_bank), or has read the bank again after the student signed in again (reconnect). A start with no exit and no completion: Cense refused the bank (already linked, no pilot room), or the student never came back from the bank's own sign-in page. Never the bank.",
+    owner: "Ben",
+    addedIn: 11,
+    ledger: "bank_items (linked_at, for a new bank)",
+    properties: z.strictObject({ purpose: linkPurpose }),
+  },
+  bank_reading_confirmed: {
+    question:
+      "Pilot funnel, step 3: after Cense reads the bank, how many students tap Looks right? Sent once per tap that goes on, whether or not the note for Home saved. Fix something, or leaving, sends nothing. Never what was found.",
+    owner: "Ben",
+    addedIn: 11,
+    ledger: "profiles (budget_checked_at)",
+    properties: z.strictObject({}),
+  },
+  safe_to_spend_viewed: {
+    question:
+      "Pilot funnel, step 4: what does Home's safe to spend card show: a number, the note that no account is counted (none_counted), Finish safe to spend (setup_unfinished), a bank that needs the student (reconnect_needed: sign in again; relink_needed: connect again), or the invitation to link (not_linked)? Sent each time Home shows the card, and again when what it shows changes. Never the amount, and never whether the number is $0 or why.",
+    owner: "Ben",
+    addedIn: 11,
+    properties: z.strictObject({ state: z.enum(SAFE_TO_SPEND_STATES) }),
+  },
+  how_it_adds_up_viewed: {
+    question:
+      "Pilot funnel, step 5: do students open How it adds up under the number, and where? Sent on each tap that opens it: not when it closes, and not when Home shows it already open. Never an amount.",
+    owner: "Ben",
+    addedIn: 11,
+    properties: z.strictObject({ place: z.enum(["home", "your_money"]) }),
+  },
+  bank_refresh_failed: {
+    question:
+      "How often does reading the bank again fail, where, and why? home is the automatic read when Home's numbers are over an hour old; your_money and accounts are a tap on Refresh, or the read right after signing in to the bank again. reason is one of Cense's own error words, no_answer when no answer came (offline, timed out), else other. Never the bank or an error's message.",
+    owner: "Ben",
+    addedIn: 11,
+    properties: z.strictObject({ place: z.enum(REFRESH_PLACES), reason: z.enum(REFRESH_FAILURE_REASONS) }),
+  },
+  coming_up_row_clicked: {
+    question:
+      "Pilot funnel, last step: do students tap into Coming up on Home, and which kind of row: a bill, a payday, a card's statement closing or a card's payment due? The kind only: never the row's name, amount or date.",
+    owner: "Ben",
+    addedIn: 11,
+    properties: z.strictObject({ kind: z.enum(COMING_UP_KINDS) }),
   },
 } satisfies Record<string, CatalogEntry>;
 

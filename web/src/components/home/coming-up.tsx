@@ -1,9 +1,11 @@
 import Link from "next/link";
 
+import { TrackedLink } from "@/components/analytics/tracked-link";
 import { LIST_ROW, ListRowChevron, ListRowText } from "@/components/ui/list-row";
 import { SENSITIVE } from "@/lib/analytics";
 import { ROUTES } from "@/lib/routes";
 import type { ComingUpRow } from "@/lib/home/coming-up";
+import { comingUpKind } from "@/lib/safe-to-spend/drop-off-events";
 import { cn } from "@/lib/utils";
 
 // Created with Claude Code (2026-11-19). Coming up on Home (Figma D1,
@@ -32,12 +34,13 @@ export function ComingUp({ rows }: { rows: ComingUpRow[] }) {
       <ul aria-labelledby="coming-up" className="flex flex-col gap-4">
         {rows.map((row) => (
           <li key={row.key}>
-            {/* Amounts are the student's money: masked in session replay. */}
-            <Link href={row.href} className={cn(LIST_ROW, row.sensitive && SENSITIVE)}>
+            {/* Amounts are the student's money: masked in session replay. A
+                tap is counted with the row's kind only (Dec 9). */}
+            <TrackedLink href={row.href} className={cn(LIST_ROW, row.sensitive && SENSITIVE)} track={{ event: "coming_up_row_clicked", props: { kind: comingUpKind(row.key) } }}>
               {/* Two spaces between the date and what happens, as drawn. */}
               <ListRowText title={<span className="whitespace-pre-wrap">{row.title}</span>} subtitle={row.subtitle} />
               <ListRowChevron />
-            </Link>
+            </TrackedLink>
           </li>
         ))}
       </ul>

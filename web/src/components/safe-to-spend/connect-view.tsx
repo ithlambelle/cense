@@ -9,6 +9,7 @@ import { PreviewLabel } from "@/components/safe-to-spend/parts";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { ListRowText } from "@/components/ui/list-row";
+import { track } from "@/lib/analytics";
 import { createLinkToken, linkBank } from "@/lib/api-client/safe-to-spend";
 import { openLink } from "@/lib/plaid/link";
 import { ROUTES, signInPath } from "@/lib/routes";
@@ -73,6 +74,7 @@ export function ConnectView({ firstLogin = false, sandbox }: { firstLogin?: bool
       if (linked.code === "already_linked") return router.replace(ROUTES.safeToSpend);
       return done({ kind: "error", text: linked.message });
     }
+    track("bank_link_completed", { purpose: "first_bank" });
     // Stays pending while the reading screen loads. Replace: the bank is
     // linked, so Back never returns to this finished screen.
     router.replace(ROUTES.safeToSpendReading);

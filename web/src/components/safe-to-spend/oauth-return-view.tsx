@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { track } from "@/lib/analytics";
 import { linkBank, refreshBank } from "@/lib/api-client/safe-to-spend";
 import { openLink, pendingOAuth } from "@/lib/plaid/link";
 import { ROUTES } from "@/lib/routes";
+import { linkPurposeOf, refreshFailureReason } from "@/lib/safe-to-spend/drop-off-events";
 
 // No arbitrary next URL: a first bank continues to the bank reading; another
 // bank, or update mode, to Accounts.
@@ -33,8 +35,10 @@ export function OAuthReturnView({ studentId }: { studentId: string }) {
       // Update mode reuses the existing Item. Never exchange its public token.
       const result = pending.mode === "update" ? await refreshBank(pending.bankId) : await linkBank(outcome.publicToken, outcome.institutionId);
       if (result.kind !== "ok") {
+        if (result.kind === "failed" && pending.mode === "update") track("bank_refresh_failed", { place: "accounts", reason: refreshFailureReason(result.code) });
         setMessage(result.kind === "failed" ? result.message : "Sign in again to finish connecting your bank."); setFailed(true); return;
       }
+      track("bank_link_completed", { purpose: linkPurposeOf(pending) });
       router.replace(pending.mode === "update" || pending.another ? ROUTES.accounts : ROUTES.safeToSpendReading);
       router.refresh();
     }

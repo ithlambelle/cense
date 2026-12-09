@@ -10,7 +10,7 @@ import { GroupHeading, ReadRow, TotalRow } from "@/components/your-money/parts";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { ListRowText } from "@/components/ui/list-row";
-import { SENSITIVE } from "@/lib/analytics";
+import { SENSITIVE, track } from "@/lib/analytics";
 import { markBudgetChecked, readBankFindings, type BankFindingsData } from "@/lib/api-client/safe-to-spend";
 import { monthName } from "@/lib/budget/lines";
 import { moneyAmount } from "@/lib/money";
@@ -148,6 +148,7 @@ export function ReadingView() {
     if (!isMounted()) return;
     if (outcome.kind === "signed-out") return router.replace(signInPath(ROUTES.safeToSpendReading));
     if (outcome.kind === "failed") console.warn(JSON.stringify({ event: "budget_check_save_failed", code: outcome.code ?? null }));
+    track("bank_reading_confirmed");
     // With no set payday, the least the student makes comes first, then Pick a goal (Dec 7).
     router.replace(state.kind === "found" && state.asksIncome ? safeToSpendIncomePath("reading") : ROUTES.startGoal);
   }
