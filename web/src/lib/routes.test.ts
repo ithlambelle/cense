@@ -14,6 +14,7 @@ import {
   cardPath,
   deniedPath,
   googleSignInPath,
+  learnAnswerPath,
   learnTopicPath,
   paymentRemindersPath,
   pennyPath,
@@ -56,6 +57,7 @@ describe("allowedNext", () => {
     "/learn",
     "/learn/penny",
     "/learn/student-loans",
+    "/learn/credit/credit-score",
   ])("keeps %s", (path) => {
     expect(allowedNext(path)).toBe(path);
   });
@@ -90,7 +92,9 @@ describe("allowedNext", () => {
     "/updates/00000000-0000-4000-8000-0000000000a1/snoozed",
     "/learn/penny?answer=credit-score",
     "/learn/Credit",
-    "/learn/a/b",
+    "/learn/credit/Credit-Score",
+    "/learn/credit/credit-score?x=1",
+    "/learn/a/b/c",
     // First sign-in's screens: only /start decides who sees them.
     "/start/welcome",
     "/start/link-bank",
@@ -304,6 +308,7 @@ describe("the quiz and the waiting screen go back where they were opened from", 
 describe("Learn and Ask Penny paths", () => {
   it("builds a topic page and Ask Penny with an answer and where it came from", () => {
     expect(learnTopicPath("student-loans")).toBe("/learn/student-loans");
+    expect(learnAnswerPath("student-loans", "fafsa")).toBe("/learn/student-loans/fafsa");
     expect(pennyPath()).toBe("/learn/penny");
     expect(pennyPath("credit-score", "learn")).toBe("/learn/penny?answer=credit-score&from=learn");
     expect(pennyPath("credit-score")).toBe("/learn/penny?answer=credit-score");

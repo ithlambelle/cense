@@ -127,6 +127,8 @@ export function screenName(url: URL): string | null {
   // "Student loans"), without loading every answer into each screen.
   const topic = /^\/learn\/([a-z-]+)$/.exec(url.pathname)?.[1];
   if (topic) return topic[0].toUpperCase() + topic.slice(1).replaceAll("-", " ");
+  // One answer's page inside a topic (Ask Penny opened from it returns here).
+  if (/^\/learn\/[a-z-]+\/[a-z-]+$/.test(url.pathname)) return "the answer";
   return null;
 }
 

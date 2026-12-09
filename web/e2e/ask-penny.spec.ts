@@ -135,11 +135,30 @@ test("student opens Learn from the bottom bar and gets checked answers to tapped
   await expect(page.getByText("Educational, not financial advice.")).toBeVisible();
   await checkA11y("learn: topic");
 
+  // A question opens as a page to read, not the chat (Ben, Dec 9): the
+  // question as the title, the checked answer word for word, and its source.
   await page.getByRole("link", { name: "Preapproval vs. applying" }).click();
   const preapproval = await checkedAnswer("Preapproval vs. applying");
-  await expect(lastPennyMessage(page)).toContainText(preapproval.answer);
+  await expect(page).toHaveURL(/\/learn\/credit\/preapproval-vs-applying$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Preapproval vs. applying" })).toBeVisible();
+  await expect(page.getByRole("log")).toHaveCount(0);
+  expect((await page.locator("[data-answer] p, [data-answer] li").allTextContents()).join(" ")).toBe(preapproval.answer);
+  await expect(page.getByRole("region", { name: "Source" }).getByRole("link")).toHaveAttribute("href", preapproval.source.url);
+  await checkA11y("learn: answer");
+
+  // Next question replaces the page, so Back still returns to the topic.
+  await page.getByRole("link", { name: "Next question" }).click();
+  await expect(page).toHaveURL(/\/learn\/credit\/avoid-interest$/);
+  await expect(page.getByRole("heading", { level: 1, name: "How do I avoid paying interest?" })).toBeVisible();
+
+  // Ask Penny about this opens the chat on that question.
+  await page.getByRole("link", { name: "Ask Penny about this" }).click();
+  await expect(page).toHaveURL(/\/learn\/penny\?answer=avoid-interest&from=credit$/);
+  await expect(lastPennyMessage(page)).toContainText((await checkedAnswer("How do I avoid paying interest?")).answer);
   // Opened from the Credit page, so no card pointing back to it.
   await expect(page.getByRole("link", { name: /More about credit/ })).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to the answer" }).click();
+  await expect(page).toHaveURL(/\/learn\/credit\/avoid-interest$/);
   await page.getByRole("link", { name: "Back to Credit" }).click();
   await expect(page).toHaveURL(/\/learn\/credit$/);
   await page.getByRole("link", { name: "Back to Learn" }).click();
@@ -342,10 +361,10 @@ for (const viewport of [
   { width: 390, height: 844 },
   { width: 430, height: 932 },
 ]) {
-  test(`Learn, a topic and the chat fit a ${viewport.width}x${viewport.height} phone`, async ({ page }) => {
+  test(`Learn, a topic, an answer and the chat fit a ${viewport.width}x${viewport.height} phone`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await signUp(page, uniqueEmail(`penny-fit-${viewport.width}`), async () => {});
-    for (const path of ["/learn", "/learn/saving", "/learn/penny?answer=credit-score&from=learn"]) {
+    for (const path of ["/learn", "/learn/saving", "/learn/saving/fdic-insurance", "/learn/penny?answer=credit-score&from=learn"]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       // Nothing scrolls sideways.

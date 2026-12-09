@@ -11,11 +11,17 @@
 // - nav "five-tab": the Design System's Bottom nav · 5 tabs (770:1029), Home,
 //   Cards, Penny, Calendar and Profile, approved Nov 16. "legacy": the
 //   three-tab bar with labels (Home, Cards, Learn) that was live until then.
+// - learnAnswers "page": a question tapped on a Learn topic opens its checked
+//   answer as a page to read (components/learn/answer-view.tsx; Ben, Dec 9:
+//   "the topics should be readable text"). "chat": it opens in Ask Penny as a
+//   chat bubble, as it did until then. Ask Penny itself is the same either way.
 
 export type ChoiceCardLook = "borderless" | "legacy";
 export type NavLook = "five-tab" | "legacy";
+export type LearnAnswersLook = "page" | "chat";
 
-export const UI_VERSION: { choiceCard: ChoiceCardLook; nav: NavLook } = {
+export const UI_VERSION: { choiceCard: ChoiceCardLook; nav: NavLook; learnAnswers: LearnAnswersLook } = {
   choiceCard: "borderless",
   nav: "five-tab",
+  learnAnswers: "page",
 };
