@@ -20,7 +20,8 @@
 //
 // On Vercel preview deployments (VERCEL_ENV=preview) script-src is
 // report-only too, so Vercel's toolbar, which Vercel injects without a nonce,
-// still loads there; production and local runs (and so the journey tests)
+// still loads there; production, the staging branch (the judges' copy,
+// lib/dev-only.ts relaxedPreview) and local runs (and so the journey tests)
 // enforce it. Reports from previews about vercel.live or vercel.com are the
 // toolbar and can be ignored.
 //

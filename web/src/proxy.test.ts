@@ -88,4 +88,13 @@ describe("proxy", () => {
     expect(response.headers.get("content-security-policy")).not.toContain("script-src");
     expect(response.headers.get("content-security-policy-report-only")).toContain("'strict-dynamic'");
   });
+
+  // The judges' copy is a preview of the staging branch, and runs as production does.
+  it("enforces script-src on the staging branch's preview, as in production", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("VERCEL_GIT_COMMIT_REF", "staging");
+    const response = await proxy(new NextRequest("https://staging.censefinance.com/home"));
+    vi.unstubAllEnvs();
+    expect(response.headers.get("content-security-policy")).toContain("'strict-dynamic'");
+  });
 });

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { relaxedPreview } from "@/lib/dev-only";
 import { contentSecurityPolicy, createNonce, CSP_REPORT_PATH } from "@/lib/security/csp";
 import { updateSession } from "@/lib/supabase/proxy";
 
@@ -47,7 +48,7 @@ export async function proxy(request: NextRequest) {
   // request's headers to the render.
   const csp = contentSecurityPolicy(createNonce(), {
     dev: process.env.NODE_ENV === "development",
-    preview: process.env.VERCEL_ENV === "preview",
+    preview: relaxedPreview(),
   });
   request.headers.set("content-security-policy", csp.request);
   const response = await updateSession(request);
