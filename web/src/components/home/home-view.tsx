@@ -103,6 +103,12 @@ export function HomeView({
   const celebrate = celebrating(state, celebrateId);
   const repeatsMoneyCard = nextStep?.id === "link_bank" || (nextStep?.id === "check_budget" && safeToSpend?.answered === false);
   const money = safeToSpend !== undefined && !repeatsMoneyCard ? <SafeToSpendHome safeToSpend={safeToSpend} preview={!celebrate} sandbox={bankSandbox} /> : null;
+  // D1 (709:1465): with a number on the card, Coming up sits right under it,
+  // before the next step and the card module (Ben, Dec 9). With no number
+  // (no bank, setup not finished, or the link broken) its rows are only the
+  // card's dates, so they stay under the card they belong to.
+  const numberShown = money !== null && safeToSpend?.status === "active" && safeToSpend.answered;
+  const comingUpList = <ComingUp rows={comingUp} />;
   const profileTab = UI_VERSION.nav === "five-tab";
   return (
     <div className="flex min-h-dvh justify-center bg-background">
@@ -134,7 +140,8 @@ export function HomeView({
         </header>
         <main className="stagger flex flex-1 flex-col gap-[18px] overflow-x-clip px-6 pt-4 pb-6">
           {/* Safe to spend sits right under the greeting, above the card
-              module (Ben, Nov 15; design's Home/Today, Figma 222:2211). */}
+              module (Ben, Nov 15; design's Home/Today, Figma 222:2211), and
+              Coming up right under the number (D1, Dec 9). */}
           <HomeContent
             state={state}
             detail={detail}
@@ -146,6 +153,7 @@ export function HomeView({
             top={
               <>
                 {money}
+                {numberShown ? comingUpList : null}
                 {nextStep ? <NextStepCard step={nextStep} /> : null}
                 {bankCannotLink ? (
                   <p className="text-body-s text-indigo-black/70">
@@ -154,7 +162,7 @@ export function HomeView({
                 ) : null}
               </>
             }
-            ahead={<ComingUp rows={comingUp} />}
+            ahead={numberShown ? null : comingUpList}
             quizPrompt={nextStep?.id !== "find_a_card"}
           />
         </main>
@@ -189,8 +197,8 @@ function HomeContent({
   waitingOnLetter: readonly string[];
   // Safe to spend, shown right after the greeting.
   top: ReactNode;
-  // Coming up: right after the leading card's module (safe to spend stays
-  // first, above the card module: Ben, Nov 15), before any other cards.
+  // Coming up when there is no number on the card: right after the leading
+  // card's module, before any other cards. Null when it sits under the number.
   ahead: ReactNode;
   // False when the next step is Find a card that fits, which says the same.
   quizPrompt: boolean;
