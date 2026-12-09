@@ -49,6 +49,7 @@ function failed(stage: SetupStage, failure: ApiFailure): ReminderSetupSave {
 export async function saveReminderSetup({
   applicationId,
   days,
+  creditLimitCents,
   choices,
   savedChoices,
   emailsOn = true,
@@ -56,6 +57,9 @@ export async function saveReminderSetup({
 }: {
   applicationId: string;
   days: CardDays;
+  // The bank's credit limit the student confirmed with the days ("Check your
+  // card's dates"); left out everywhere else, so the saved limit is untouched.
+  creditLimitCents?: number;
   choices: ReminderChoices;
   // The choices as last saved. Only the ones that differ are sent.
   savedChoices: ReminderChoices;
@@ -67,7 +71,7 @@ export async function saveReminderSetup({
   // Saving the days makes the database schedule this card's reminders.
   const daysResult = await apiRequest("patch", "/applications/{id}", {
     pathParams: { id: applicationId },
-    body: days,
+    body: creditLimitCents === undefined ? days : { ...days, creditLimitCents },
   });
   if (!daysResult.ok) return failed("days", daysResult);
 

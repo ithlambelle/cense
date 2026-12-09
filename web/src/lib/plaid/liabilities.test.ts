@@ -4,11 +4,14 @@ vi.mock("server-only", () => ({}));
 
 const plaid = vi.hoisted(() => ({ getLiabilities: vi.fn() }));
 vi.mock("./client", () => plaid);
+// The token read is the store's own (store.test.ts): here it answers what a test gives it.
+const store = vi.hoisted(() => ({ readAccessTokens: vi.fn() }));
+vi.mock("./store", () => store);
 
 import type { Student } from "@/lib/api/auth";
 
 import type { PlaidConfig } from "./config";
-import { dueDaysFrom, fillCardDueDays, sameBank } from "./liabilities";
+import { BANK_CREDIT_LIMIT, cardDetailsFrom, dueDaysFrom, fillCardDueDays, loadCardBankDetails, readCardBankDetails, sameBank } from "./liabilities";
 import type { TokenKey } from "./token-box";
 
 const CONFIG: PlaidConfig = { clientId: "c", secret: "s", baseUrl: "https://sandbox.plaid.com", environment: "sandbox" as const, tokenKey: Buffer.alloc(32) as TokenKey };
@@ -60,6 +63,9 @@ const oneCard = (over: Record<string, unknown> = {}): Result => ({ data: [row(ov
 
 afterEach(() => {
   plaid.getLiabilities.mockReset();
+  store.readAccessTokens.mockReset();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("dueDaysFrom", () => {
@@ -176,5 +182,241 @@ describe("fillCardDueDays", () => {
 
     const broken = student({ data: null, error: { code: "57014", message: "canceling statement" } });
     expect(await fillCardDueDays(broken.value, CONFIG, DISCOVER)).toEqual({ kind: "database", code: "57014" });
+  });
+});
+
+// Created with Claude Code (2026-12-09). Card details from the bank, part 2:
+// the mapping from Plaid's answer to the card's fields, and the read the
+// payment reminder screen makes when it opens.
+describe("cardDetailsFrom", () => {
+  const account = (limit: unknown, id = "card-1") => ({ account_id: id, balances: { limit } }) as { account_id: string; balances: { limit?: number | null } };
+
+  it.each([
+    {
+      name: "both days and the limit",
+      data: { accounts: [account(2000)], liabilities: { credit: [card()] } },
+      details: { statementClosingDay: 24, paymentDueDay: 18, creditLimitCents: 200000 },
+    },
+    {
+      name: "both days, no accounts read (the limit is off)",
+      data: { liabilities: { credit: [card()] } },
+      details: { statementClosingDay: 24, paymentDueDay: 18, creditLimitCents: null },
+    },
+    {
+      name: "a due date and no statement date",
+      data: { liabilities: { credit: [card({ last_statement_issue_date: null })] } },
+      details: { statementClosingDay: null, paymentDueDay: 18, creditLimitCents: null },
+    },
+    {
+      name: "a statement date and a malformed due date",
+      data: { liabilities: { credit: [card({ next_payment_due_date: "Nov 18" })] } },
+      details: { statementClosingDay: 24, paymentDueDay: null, creditLimitCents: null },
+    },
+    {
+      name: "the limit alone",
+      data: { accounts: [account(500)], liabilities: { credit: [card({ last_statement_issue_date: null, next_payment_due_date: null })] } },
+      details: { statementClosingDay: null, paymentDueDay: null, creditLimitCents: 50000 },
+    },
+    {
+      name: "a limit in dollars and cents",
+      data: { accounts: [account(1250.5)], liabilities: { credit: [card()] } },
+      details: { statementClosingDay: 24, paymentDueDay: 18, creditLimitCents: 125050 },
+    },
+    {
+      name: "another account's limit is never taken",
+      data: { accounts: [account(9000, "checking-1")], liabilities: { credit: [card()] } },
+      details: { statementClosingDay: 24, paymentDueDay: 18, creditLimitCents: null },
+    },
+    {
+      name: "a limit of $0 is no limit",
+      data: { accounts: [account(0)], liabilities: { credit: [card()] } },
+      details: { statementClosingDay: 24, paymentDueDay: 18, creditLimitCents: null },
+    },
+    {
+      name: "a limit above $100,000 is not one a student could save",
+      data: { accounts: [account(250000)], liabilities: { credit: [card()] } },
+      details: { statementClosingDay: 24, paymentDueDay: 18, creditLimitCents: null },
+    },
+    {
+      name: "a null limit",
+      data: { accounts: [account(null)], liabilities: { credit: [card()] } },
+      details: { statementClosingDay: 24, paymentDueDay: 18, creditLimitCents: null },
+    },
+    { name: "no dates and no limit", data: { liabilities: { credit: [card({ last_statement_issue_date: null, next_payment_due_date: null })] } }, details: null },
+    { name: "no credit card", data: { liabilities: { credit: [] } }, details: "not_one" },
+    { name: "no credit list", data: { liabilities: { credit: null } }, details: "not_one" },
+    { name: "two credit cards", data: { accounts: [account(2000)], liabilities: { credit: [card(), card({ account_id: "card-2" })] } }, details: "not_one" },
+  ])("$name", ({ data, details }) => {
+    expect(cardDetailsFrom(data)).toEqual(details);
+  });
+});
+
+// A student whose reads answer by table, recording which tables were read
+// and whether anything was written.
+function reader(tables: { card_applications: Result; bank_items: Result }) {
+  const read: string[] = [];
+  let wrote = false;
+  const from = vi.fn((table: keyof typeof tables) => {
+    read.push(table);
+    const query: Record<string, unknown> = {};
+    for (const op of ["select", "eq"]) query[op] = () => query;
+    for (const op of ["update", "insert", "upsert", "delete"]) {
+      query[op] = () => {
+        wrote = true;
+        return query;
+      };
+    }
+    query.then = (resolve: (value: Result) => unknown) => resolve(tables[table]);
+    return query;
+  });
+  return { value: { supabase: { from }, studentId: "student-1", email: null } as unknown as Student, read, wrote: () => wrote };
+}
+
+const approved = (...rows: Record<string, unknown>[]): Result => ({ data: rows, error: null });
+const bank = (over: Record<string, unknown> = {}) => ({ id: "bank-1", institution_name: "Discover", status: "active", ...over });
+const banks = (...rows: Record<string, unknown>[]): Result => ({ data: rows, error: null });
+const token = (over: Record<string, unknown> = {}) => ({ kind: "token", accessToken: "access-1", bankId: "bank-1", itemId: "item-1", institutionId: null, ...over });
+const tokens = (...items: Record<string, unknown>[]) => ({ ok: true, value: items });
+const withLimit = { ok: true, data: { accounts: [{ account_id: "card-1", balances: { limit: 2000 } }], liabilities: { credit: [card()] } } };
+
+describe("readCardBankDetails", () => {
+  it("answers the one approved card's days from its own bank, writes nothing, and leaves the limit unread while it is off", async () => {
+    expect(BANK_CREDIT_LIMIT).toBe(false);
+    store.readAccessTokens.mockResolvedValue(tokens(token()));
+    // Even if Plaid's answer carried a limit, it is dropped while the limit is off.
+    plaid.getLiabilities.mockResolvedValue(withLimit);
+    const s = reader({ card_applications: approved(row({ statement_closing_day: 14, payment_due_day: 9 })), bank_items: banks(bank()) });
+    expect(await readCardBankDetails(s.value, CONFIG, "app-1")).toEqual({
+      kind: "found",
+      details: { statementClosingDay: 24, paymentDueDay: 18, creditLimitCents: null },
+    });
+    expect(plaid.getLiabilities).toHaveBeenCalledWith(CONFIG, "access-1", false);
+    expect(s.read.sort()).toEqual(["bank_items", "card_applications"]);
+    expect(s.wrote()).toBe(false);
+  });
+
+  it("reads the limit too once it is asked for", async () => {
+    store.readAccessTokens.mockResolvedValue(tokens(token()));
+    plaid.getLiabilities.mockResolvedValue(withLimit);
+    const s = reader({ card_applications: approved(row()), bank_items: banks(bank()) });
+    expect(await readCardBankDetails(s.value, CONFIG, "app-1", true)).toEqual({
+      kind: "found",
+      details: { statementClosingDay: 24, paymentDueDay: 18, creditLimitCents: 200000 },
+    });
+    expect(plaid.getLiabilities).toHaveBeenCalledWith(CONFIG, "access-1", true);
+  });
+
+  it("picks the card's own bank among several linked", async () => {
+    store.readAccessTokens.mockResolvedValue(tokens(token({ bankId: "bank-0", accessToken: "access-0" }), token()));
+    plaid.getLiabilities.mockResolvedValue(liabilities(card()));
+    const s = reader({ card_applications: approved(row()), bank_items: banks(bank({ id: "bank-0", institution_name: "Bank of America" }), bank()) });
+    expect((await readCardBankDetails(s.value, CONFIG, "app-1")).kind).toBe("found");
+    expect(plaid.getLiabilities).toHaveBeenCalledWith(CONFIG, "access-1", false);
+  });
+
+  it.each([
+    { reason: "not_one_card", name: "no approved card", cards: approved(), linked: banks(bank()) },
+    { reason: "not_one_card", name: "two approved cards", cards: approved(row(), row({ id: "app-2" })), linked: banks(bank()) },
+    { reason: "not_one_card", name: "the one approved card is another card", cards: approved(row({ id: "app-2" })), linked: banks(bank()) },
+    { reason: "different_bank", name: "no bank linked", cards: approved(row()), linked: banks() },
+    { reason: "different_bank", name: "a different bank", cards: approved(row()), linked: banks(bank({ institution_name: "Bank of America" })) },
+    { reason: "different_bank", name: "a bank with no name", cards: approved(row()), linked: banks(bank({ institution_name: null })) },
+    { reason: "several_banks", name: "two linked banks are the card's bank", cards: approved(row()), linked: banks(bank(), bank({ id: "bank-2", institution_name: "Discover Bank" })) },
+    { reason: "bank_not_ready", name: "the bank wants a new sign-in", cards: approved(row()), linked: banks(bank({ status: "reconnect_needed" })) },
+  ])("skips without asking Plaid or opening a token: $name ($reason)", async ({ reason, cards, linked }) => {
+    const s = reader({ card_applications: cards, bank_items: linked });
+    expect(await readCardBankDetails(s.value, CONFIG, "app-1")).toEqual({ kind: "skipped", reason });
+    expect(store.readAccessTokens).not.toHaveBeenCalled();
+    expect(plaid.getLiabilities).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "the token does not open", stored: tokens({ kind: "unreadable", bankId: "bank-1", itemId: "item-1", institutionId: null }) },
+    { name: "no token for that bank", stored: tokens(token({ bankId: "bank-9" })) },
+  ])("skips without asking Plaid when $name (token_unreadable)", async ({ stored }) => {
+    store.readAccessTokens.mockResolvedValue(stored);
+    const s = reader({ card_applications: approved(row()), bank_items: banks(bank()) });
+    expect(await readCardBankDetails(s.value, CONFIG, "app-1")).toEqual({ kind: "skipped", reason: "token_unreadable" });
+    expect(plaid.getLiabilities).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { reason: "no_liabilities", name: "the bank has no Liabilities", answer: { ok: false, kind: "plaid", code: "PRODUCTS_NOT_SUPPORTED" } },
+    { reason: "no_liabilities", name: "no consent for Liabilities", answer: { ok: false, kind: "plaid", code: "ADDITIONAL_CONSENT_REQUIRED" } },
+    { reason: "not_one_bank_card", name: "the bank has two credit cards", answer: liabilities(card(), card({ account_id: "card-2" })) },
+    { reason: "not_one_bank_card", name: "the bank has no credit card", answer: liabilities() },
+    { reason: "no_dates", name: "the bank's card has no dates", answer: liabilities(card({ last_statement_issue_date: null, next_payment_due_date: null })) },
+  ])("skips after Plaid answers: $name ($reason)", async ({ reason, answer }) => {
+    store.readAccessTokens.mockResolvedValue(tokens(token()));
+    plaid.getLiabilities.mockResolvedValue(answer);
+    const s = reader({ card_applications: approved(row()), bank_items: banks(bank()) });
+    expect(await readCardBankDetails(s.value, CONFIG, "app-1")).toEqual({ kind: "skipped", reason });
+  });
+
+  it("answers one day when the bank gives only one", async () => {
+    store.readAccessTokens.mockResolvedValue(tokens(token()));
+    plaid.getLiabilities.mockResolvedValue(liabilities(card({ last_statement_issue_date: null })));
+    const s = reader({ card_applications: approved(row()), bank_items: banks(bank()) });
+    expect(await readCardBankDetails(s.value, CONFIG, "app-1")).toEqual({
+      kind: "found",
+      details: { statementClosingDay: null, paymentDueDay: 18, creditLimitCents: null },
+    });
+  });
+
+  it("reports Plaid and database failures by kind and code", async () => {
+    const failed = { data: null, error: { code: "57014", message: "canceling statement" } };
+    expect(await readCardBankDetails(reader({ card_applications: failed, bank_items: banks(bank()) }).value, CONFIG, "app-1")).toEqual({ kind: "database", code: "57014" });
+    expect(await readCardBankDetails(reader({ card_applications: approved(row()), bank_items: failed }).value, CONFIG, "app-1")).toEqual({ kind: "database", code: "57014" });
+
+    const s = reader({ card_applications: approved(row()), bank_items: banks(bank()) });
+    store.readAccessTokens.mockResolvedValue({ ok: false, error: { code: "42501", message: "permission denied" } });
+    expect(await readCardBankDetails(s.value, CONFIG, "app-1")).toEqual({ kind: "database", code: "42501" });
+    store.readAccessTokens.mockResolvedValue(tokens(token()));
+    plaid.getLiabilities.mockResolvedValue({ ok: false, kind: "network" });
+    expect(await readCardBankDetails(s.value, CONFIG, "app-1")).toEqual({ kind: "plaid", code: null });
+    plaid.getLiabilities.mockResolvedValue({ ok: false, kind: "plaid", code: "INTERNAL_SERVER_ERROR" });
+    expect(await readCardBankDetails(s.value, CONFIG, "app-1")).toEqual({ kind: "plaid", code: "INTERNAL_SERVER_ERROR" });
+  });
+});
+
+describe("loadCardBankDetails", () => {
+  const ready = () => reader({ card_applications: approved(row()), bank_items: banks(bank()) });
+
+  it("answers the details for the screen, and nothing when Plaid is off", async () => {
+    store.readAccessTokens.mockResolvedValue(tokens(token()));
+    plaid.getLiabilities.mockResolvedValue(liabilities(card()));
+    expect(await loadCardBankDetails(ready().value, "app-1", CONFIG)).toEqual({ statementClosingDay: 24, paymentDueDay: 18, creditLimitCents: null });
+    const off = ready();
+    expect(await loadCardBankDetails(off.value, "app-1", null)).toBeNull();
+    expect(off.read).toEqual([]);
+  });
+
+  it("answers nothing for a skip, without logging", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const s = reader({ card_applications: approved(row()), bank_items: banks(bank({ institution_name: "Chase" })) });
+    expect(await loadCardBankDetails(s.value, "app-1", CONFIG)).toBeNull();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("never fails the screen, and logs a failure's kind and code only", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    store.readAccessTokens.mockResolvedValue(tokens(token()));
+    plaid.getLiabilities.mockResolvedValue({ ok: false, kind: "plaid", code: "INTERNAL_SERVER_ERROR" });
+    expect(await loadCardBankDetails(ready().value, "app-1", CONFIG)).toBeNull();
+    store.readAccessTokens.mockRejectedValue(new Error("access-1 2026-11-18 Discover"));
+    expect(await loadCardBankDetails(ready().value, "app-1", CONFIG)).toBeNull();
+    expect(error.mock.calls.map((call) => String(call[0]))).toEqual([
+      JSON.stringify({ event: "plaid_card_details_failed", kind: "plaid", code: "INTERNAL_SERVER_ERROR" }),
+      JSON.stringify({ event: "plaid_card_details_failed", kind: "unexpected", code: null }),
+    ]);
+  });
+
+  it("opens the screen without the bank when the bank is slow", async () => {
+    vi.useFakeTimers();
+    store.readAccessTokens.mockResolvedValue(tokens(token()));
+    plaid.getLiabilities.mockReturnValue(new Promise(() => {}));
+    const loading = loadCardBankDetails(ready().value, "app-1", CONFIG);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(await loading).toBeNull();
   });
 });

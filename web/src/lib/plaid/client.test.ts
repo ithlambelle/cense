@@ -195,6 +195,22 @@ describe("Liabilities", () => {
     expect(body).toEqual({ access_token: "access-sandbox-1" });
   });
 
+  it("reads each account's credit limit too only when asked, and never its balance", async () => {
+    const body = {
+      accounts: [{ account_id: "card-1", name: "Plaid Credit Card", mask: "3333", balances: { current: 410.5, available: 1589.5, limit: 2000 } }],
+      liabilities: { credit: [{ account_id: "card-1", last_statement_issue_date: "2026-10-24", next_payment_due_date: "2026-11-18", last_statement_balance: 1708.77 }] },
+      request_id: "r",
+    };
+    const credit = [{ account_id: "card-1", last_statement_issue_date: "2026-10-24", next_payment_due_date: "2026-11-18" }];
+    answer(200, body);
+    expect(await getLiabilities(CONFIG, "access-sandbox-1", true)).toEqual({
+      ok: true,
+      data: { accounts: [{ account_id: "card-1", balances: { limit: 2000 } }], liabilities: { credit } },
+    });
+    answer(200, body);
+    expect(await getLiabilities(CONFIG, "access-sandbox-1", false)).toEqual({ ok: true, data: { liabilities: { credit } } });
+  });
+
   it("passes on Plaid's code when the bank has no Liabilities", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     answer(400, { error_type: "ITEM_ERROR", error_code: "PRODUCTS_NOT_SUPPORTED", request_id: "r" });
