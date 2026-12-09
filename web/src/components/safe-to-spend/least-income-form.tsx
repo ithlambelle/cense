@@ -19,8 +19,9 @@ import { ErrorMessage } from "@/components/ui/error-message";
 import { TextField } from "@/components/ui/text-field";
 import { ReadRow } from "@/components/your-money/parts";
 import { SENSITIVE, track } from "@/lib/analytics";
+import { typedAmount } from "@/lib/amount-field";
 import { parseAmount, saveLeastIncome } from "@/lib/api-client/safe-to-spend";
-import { centsToInput, moneyAmount } from "@/lib/money";
+import { centsToInput, dollarsToCents, moneyAmount } from "@/lib/money";
 import { ROUTES, safeToSpendIncomePath, signInPath, type IncomeFrom } from "@/lib/routes";
 import { aboveAverageLine, INCOME_COPY, irregularMonthsLine } from "@/lib/safe-to-spend/copy";
 import { useIsMounted } from "@/lib/use-is-mounted";
@@ -64,18 +65,20 @@ export function LeastIncomeForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const typed = parseAmount(value);
-  // The helper shows as soon as the amount goes past the average.
-  const above = typed !== null && typed > averageCents;
+  // The helper shows as soon as the amount goes past the average, however
+  // far past: an amount over parseAmount's $100,000 is still an amount, and
+  // the average is what it is over (Dec 8: 6,121,200 said "Enter an amount").
+  const written = dollarsToCents(value, { minCents: 0, maxCents: Number.MAX_SAFE_INTEGER });
+  const above = written !== null && written > averageCents;
   const fieldError = above ? aboveAverageLine(averageCents) : error === AMOUNT_ERROR ? error : undefined;
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || above) return;
     if (typed === null) {
       setError(AMOUNT_ERROR);
       return;
     }
-    if (above) return;
     setPending(true);
     setError(null);
     const outcome = await saveLeastIncome(typed);
@@ -116,7 +119,7 @@ export function LeastIncomeForm({
               value={value}
               onChange={(event) => {
                 setError(null);
-                setValue(event.target.value);
+                setValue(typedAmount(event));
               }}
               error={fieldError}
               disabled={pending}
