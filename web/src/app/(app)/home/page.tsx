@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { HomeView } from "@/components/home/home-view";
 import type { Student } from "@/lib/api/auth";
 import type { SafeToSpend } from "@/lib/api/safe-to-spend";
-import { comingUpRows } from "@/lib/home/coming-up";
+import { comingUpRows, planDates } from "@/lib/home/coming-up";
 import { nextStep, nextStepInputs } from "@/lib/home/next-step";
 import { ALL_REMINDERS_ON, homeState, needsDetail, profileInitial } from "@/lib/home/state";
 import { plaidConfig } from "@/lib/plaid/config";
@@ -90,12 +90,14 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
   const linkClosed = cannotLink !== null;
   const safeToSpend = moneyCard && "cannotLink" in moneyCard ? undefined : moneyCard;
   const celebrateId = params[CELEBRATE_PARAM];
-  // Paychecks join once detected income is wired to the student's data (US-16).
   // With a bank linked, Coming up looks as many days ahead as the number says
   // it covers (safe to spend's own `days`), so the two cannot drift apart;
-  // with none, its default (COMING_UP_DAYS).
+  // with none, its default (COMING_UP_DAYS). Paydays and the bills found in
+  // the bank that the number holds money for come from its own plan.
   const linked = safeToSpend?.value ?? null;
-  const comingUp = comingUpCards ? comingUpRows({ ...comingUpCards, bills: linked?.bills ?? [], days: linked?.days }) : [];
+  const comingUp = comingUpCards
+    ? comingUpRows({ ...comingUpCards, bills: linked?.bills ?? [], ...planDates(linked?.plan), days: linked?.days })
+    : [];
   // Home's one next step (priority rules). Left out when any of its reads
   // failed, so it never guesses from missing data. A student who cannot link
   // a bank yet still gets one: the rules skip Link your bank.

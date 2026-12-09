@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { addDays, followingReminder, nextReminders } from "@/lib/reminders/schedule";
 import type { BillAnswer } from "@/lib/safe-to-spend/compute";
+import { planSafeToSpend } from "@/lib/safe-to-spend/plan";
 
-import { comingUp, comingUpCardNames, datedEvents, comingUpRows, COMING_UP_DAYS, COMING_UP_MAX_ROWS, type ComingUpCard } from "./coming-up";
+import { comingUp, comingUpCardNames, datedEvents, comingUpRows, COMING_UP_DAYS, COMING_UP_MAX_ROWS, planDates, type ComingUpCard } from "./coming-up";
 
 const DISCOVER_ID = "00000000-0000-4000-8000-000000000001";
 const CHIME_ID = "00000000-0000-4000-8000-000000000002";
@@ -290,6 +291,110 @@ describe("datedEvents", () => {
       "bill 2026-11-15",
       "paycheck 2026-11-20",
       "payment_due 2026-12-06",
+    ]);
+  });
+});
+
+// Audit M2 (Dec 8): safe to spend held money for Spotify, but Coming up and
+// the Calendar only listed the bills the student typed. They now list what
+// the plan holds and the paydays it expects.
+describe("bills and paydays from safe to spend's plan", () => {
+  const TODAY = "2026-12-08";
+  const found = (name: string, amountCents: number, nextDate: string) => ({ name, amountCents, nextDate });
+  const plan = (foundBills: ReturnType<typeof found>[], longBills: { name: string; amountCents: number; nextDue: string }[] = []) =>
+    planDates({
+      foundBills,
+      longBills: longBills.map((bill) => ({ ...bill, cadence: "annual" as const, monthlyCents: 0, dailyCents: 0 })),
+      streams: [],
+    });
+  const rows = (input: Parameters<typeof comingUpRows>[0]) => comingUpRows(input).map(({ title, subtitle }) => [title, subtitle]);
+
+  it("lists a bill found in the bank on its date, from your bank", () => {
+    expect(rows({ today: TODAY, cards: [], bills: [], ...plan([found("Spotify", 1_199, "2026-12-12")]) })).toEqual([
+      ["Dec 12  Spotify, $11.99", "From your bank"],
+    ]);
+  });
+
+  it("holds a late one today, as the planner does, and lists no date before today", () => {
+    expect(dates(comingUp({ today: TODAY, cards: [], bills: [], ...plan([found("iCloud", 299, "2026-12-03")]) }))).toEqual([
+      "found 2026-12-08",
+      "found 2027-01-03",
+    ]);
+    // The Calendar's month starts on the 1st, but found bills start today:
+    // Spotify paid on the 2nd (next Jan 2) is not listed on the 2nd.
+    const month = datedEvents({
+      from: "2026-12-01",
+      last: "2026-12-31",
+      today: TODAY,
+      cards: [],
+      bills: [],
+      ...plan([found("Spotify", 1_199, "2027-01-02"), found("Netflix", 1_549, "2026-12-20")], [{ name: "Geico", amountCents: 90_000, nextDue: "2026-12-03" }]),
+    });
+    expect(month.map((event) => `${event.kind === "found" ? event.name : event.kind} ${event.date}`)).toEqual(["Geico 2026-12-08", "Netflix 2026-12-20"]);
+  });
+
+  it("lists a bill every few months on its due date", () => {
+    expect(rows({ today: TODAY, cards: [], bills: [], ...plan([], [{ name: "Geico", amountCents: 90_000, nextDue: "2026-12-24" }]) })).toEqual([
+      ["Dec 24  Geico, $900", "From your bank"],
+    ]);
+  });
+
+  it("keeps to four rows, soonest first", () => {
+    const many = ["2026-12-20", "2026-12-10", "2026-12-30", "2026-12-15", "2026-12-09", "2027-01-02"].map((date, i) => found(`Bill ${i}`, 1_000, date));
+    expect(comingUp({ today: TODAY, cards: [], bills: [], ...plan(many) }).map((event) => event.date)).toEqual([
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-15",
+      "2026-12-20",
+    ]);
+  });
+
+  it("lists nothing from a plan that is not there", () => {
+    expect(planDates(undefined)).toEqual({ found: { foundBills: [], longBills: [] }, paychecks: [] });
+  });
+
+  it("calls family money family money, never pay", () => {
+    expect(rows({ today: TODAY, cards: [], bills: [], paychecks: [{ date: "2026-12-15", amountCents: 20_000, family: true }] })).toEqual([
+      ["Dec 15  Family money, $200", "From your bank"],
+    ]);
+  });
+
+  // The whole path on the planner's own output: rent typed as $650 and sent by
+  // Zelle each 1st is one bill (coverFoundBills), Spotify is held, and the
+  // job's next payday is the one the plan expects.
+  it("lists what the planner holds, a typed bill the bank also shows once", () => {
+    const result = planSafeToSpend({
+      today: TODAY,
+      accounts: [{ kind: "cash", counted: true, balanceCents: 200_000 }],
+      bills: [
+        { bill: "rent", coveredBy: "me", monthlyCents: 65_000, dueDay: 1 },
+        { bill: "phone", coveredBy: "me", monthlyCents: 4_500, dueDay: 6 },
+      ],
+      savingsMonthlyCents: 0,
+      income: [{ name: "Campus cafe", familySupport: false, amountCents: 48_000, cadence: "biweekly", nextDate: "2026-12-18" }],
+      spentThisMonthCents: null,
+      foundBills: [
+        { name: "Recurring payment", amountCents: 65_000, nextDate: "2027-01-01", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" },
+        { name: "Spotify", amountCents: 1_199, nextDate: "2026-12-12", categoryDetailed: "ENTERTAINMENT_MUSIC_AND_AUDIO" },
+      ],
+    });
+    expect(result.foundBills.map((bill) => bill.name)).toEqual(["Spotify"]);
+    expect(rows({ today: TODAY, cards: [], bills: [], ...planDates(result) }).length).toBe(2);
+    expect(
+      rows({
+        today: TODAY,
+        cards: [],
+        bills: [
+          { bill: "rent", coveredBy: "me", monthlyCents: 65_000, dueDay: 1 },
+          { bill: "phone", coveredBy: "me", monthlyCents: 4_500, dueDay: 6 },
+        ],
+        ...planDates(result),
+      }),
+    ).toEqual([
+      ["Dec 12  Spotify, $11.99", "From your bank"],
+      ["Dec 18  Paycheck, $480", "Looks like pay · from your bank"],
+      ["Jan 1  Rent, $650", "You cover it"],
+      ["Jan 6  Phone, $45", "You cover it"],
     ]);
   });
 });

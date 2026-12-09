@@ -10,8 +10,16 @@
 //   said who covers it (bill_coverage). Tuition has no due day, so it is never
 //   listed. Groceries are never listed either: they are a day-to-day need,
 //   not a dated bill, and sit outside safe to spend (Ben, 2026-11-14).
-// - Paychecks, once detected income is wired to the student's data (US-16):
-//   until then none are passed and none are shown.
+// - Each bill found in the bank that safe to spend v2 holds money for and no
+//   answer covers (plan.foundBills: Spotify, iCloud, a loan), on the dates the
+//   planner holds it (foundBillDates), and each bill every few months on its
+//   due date (plan.longBills). Taken from the plan as it is, so a bill the
+//   number holds is on the list, and a typed bill the bank also shows is
+//   listed once (coverFoundBills already left it out of foundBills).
+// - Each income's next payday as safe to spend v2's plan expects it
+//   (plan.streams' nextPayday), family money included and called that. The
+//   plan names only the next payday of each, not the ones after, so only that
+//   one is listed. Without a plan, none.
 //
 // `today` is the student's calendar date (YYYY-MM-DD), read in their time
 // zone the way the reminders read it.
@@ -22,6 +30,7 @@ import { addDays, datesOnDay, payDownTargetFor } from "@/lib/reminders/schedule"
 import { autopayStepsPath, paymentRemindersPath, ROUTES } from "@/lib/routes";
 import { BILL_COPY } from "@/lib/safe-to-spend/copy";
 import { SPREAD_DAYS, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
+import { foundBillDates, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 
 // How many days ahead Coming up looks when no bank is linked. With a bank,
 // Home passes the safe to spend response's own `days`, so the list and the
@@ -45,24 +54,46 @@ export type ComingUpCard = {
 };
 
 // One payday, already placed on the calendar by whatever detects income.
-export type Paycheck = { date: string; amountCents: number };
+// family: money from family, not a paycheck.
+export type Paycheck = { date: string; amountCents: number; family?: boolean };
+
+// The bills found in the bank that safe to spend v2 holds money for, as its
+// plan lists them.
+export type FoundBills = Pick<SafeToSpendPlan, "foundBills" | "longBills">;
+
+// What safe to spend v2's plan adds to the dates: the bills found in the bank
+// it holds money for, and each income's next payday. None without a plan.
+export function planDates(plan: Pick<SafeToSpendPlan, "foundBills" | "longBills" | "streams"> | undefined | null): {
+  found: FoundBills;
+  paychecks: Paycheck[];
+} {
+  return {
+    found: { foundBills: plan?.foundBills ?? [], longBills: plan?.longBills ?? [] },
+    paychecks: (plan?.streams ?? []).map((stream) => ({ date: stream.nextPayday, amountCents: stream.amountCents, family: stream.familySupport })),
+  };
+}
 
 export type ComingUpEvent =
-  | { kind: "paycheck"; date: string; amountCents: number }
+  // family: money from family, not a paycheck.
+  | { kind: "paycheck"; date: string; amountCents: number; family?: boolean }
   // payDownToCents: the saved spend limit, else 30% of the credit limit
   // (payDownTargetFor); null with neither.
   | { kind: "statement_closes"; date: string; card: ComingUpCard; payDownToCents: number | null }
   | { kind: "payment_due"; date: string; card: ComingUpCard }
-  | { kind: "bill"; date: string; bill: Bill; share: boolean; amountCents: number };
+  | { kind: "bill"; date: string; bill: Bill; share: boolean; amountCents: number }
+  // A bill found in the bank: its name as the bank shows it ("Spotify").
+  | { kind: "found"; date: string; name: string; amountCents: number };
 
-// On the same day: money in first, then the card's dates, then bills.
-const KIND_ORDER: Record<ComingUpEvent["kind"], number> = { paycheck: 0, statement_closes: 1, payment_due: 2, bill: 3 };
+// On the same day: money in first, then the card's dates, then bills, the
+// student's own before the ones found in the bank.
+const KIND_ORDER: Record<ComingUpEvent["kind"], number> = { paycheck: 0, statement_closes: 1, payment_due: 2, bill: 3, found: 4 };
 
 const isDay = (day: number | null): day is number => day !== null && Number.isInteger(day) && day >= 1 && day <= 31;
 
 function tieBreak(event: ComingUpEvent): string {
   if (event.kind === "statement_closes" || event.kind === "payment_due") return event.card.name;
   if (event.kind === "bill") return event.bill;
+  if (event.kind === "found") return event.name;
   return "";
 }
 
@@ -72,12 +103,24 @@ export type DatedInput = {
   // Who covers each bill, as saved (empty with no bank linked).
   bills: BillAnswer[];
   paychecks?: Paycheck[];
+  // Bills found in the bank (planDates of the safe to spend plan).
+  found?: FoundBills;
 };
 
 // Every dated event from `from` to `last` (both included, YYYY-MM-DD), in
 // order, with no cap: Coming up takes the first four from today, and the
 // Calendar (C1) takes the whole month, so the two always agree on a date.
-export function datedEvents({ from, last, cards, bills, paychecks = [] }: DatedInput & { from: string; last: string }): ComingUpEvent[] {
+// `today` (left out: `from`) is where found bills start: one already late is
+// held today, as the planner holds it, and none is listed before today.
+export function datedEvents({
+  from,
+  last,
+  cards,
+  bills,
+  paychecks = [],
+  found,
+  today: now = from,
+}: DatedInput & { from: string; last: string; today?: string }): ComingUpEvent[] {
   const today = from;
   const events: ComingUpEvent[] = [];
 
@@ -103,9 +146,22 @@ export function datedEvents({ from, last, cards, bills, paychecks = [] }: DatedI
     }
   }
 
+  const foundFrom = now > from ? now : from;
+  for (const bill of found?.foundBills ?? []) {
+    if (!(bill.amountCents > 0)) continue;
+    for (const date of foundBillDates(bill, foundFrom, last)) {
+      events.push({ kind: "found", date, name: bill.name, amountCents: bill.amountCents });
+    }
+  }
+  for (const bill of found?.longBills ?? []) {
+    // Late (in the plan only while it may still be owed): held today.
+    const date = bill.nextDue < foundFrom ? foundFrom : bill.nextDue;
+    if (bill.amountCents > 0 && date <= last) events.push({ kind: "found", date, name: bill.name, amountCents: bill.amountCents });
+  }
+
   for (const paycheck of paychecks) {
     if (paycheck.date >= today && paycheck.date <= last && paycheck.amountCents > 0) {
-      events.push({ kind: "paycheck", date: paycheck.date, amountCents: paycheck.amountCents });
+      events.push({ kind: "paycheck", date: paycheck.date, amountCents: paycheck.amountCents, ...(paycheck.family ? { family: true } : {}) });
     }
   }
 
@@ -153,9 +209,9 @@ export function comingUpRow(event: ComingUpEvent, { nameCards }: { nameCards: bo
   switch (event.kind) {
     case "paycheck":
       return {
-        key: `paycheck-${event.date}`,
-        title: `${day}  Paycheck, ${moneyAmount(event.amountCents)}`,
-        subtitle: "Looks like pay · from your bank",
+        key: `paycheck-${event.date}-${event.amountCents}`,
+        title: `${day}  ${event.family ? "Family money" : "Paycheck"}, ${moneyAmount(event.amountCents)}`,
+        subtitle: event.family ? "From your bank" : "Looks like pay · from your bank",
         href: ROUTES.safeToSpend,
         sensitive: true,
       };
@@ -188,6 +244,15 @@ export function comingUpRow(event: ComingUpEvent, { nameCards }: { nameCards: bo
         // come from it, and nothing records which did.
         subtitle: event.share ? "Your share" : "You cover it",
         // Your money, where the amounts and due days are edited.
+        href: ROUTES.safeToSpend,
+        sensitive: true,
+      };
+    case "found":
+      return {
+        key: `found-${event.name}-${event.amountCents}-${event.date}`,
+        title: `${day}  ${event.name}, ${moneyAmount(event.amountCents)}`,
+        subtitle: "From your bank",
+        // Your money, where "How it adds up" lists it.
         href: ROUTES.safeToSpend,
         sensitive: true,
       };

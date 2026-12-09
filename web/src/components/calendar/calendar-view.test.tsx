@@ -27,7 +27,7 @@ describe("CalendarView", () => {
     expect(screen.getByRole("heading", { level: 1, name: "November" })).toBeTruthy();
     const today = screen.getByRole("button", { name: "Today, Wednesday, November 11" });
     expect(today.getAttribute("aria-current")).toBe("date");
-    // The phone bill on the 1st has passed: it keeps its dot but is not next.
+    // The phone bill on the 1st has passed: it is not next.
     expect(rows()).toEqual([
       "Tomorrow · Payment dueDiscover · autopay is on",
       "Sun, Nov 15 · Rent$650",
@@ -38,8 +38,15 @@ describe("CalendarView", () => {
   it("names each day's dots for a screen reader", () => {
     render(<CalendarView today="2026-11-11" entries={ENTRIES} />);
     expect(screen.getByRole("button", { name: "Sunday, November 15: Bills, Money in" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Sunday, November 1: Bills" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Saturday, November 14" })).toBeTruthy();
+  });
+
+  it("puts dots only on today and later, so every dot has a row below", () => {
+    render(<CalendarView today="2026-11-11" entries={ENTRIES} />);
+    // The phone bill on the 1st has passed: no dot, but tapping the day still lists it.
+    const first = screen.getByRole("button", { name: "Sunday, November 1" });
+    fireEvent.click(first);
+    expect(rows()).toEqual(["Sun, Nov 1 · Phone$45"]);
   });
 
   it("lists a tapped day's dates, and goes back to what is next on a second tap", () => {

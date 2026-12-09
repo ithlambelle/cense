@@ -54,7 +54,7 @@ export function monthWeeks(today: string): (string | null)[][] {
 
 export function dotKind(event: ComingUpEvent): DotKind {
   if (event.kind === "paycheck") return "money";
-  if (event.kind === "bill") return "bill";
+  if (event.kind === "bill" || event.kind === "found") return "bill";
   return "card";
 }
 
@@ -140,12 +140,20 @@ export function calendarEntry(event: ComingUpEvent, today: string): CalendarEntr
         subtitle: event.share ? `${moneyAmount(event.amountCents)} · your share` : moneyAmount(event.amountCents),
         href: ROUTES.safeToSpend,
       };
+    case "found":
+      return {
+        ...base,
+        key: `found-${event.name}-${event.amountCents}-${event.date}`,
+        what: event.name,
+        subtitle: `${moneyAmount(event.amountCents)} · from your bank`,
+        href: ROUTES.safeToSpend,
+      };
     case "paycheck":
       return {
         ...base,
-        key: `paycheck-${event.date}`,
-        what: "Paycheck",
-        subtitle: `${moneyAmount(event.amountCents)} · looks like pay`,
+        key: `paycheck-${event.date}-${event.amountCents}`,
+        what: event.family ? "Family money" : "Paycheck",
+        subtitle: `${moneyAmount(event.amountCents)} · ${event.family ? "from your bank" : "looks like pay"}`,
         href: ROUTES.safeToSpend,
       };
   }

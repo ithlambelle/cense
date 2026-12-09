@@ -74,11 +74,15 @@ export function CalendarView({
 }) {
   // A tapped day shows its own dates; tapping it again goes back to what is next.
   const [picked, setPicked] = useState<string | null>(null);
-  const dots = dotsByDate(entries);
-  const shown = picked ? entries.filter((entry) => entry.date === picked) : entries.filter((entry) => entry.date >= today);
+  // Dots from today on, as C1 draws them, so every dot has its row in what is
+  // next below (audit, Dec 8: a dot on a past due day with no row under it).
+  // A past day tapped still lists what was on it.
+  const upcoming = entries.filter((entry) => entry.date >= today);
+  const dots = dotsByDate(upcoming);
+  const shown = picked ? entries.filter((entry) => entry.date === picked) : upcoming;
   // Only the kinds on this month's calendar: a key for a dot that cannot appear
-  // explains nothing (paychecks join once detected income is wired).
-  const legend = DOT_ORDER.filter((kind) => entries.some((entry) => entry.dot === kind));
+  // explains nothing (no money in without safe to spend v2).
+  const legend = DOT_ORDER.filter((kind) => upcoming.some((entry) => entry.dot === kind));
 
   return (
     <div className="flex min-h-dvh justify-center bg-background">

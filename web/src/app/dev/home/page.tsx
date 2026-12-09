@@ -39,14 +39,22 @@ const DETAILS: Record<string, CardDetail> = {
 };
 
 // Coming up for the approved sample (D1): its statement closes in 4 days and
-// its payment is due in 20, autopay not on; no bank, so no bills.
-function sampleComingUp() {
+// its payment is due in 20, autopay not on; no bank, so no bills. With a bank
+// (&bank=1): Spotify found in it in 2 days, pay in 9 and rent in 12, so the
+// payment due falls past the four rows.
+function sampleComingUp(bank: boolean) {
   const today = calendarDate(new Date().toISOString(), "America/New_York");
   const day = (days: number) => Number(addDays(today, days).slice(8));
   return comingUpRows({
     today,
     cards: [{ applicationId: SAMPLE_ID, name: "Discover", creditLimitCents: 50000, statementClosingDay: day(4), paymentDueDay: day(20), autopayStatus: "off" }],
-    bills: [],
+    bills: bank ? [{ bill: "rent", coveredBy: "me", monthlyCents: 65000, dueDay: day(12) }] : [],
+    ...(bank
+      ? {
+          paychecks: [{ date: addDays(today, 9), amountCents: 48000 }],
+          found: { foundBills: [{ name: "Spotify", amountCents: 1199, nextDate: addDays(today, 2) }], longBills: [] },
+        }
+      : {}),
   });
 }
 
@@ -80,10 +88,11 @@ function sampleBankWithCard(): SafeToSpend {
 // ?state=no_quiz (default), started, matched, stretch, no_card, applied,
 // rejected (no reason yet), denied (with a reason), waiting (no letter yet),
 // approved, several.
-// Add &celebrate=1 to approved for the arrival from Mark result, and &lit=
-// for that many stars (0 to 3 approved, 0 to 5 denied). The approved and
-// denied cards use sample stars and save nothing. Add &bank=card for a sample
-// linked bank that shows a credit card (audit M4).
+// Add &bank=1 to approved for Coming up with a bank linked, &celebrate=1 to
+// approved for the arrival from Mark result, and &lit= for that many stars
+// (0 to 3 approved, 0 to 5 denied). The approved and denied cards use sample
+// stars and save nothing.
+// Add &bank=card for a sample linked bank that shows a credit card (audit M4).
 export default async function HomePreviewPage({ searchParams }: { searchParams: Promise<{ state?: string; celebrate?: string; lit?: string; bank?: string }> }) {
   if (!devPagesEnabled()) notFound();
   const { state = "no_quiz", celebrate, lit, bank } = await searchParams;
@@ -118,7 +127,7 @@ export default async function HomePreviewPage({ searchParams }: { searchParams: 
       detail={Object.hasOwn(DETAILS, state) ? DETAILS[state] : null}
       celebrateId={celebrate ? SAMPLE_ID : null}
       sampleStars={sampleStars}
-      comingUp={state === "approved" ? sampleComingUp() : []}
+      comingUp={state === "approved" ? sampleComingUp(bank === "1") : []}
       safeToSpend={bank === "card" ? sampleBankWithCard() : undefined}
     />
   );
