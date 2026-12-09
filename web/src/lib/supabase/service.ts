@@ -7,8 +7,8 @@ import { supabaseConfig } from "./config";
 // The service role skips row level security, so it is used only in the
 // exceptions listed in api/data-contract.md ("Authorization and response
 // rules"):
-// - the daily cron (app/api/v1/cron/reminders): the reminder, follow-up,
-//   purge and Plaid cleanup functions made for it, and a read of the
+// - the daily cron (app/api/v1/cron/reminders): the reminder, next step
+//   email, follow-up, purge and Plaid cleanup functions made for it, and a read of the
 //   Analytics switch (profiles.analytics_opted_out_at, withAnalyticsOn in
 //   analytics-server.ts) before sending an event; it never reads the private
 //   Plaid cleanup table;

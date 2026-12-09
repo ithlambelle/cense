@@ -1149,6 +1149,7 @@ export interface components {
             paymentDue: boolean;
             checkAutopay: boolean;
             applicationUpdates: boolean;
+            nextSteps?: boolean;
         };
         SavedReapplyReminder: {
             /** Format: uuid */
@@ -3877,6 +3878,7 @@ export interface operations {
                     paymentDue?: boolean;
                     checkAutopay?: boolean;
                     applicationUpdates?: boolean;
+                    nextSteps?: boolean;
                 };
             };
         };

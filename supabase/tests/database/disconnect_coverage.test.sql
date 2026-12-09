@@ -46,7 +46,8 @@ insert into disconnect_inventory values
   ('public.confirmation_email_sends', 'kept', 'email limit records, purged within 4 days'),
   ('public.auth_throttle_events', 'kept', 'sign-in limit records, hashed, not tied to a student'),
   ('public.reminder_refresh_state', 'kept', 'reminder planning bookkeeping, not bank data'),
-  ('public.goals', 'kept', 'the student''s own goal, not bank data (20261126150200)');
+  ('public.goals', 'kept', 'the student''s own goal, not bank data (20261126150200)'),
+  ('public.next_step_emails', 'kept', 'which next step Home showed and whether its email went: a step id and times, no bank figures; a bank step is never emailed once the link is gone (20261209120000)');
 
 -- 1. The inventory matches the database exactly.
 select is_empty(

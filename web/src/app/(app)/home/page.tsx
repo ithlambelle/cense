@@ -10,6 +10,7 @@ import { plaidConfig } from "@/lib/plaid/config";
 import { loadBankFindings } from "@/lib/safe-to-spend/findings";
 import { linkAccess } from "@/lib/plaid/pilot";
 import { loadSafeToSpend } from "@/lib/plaid/store";
+import { nextStepEmailsOn, recordNextStep, stepToRecord } from "@/lib/reminders/next-step-record";
 import { CELEBRATE_PARAM, REMINDER_PARAM, reminderKindParam, ROUTES } from "@/lib/routes";
 import { requireStudent } from "@/lib/session";
 import { loadApplicationDetail, loadComingUpCards, loadNextStepData, loadReminderSettings, loadStudentSnapshot, loadWaitingOnLetter } from "@/lib/student-data";
@@ -116,6 +117,13 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
           }),
         )
       : null;
+  // The next step email (NEXT_STEP_EMAILS=on only): tell the database which
+  // step Home is showing, so the daily job can email about one left waiting
+  // without working it out itself. Only when the step was worked out: a
+  // failed read is not "no step". Never fails Home.
+  if (nextStepEmailsOn() && stepData && (safeToSpend || linkClosed) && comingUpCards) {
+    await recordNextStep(student, stepToRecord(step, stepData.goal?.acceptedMonthlyCents != null));
+  }
   return (
     <HomeView
       state={state}

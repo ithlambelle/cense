@@ -4,7 +4,7 @@ import { captureServer, type ServerEvent, withAnalyticsOn } from "@/lib/analytic
 import type { ServiceClient } from "@/lib/supabase/service";
 
 import { RESEND_EMAILS_URL } from "./config";
-import { buildReminderEmail, type ReminderEmailKind } from "./email";
+import { buildReminderEmail, type ReminderEmail, type ReminderEmailKind } from "./email";
 import { unsubscribeToken } from "./unsubscribe-token";
 
 // The daily reminder job: schedule, claim, send, mark sent. The database
@@ -57,12 +57,12 @@ export type ReminderJobOptions = {
 // claim_due_reminders returns at most this many, so a run fits well inside
 // Vercel's function time limit at Resend's default rate of 2 requests a second
 export const CLAIM_LIMIT = 50;
-const SEND_INTERVAL_MS = 550;
+export const SEND_INTERVAL_MS = 550;
 // No new email starts after this, counted from the start of the run. The
 // worst case still ends inside Vercel's 60 seconds: 45 here, Resend's
 // 10-second timeout on the last email, then the analytics copy (2 s,
 // analytics-server.ts) and the heartbeat (2 s).
-const TIME_BUDGET_MS = 45_000;
+export const TIME_BUDGET_MS = 45_000;
 // No new refresh call starts after this, counted from the refresh's own
 // start. Each call stops itself after about 3 seconds (refresh_all_reminders'
 // p_budget), so the refresh takes at most about 8 seconds: the most the one
@@ -93,7 +93,7 @@ function log(event: string, fields: Record<string, unknown>, level: "log" | "err
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-type SendOutcome = { ok: true } | { ok: false; status: number | null; code: string };
+export type SendOutcome = { ok: true } | { ok: false; status: number | null; code: string };
 
 // The spend limit each claimed statement-closing reminder's card has saved,
 // by reminder id: the email's pay-down target, as Home and Updates use it
@@ -132,7 +132,7 @@ async function sendEmail(
   fetchImpl: typeof fetch,
   spendLimitCents: number | null,
 ): Promise<SendOutcome> {
-  const unsubscribeUrl = `${config.appUrl}/api/v1/reminders/unsubscribe?token=${unsubscribeToken(row.student_id, config.unsubscribeSecret)}`;
+  const unsubscribeUrl = unsubscribeUrlFor(row.student_id, config);
   const email = buildReminderEmail(
     {
       kind: row.kind,
@@ -147,7 +147,23 @@ async function sendEmail(
     },
     { appUrl: config.appUrl, unsubscribeUrl },
   );
+  return deliverEmail(email, { to: row.email, idempotencyKey: `reminder-${row.reminder_id}`, unsubscribeUrl }, config, fetchImpl);
+}
 
+// The signed unsubscribe link every email from the job carries.
+export function unsubscribeUrlFor(studentId: string, config: Pick<ReminderJobConfig, "appUrl" | "unsubscribeSecret">): string {
+  return `${config.appUrl}/api/v1/reminders/unsubscribe?token=${unsubscribeToken(studentId, config.unsubscribeSecret)}`;
+}
+
+// One email through Resend, with the unsubscribe headers. Shared by the card
+// reminders above and the next step email (next-step-job.ts), so both are
+// sent the same way.
+export async function deliverEmail(
+  email: ReminderEmail,
+  { to, idempotencyKey, unsubscribeUrl }: { to: string; idempotencyKey: string; unsubscribeUrl: string },
+  config: ReminderJobConfig,
+  fetchImpl: typeof fetch,
+): Promise<SendOutcome> {
   let response: Response;
   try {
     response = await fetchImpl(config.resendUrl ?? RESEND_EMAILS_URL, {
@@ -157,11 +173,11 @@ async function sendEmail(
         "Content-Type": "application/json",
         // Resend sends one email per key for 24 hours, so a retry after a
         // send that went out but was never marked cannot send it twice.
-        "Idempotency-Key": `reminder-${row.reminder_id}`,
+        "Idempotency-Key": idempotencyKey,
       },
       body: JSON.stringify({
         from: config.fromEmail,
-        to: [row.email],
+        to: [to],
         subject: email.subject,
         html: email.html,
         text: email.text,
