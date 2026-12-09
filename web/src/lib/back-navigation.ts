@@ -101,9 +101,10 @@ const SCREEN_NAMES: Record<string, string> = {
 };
 
 // One approved card's setup screens (US-10), by the names their own back
-// controls use for them ("Back to Card setup", "Back to Your suggestion").
+// controls use for them ("Back to Your card", "Back to Your suggestion"). The
+// card screen itself is "Your card", its page title, since Dec 9.
 const SETUP_SCREEN_NAMES: Record<string, string> = {
-  "": "Card setup",
+  "": "Your card",
   "/autopay": "Autopay steps",
   "/autopay/confirm": "Did you turn on autopay?",
   "/autopay/on": "Autopay is on",

@@ -21,7 +21,7 @@ const on = (extra: Partial<Parameters<typeof AutopayOn>[0]> = {}) => (
 describe("I2, the issuer's autopay steps", () => {
   it("goes back to the setup list by default", () => {
     render(<AutopaySteps applicationId={ID} brand="Discover" issuer={null} />);
-    expect(screen.getByRole("link", { name: "Back to Card setup" }).getAttribute("href")).toBe(SETUP);
+    expect(screen.getByRole("link", { name: "Back to Your card" }).getAttribute("href")).toBe(SETUP);
     expect(screen.getByRole("link", { name: "Next" }).getAttribute("href")).toBe(`${SETUP}/autopay/confirm`);
   });
 
@@ -35,7 +35,7 @@ describe("I2, the issuer's autopay steps", () => {
 describe("I5, Autopay is on", () => {
   it("goes back to the setup list by default, and its dates link returns there", () => {
     render(on());
-    expect(screen.getByRole("link", { name: "Back to Card setup" }).getAttribute("href")).toBe(SETUP);
+    expect(screen.getByRole("link", { name: "Back to Your card" }).getAttribute("href")).toBe(SETUP);
     expect(screen.getByRole("link", { name: "Add your dates" }).getAttribute("href")).toBe(`/applications/${ID}/reminders?from=setup`);
   });
 

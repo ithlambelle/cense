@@ -40,7 +40,7 @@ test("a student follows Discover's steps, says autopay is on with the minimum, a
   await expect(card.getByRole("checkbox", { name: /Turn on autopay/ })).toHaveCount(0);
   await card.getByRole("link", { name: /^Turn on autopay/ }).click();
   await expect(page).toHaveURL(setupUrl);
-  await expect(page.getByRole("heading", { level: 1, name: "Set up your Discover card" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Your first month: \d of 3$/ })).toBeVisible();
   await expect(page.getByText("UP NEXT")).toBeVisible();
   await expect(page.getByText("Turn on autopay at Discover")).toBeVisible();
   await expect(page.getByRole("link", { name: /^Add your dates/ })).not.toHaveAccessibleName(/done/);
@@ -68,7 +68,7 @@ test("a student follows Discover's steps, says autopay is on with the minimum, a
   await expect(site).toHaveAttribute("target", "_blank");
   await checkA11y("autopay steps");
   // The back arrow returns to the list.
-  await page.getByRole("link", { name: "Back to Card setup" }).click();
+  await page.getByRole("link", { name: "Back to Your card" }).click();
   await expect(page).toHaveURL(setupUrl);
   await page.getByRole("link", { name: "See steps" }).click();
 
@@ -164,7 +164,7 @@ test("the spend limit row opens its screens (spend-limit.spec.ts walks them)", a
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await page.getByRole("link", { name: /^Set a spend limit/ }).click();
   await expect(page).toHaveURL(new RegExp(`/applications/${id}/setup/spend-limit/suggestion$`));
-  await page.getByRole("link", { name: "Back to Card setup" }).click();
+  await page.getByRole("link", { name: "Back to Your card" }).click();
   await expect(page).toHaveURL(new RegExp(`/applications/${id}/setup$`));
 });
 

@@ -193,7 +193,7 @@ describe("tracked card paths", () => {
     }
     expect(allowedNext(`/applications/${ID}/setup/x`)).toBeNull();
     expect(paymentRemindersPath(ID, "setup")).toBe(`/applications/${ID}/reminders?from=setup`);
-    expect(remindersBackLink("setup", undefined, null, ID)).toEqual({ href: `/applications/${ID}/setup`, label: "Card setup" });
+    expect(remindersBackLink("setup", undefined, null, ID)).toEqual({ href: `/applications/${ID}/setup`, label: "Your card" });
     expect(remindersBackLink("setup", undefined, null)).toEqual({ href: "/home", label: "Home" });
   });
 
@@ -215,7 +215,7 @@ describe("tracked card paths", () => {
     expect(spendLimitOrigin(["home"])).toBe("setup");
     expect(spendLimitOrigin("https://evil.example")).toBe("setup");
     expect(spendLimitBackLink(ID, "home")).toEqual({ href: "/home", label: "Home" });
-    expect(spendLimitBackLink(ID, "setup")).toEqual({ href: `/applications/${ID}/setup`, label: "Card setup" });
+    expect(spendLimitBackLink(ID, "setup")).toEqual({ href: `/applications/${ID}/setup`, label: "Your card" });
   });
 
   it("opens autopay and the spend limit from the card's page, so Back and Save return to that page as it was opened", () => {
@@ -239,10 +239,10 @@ describe("tracked card paths", () => {
     expect(autopayBackLink(ID, "card", card, "home")).toEqual(cardDetails);
     expect(spendLimitBackLink(ID, "card", card, "home")).toEqual(cardDetails);
     expect(autopayBackLink(ID, "card", card)).toEqual({ href: `/cards/${card}`, label: "Card details" });
-    expect(autopayBackLink(ID, "setup", card, "home")).toEqual({ href: setup, label: "Card setup" });
+    expect(autopayBackLink(ID, "setup", card, "home")).toEqual({ href: setup, label: "Your card" });
     // A card not in the catalog has no page: the setup list.
-    expect(autopayBackLink(ID, "card", null)).toEqual({ href: setup, label: "Card setup" });
-    expect(spendLimitBackLink(ID, "card", null)).toEqual({ href: setup, label: "Card setup" });
+    expect(autopayBackLink(ID, "card", null)).toEqual({ href: setup, label: "Your card" });
+    expect(spendLimitBackLink(ID, "card", null)).toEqual({ href: setup, label: "Your card" });
   });
 });
 

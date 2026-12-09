@@ -12,10 +12,16 @@
 //   Cards, Penny, Calendar and Profile, approved Nov 16. "legacy": the
 //   three-tab bar with labels (Home, Cards, Learn) that was live until then.
 
+// - cardScreen "combined": the screen a card on Home opens, Flow 2 Combined
+//   (Figma D1 821:9043, D2 821:9122), chosen by Ben on Dec 9. "list": the
+//   setup list (I1, components/setup/card-setup-list.tsx) live until then.
+
 export type ChoiceCardLook = "borderless" | "legacy";
 export type NavLook = "five-tab" | "legacy";
+export type CardScreenLook = "combined" | "list";
 
-export const UI_VERSION: { choiceCard: ChoiceCardLook; nav: NavLook } = {
+export const UI_VERSION: { choiceCard: ChoiceCardLook; nav: NavLook; cardScreen: CardScreenLook } = {
   choiceCard: "borderless",
   nav: "five-tab",
+  cardScreen: "combined",
 };

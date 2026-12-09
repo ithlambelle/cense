@@ -61,11 +61,13 @@ test("autopay on the full balance and a $100 limit: Home, Updates and Reminder s
   const id = ((await created.json()) as { id: string }).id;
   const studentId = ((await (await page.request.get("/api/v1/me")).json()) as { id: string }).id;
 
-  // The setup list heads its steps without a count, not "Three steps" over
-  // four rows, and links to the card's own page.
+  // The card screen lists its steps under Next steps, without a count, not
+  // "Three steps" over four rows, and links to the card's own page under
+  // Card details.
   await page.goto(`/applications/${id}/setup`);
-  await expect(page.getByRole("heading", { level: 2, name: "Your steps" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Card details" })).toHaveAttribute("href", `/cards/${DISCOVER.cardId}`);
+  await expect(page.getByRole("tab", { name: "Next steps" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Card details" }).click();
+  await expect(page.getByRole("link", { name: "See the card page" })).toHaveAttribute("href", `/cards/${DISCOVER.cardId}`);
   await expect(page.getByText("Three steps")).toHaveCount(0);
 
   await setUpAutopay(page, id);
@@ -163,7 +165,7 @@ test("autopay on the full balance and a $100 limit: Home, Updates and Reminder s
   expect(href).toMatch(/^\/applications\/[0-9a-f-]{36}\/setup$/);
   await listed.click();
   await expect(page).toHaveURL(new RegExp(`${href}$`));
-  await expect(page.getByRole("heading", { level: 1, name: /^Set up your/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Your first month/ })).toBeVisible();
 
   // An old /plan link opens that card's setup list.
   const second = href!.split("/")[2];
