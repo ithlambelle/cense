@@ -188,7 +188,18 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
 
   // Dec 7, phase 3: the student's income answers.
   describe("income answers", () => {
-    const today = todayDate();
+    // A fixed day, not the real one. Counted back from the real date, the
+    // gig's payouts line up like a paycheck on a schedule on some days (Sep
+    // 30, Oct 30 and Nov 30 as seen from Dec 9, 2026), so the gig read as a
+    // monthly job and three tests here failed on Dec 9, 10 and 11.
+    const NOW = new Date("2026-12-08T17:00:00Z");
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const today = todayDate(NOW);
     // Money in on no schedule over 4 months (a gig), and an old row so the
     // history covers the last 3 full months.
     const gig = [-130, -100, -95, -70, -64, -40, -33, -12, -9].map((offset, index) => ({
