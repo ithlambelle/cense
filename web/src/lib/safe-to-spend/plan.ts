@@ -151,7 +151,8 @@
 // Money is cents; the walk keeps fractions (a $50 goal is 164.47¢ a day) and
 // the daily numbers are rounded down to the cent at the end.
 
-import { censeCategory, type CategoryKey } from "@/lib/budget/categories";
+import { BUDGET_CATEGORIES, censeCategory, censeCategoryOfDetailed, type CategoryKey } from "@/lib/budget/categories";
+import { billLine } from "@/lib/budget/lines";
 import type { RecurringCandidate } from "@/lib/budget/recurring";
 import { addDays, datesOnDay, dayInMonth } from "@/lib/reminders/schedule";
 
@@ -383,6 +384,23 @@ export type PlanInput = {
   // "The least you're sure you'll make in a month" (step 10), counted only
   // when no paycheck on a schedule is. Left out or null: not answered.
   leastMonthlyCents?: number | null;
+  // Numbers the student typed on Your money's This month (Ben, Dec 8, option
+  // 2: "what you type is what it uses"). Typed income replaces the income the
+  // pace counts, from the day it was typed; a typed need line (Rent and bills,
+  // Groceries, ...) replaces what the pace counts for that line. Wants are
+  // what the number is for, so typed wants never change it. Bills with a due
+  // date are still kept back on their dates in the look-ahead. Left out: none.
+  typed?: TypedAmounts;
+};
+
+// The need lines of This month (categories.ts, group "need").
+export const NEED_LINES = BUDGET_CATEGORIES.filter((category) => category.group === "need").map((category) => category.key) as CategoryKey[];
+
+export type TypedAmounts = {
+  // Typed income a month, and the day it was typed (YYYY-MM-DD).
+  income: { monthlyCents: number; typedOn: string } | null;
+  // Typed need lines, a month each.
+  needs: Partial<Record<CategoryKey, number>>;
 };
 
 export type PlanStream = {
@@ -483,6 +501,11 @@ export type SafeToSpendPlan = {
   // "The least you're sure you'll make in a month" when it is the income the
   // pace counts (step 10); null when a paycheck on a schedule is, or with no answer.
   leastMonthlyCents: number | null;
+  // Typed on This month and counted (option 2, Dec 8): the income a month
+  // (null when not typed), and how much the typed need lines move the bills a
+  // month (+ more, − less than found), with their labels. Null: none typed.
+  typedIncomeMonthlyCents: number | null;
+  typedNeeds: { lines: string[]; adjustCents: number } | null;
   incomeMonthlyCents: number;
   billsMonthlyCents: number;
   // Monthly payments found in the bank that no answer covers, each with its
@@ -817,9 +840,14 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   // a schedule is counted (it is all their income, never added to a paycheck).
   const least = input.leastMonthlyCents;
   const leastMonthlyCents = incomeRead === "ok" && streams.length === 0 && typeof least === "number" && Number.isSafeInteger(least) && least >= 0 ? least : null;
-  const incomeFound = streams.length > 0 || leastMonthlyCents !== null;
-  const incomeStatus: IncomeStatus = incomeRead === "failed" ? "read_failed" : incomeRead === "too_new" ? "reading" : incomeFound ? "found" : "not_found";
-  const incomeMonthlyCents = streams.reduce((sum, stream) => sum + stream.monthlyCents, 0) + (leastMonthlyCents ?? 0);
+  // Income typed on This month (option 2, Dec 8) is the income the pace
+  // counts, whatever the bank shows: the student's own number.
+  const typedIncome = input.typed?.income && Number.isSafeInteger(input.typed.income.monthlyCents) && input.typed.income.monthlyCents >= 0 && isDate(input.typed.income.typedOn)
+    ? input.typed.income
+    : null;
+  const incomeFound = streams.length > 0 || leastMonthlyCents !== null || typedIncome !== null;
+  const incomeStatus: IncomeStatus = typedIncome !== null ? "found" : incomeRead === "failed" ? "read_failed" : incomeRead === "too_new" ? "reading" : incomeFound ? "found" : "not_found";
+  const incomeMonthlyCents = typedIncome !== null ? typedIncome.monthlyCents : streams.reduce((sum, stream) => sum + stream.monthlyCents, 0) + (leastMonthlyCents ?? 0);
 
   // 2. Pace. Found bills count only once the bank was read (as income does).
   // An answered bill that a bigger transfer near its due date shows is
@@ -847,7 +875,13 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       return { ...bill, monthlyCents, cycleDaily: days >= 1 ? bill.amountCents / days : 0, nextDaily: monthlyCents / DAYS_PER_MONTH };
     });
   const longBillsMonthlyCents = longBills.reduce((sum, bill) => sum + bill.monthlyCents, 0);
-  const leftMonthlyCents = incomeMonthlyCents - billsMonthlyCents - foundBillsMonthlyCents - longBillsMonthlyCents - savingsMonthlyCents;
+  // Need lines typed on This month (option 2, Dec 8): each replaces what the
+  // pace counts on that line (answered bills, found bills and bills every few
+  // months, put on the line the bank would use), so the bills a month move by
+  // typed − counted. Dated bills are still kept back on their dates below.
+  const typedNeeds = typedNeedsAdjust(input.typed?.needs ?? {}, paid, found, longBills);
+  const typedAdjustCents = typedNeeds?.adjustCents ?? 0;
+  const leftMonthlyCents = incomeMonthlyCents - billsMonthlyCents - foundBillsMonthlyCents - longBillsMonthlyCents - typedAdjustCents - savingsMonthlyCents;
   const paceExact = incomeFound ? Math.max(0, leftMonthlyCents) / DAYS_PER_MONTH : null;
   const paceDailyCents = paceExact === null ? null : floorCents(paceExact);
 
@@ -876,13 +910,18 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
           return { from: from < firstOfMonth ? firstOfMonth : from > today ? today : from, monthlyCents: PAYCHECKS_PER_MONTH[stream.cadence] * stream.amountCents };
         })
     : [];
-  const outgoingMonthlyCents = billsMonthlyCents + foundBillsMonthlyCents + longBillsMonthlyCents + savingsMonthlyCents;
+  const outgoingMonthlyCents = billsMonthlyCents + foundBillsMonthlyCents + longBillsMonthlyCents + typedAdjustCents + savingsMonthlyCents;
   const monthBaseCents = monthStreams.length > 0 ? monthIncomeCents : (leastMonthlyCents ?? 0);
+  // Typed income counts from the day it was typed (as a Yes does), so the
+  // days before keep the pace they had and the number never jumps.
+  const typedFrom = typedIncome === null ? null : typedIncome.typedOn < firstOfMonth ? firstOfMonth : typedIncome.typedOn;
+  const monthIncomeOn = (date: string): number =>
+    typedIncome !== null && typedFrom !== null && typedFrom <= date
+      ? typedIncome.monthlyCents
+      : monthBaseCents + addedStreams.reduce((sum, stream) => sum + (stream.from <= date ? stream.monthlyCents : 0), 0);
   // This month's pace on `date`, a day.
   const monthPaceOn = (date: string): number | null =>
-    priced
-      ? Math.max(0, monthBaseCents + addedStreams.reduce((sum, stream) => sum + (stream.from <= date ? stream.monthlyCents : 0), 0) - outgoingMonthlyCents) / DAYS_PER_MONTH
-      : paceExact;
+    priced ? Math.max(0, monthIncomeOn(date) - outgoingMonthlyCents) / DAYS_PER_MONTH : paceExact;
   const monthPaceExact = monthPaceOn(today);
 
   // 3. The window: at least LOOKAHEAD_DAYS, then on to the main income's payday.
@@ -1181,6 +1220,8 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     incomeStatus,
     streams,
     leastMonthlyCents,
+    typedIncomeMonthlyCents: typedIncome?.monthlyCents ?? null,
+    typedNeeds,
     incomeMonthlyCents,
     billsMonthlyCents,
     foundBills: found.map(({ name, amountCents, nextDate }) => ({ name, amountCents, nextDate })),
@@ -1214,4 +1255,31 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     rollover,
     cushion,
   };
+}
+
+// How the need lines typed on This month move the bills a month (option 2,
+// Dec 8): for each typed need line, typed − what the pace counts there now
+// (answered bills by billLine, found bills and bills every few months by
+// their Plaid category). Null when no need line is typed.
+export function typedNeedsAdjust(
+  typed: Partial<Record<CategoryKey, number>>,
+  paid: readonly BillAnswer[],
+  found: readonly Pick<FoundBill, "amountCents" | "categoryDetailed">[],
+  longBills: readonly { monthlyCents: number; categoryDetailed: string | null }[],
+): { lines: string[]; adjustCents: number } | null {
+  const lines = NEED_LINES.filter((key) => {
+    const cents = typed[key];
+    return typeof cents === "number" && Number.isSafeInteger(cents) && cents >= 0;
+  });
+  if (lines.length === 0) return null;
+  const counted = new Map<CategoryKey, number>();
+  const add = (key: CategoryKey | null, cents: number) => {
+    if (key !== null) counted.set(key, (counted.get(key) ?? 0) + cents);
+  };
+  for (const answer of paid) add(billLine(answer.bill), answer.monthlyCents ?? 0);
+  for (const bill of found) add(bill.categoryDetailed === null ? null : censeCategoryOfDetailed(bill.categoryDetailed), bill.amountCents);
+  for (const bill of longBills) add(bill.categoryDetailed === null ? null : censeCategoryOfDetailed(bill.categoryDetailed), bill.monthlyCents);
+  const adjustCents = lines.reduce((sum, key) => sum + typed[key]! - (counted.get(key) ?? 0), 0);
+  const labels = BUDGET_CATEGORIES.filter((category) => lines.includes(category.key)).map((category) => category.label);
+  return { lines: labels, adjustCents };
 }

@@ -1072,6 +1072,26 @@ components:
             - integer
             - "null"
           minimum: 0
+        typedIncomeMonthlyCents:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+        typedNeeds:
+          type:
+            - object
+            - "null"
+          properties:
+            lines:
+              type: array
+              items:
+                type: string
+            adjustCents:
+              type: integer
+          required:
+            - lines
+            - adjustCents
+          additionalProperties: false
         incomeMonthlyCents:
           type: integer
         billsMonthlyCents:
@@ -1391,6 +1411,8 @@ components:
         - incomeStatus
         - streams
         - leastMonthlyCents
+        - typedIncomeMonthlyCents
+        - typedNeeds
         - incomeMonthlyCents
         - billsMonthlyCents
         - foundBills

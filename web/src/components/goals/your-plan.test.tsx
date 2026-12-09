@@ -18,7 +18,7 @@ import type { Goal } from "@/lib/api/goals";
 import type { BillAnswer } from "@/lib/api-client/safe-to-spend";
 import { planSummary } from "@/lib/goals/plan";
 import { computeSafeToSpend } from "@/lib/safe-to-spend/compute";
-import { planSafeToSpend, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
+import { planSafeToSpend, type PlanInput, type SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 
 import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
 import { planMonthLines } from "@/components/safe-to-spend/month-lines";
@@ -198,8 +198,9 @@ describe("YourPlan with safe to spend v2", () => {
     { bill: "car", coveredBy: "none", monthlyCents: null, dueDay: null },
   ];
   const JORDAN_GOAL: Goal = { ...GOAL, amountCents: 100_000, targetDate: "2027-06-08", monthlyCents: 16_667 };
-  const jordan = (savedSetAsideCents: number) =>
+  const jordan = (savedSetAsideCents: number, typed?: PlanInput["typed"]) =>
     planSafeToSpend({
+      typed,
       today: "2026-12-08",
       accounts: [{ kind: "cash", counted: true, balanceCents: 164_000 }],
       bills: JORDAN_BILLS,
@@ -250,6 +251,25 @@ describe("YourPlan with safe to spend v2", () => {
     expect(before.at(-1)).toBe("Left each month$95.96");
     cleanup();
     expect(homeMonth(jordan(JORDAN_GOAL.monthlyCents))).toEqual(before);
+  });
+
+  // #201 (Yunho, Dec 8): numbers typed on This month show on Home's month, so
+  // they show on the plan too, or the two disagree again.
+  it("numbers typed on This month show on the plan exactly as on Home", () => {
+    const typed: PlanInput["typed"] = { income: { monthlyCents: 140_000, typedOn: "2026-11-20" }, needs: { groceries: 20_000 } };
+    const plan = jordan(JORDAN_GOAL.monthlyCents, typed);
+    const home = homeMonth(plan);
+    showV2(plan, JORDAN_GOAL.monthlyCents, { ...JORDAN_GOAL, acceptedMonthlyCents: JORDAN_GOAL.monthlyCents });
+    expect(rows()).toEqual(home);
+    // $1,400 − $950.38 − $11.99 − ($200 − $55.38) − $166.67 = $126.34.
+    expect(rows()).toEqual([
+      "PayYou typed on This month$1,400",
+      "Bills each monthRent, phone and groceries−$950.38",
+      "Bills we foundSpotify−$11.99",
+      "You typed on This monthGroceries−$144.62",
+      "Savings goal−$166.67",
+      "Left each month$126.34",
+    ]);
   });
 
   it("a goal more than is left shows Left each month below zero, as Home would", () => {

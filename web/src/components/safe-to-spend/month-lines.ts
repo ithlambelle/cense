@@ -15,7 +15,7 @@ import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
 import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
 import type { BillAnswer } from "@/lib/safe-to-spend/compute";
-import { BILL_COPY, foundBillsLine, incomeLine, longBillsLine, PLAN_COPY, streamLine } from "@/lib/safe-to-spend/copy";
+import { BILL_COPY, foundBillsLine, incomeLine, longBillsLine, PLAN_COPY, streamLine, typedNeedsLine } from "@/lib/safe-to-spend/copy";
 import type { SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
 
 export type MonthLine = { label: string; sub?: string | null; value: string };
@@ -35,6 +35,8 @@ export function paidBillsLine(bills: BillAnswer[]): string | null {
 
 // With no paycheck found, pay is $0 (Ben, Dec 4): cash is never spread. With
 // no paycheck on a schedule, the least the student is sure to make (Dec 7).
+// Income typed on This month is the income counted, and need lines typed there
+// show as the change they make to the bills (Dec 8, option 2, #201).
 // `savingsMonthlyCents`: the savings goal to show; left out, the saved one.
 export function planMonthLines(
   plan: SafeToSpendPlan,
@@ -44,7 +46,9 @@ export function planMonthLines(
 ): MonthLines {
   const leftCents = plan.leftMonthlyCents + plan.savingsMonthlyCents - savingsMonthlyCents;
   const pay: MonthLine[] =
-    plan.streams.length > 0
+    plan.typedIncomeMonthlyCents !== null
+      ? [{ label: PLAN_COPY.pay, sub: PLAN_COPY.typedOnThisMonth, value: moneyAmount(plan.typedIncomeMonthlyCents) }]
+      : plan.streams.length > 0
       ? plan.streams.map((stream) => ({ label: stream.familySupport ? PLAN_COPY.family : PLAN_COPY.pay, sub: streamLine(stream), value: moneyAmount(stream.monthlyCents) }))
       : plan.leastMonthlyCents !== null
         ? [{ label: PLAN_COPY.pay, sub: PLAN_COPY.leastPay, value: moneyAmount(plan.leastMonthlyCents) }]
@@ -52,12 +56,17 @@ export function planMonthLines(
   const found: MonthLine[] = plan.foundBills.length > 0 ? [{ label: PLAN_COPY.foundBills, sub: foundBillsLine(plan), value: minus(plan.foundBillsMonthlyCents) }] : [];
   // Bills every 3, 6 or 12 months, by name, at their share of a month (Dec 7).
   const long: MonthLine[] = plan.longBills.length > 0 ? [{ label: PLAN_COPY.longBills, sub: longBillsLine(plan), value: minus(plan.longBillsMonthlyCents) }] : [];
+  const typedNeeds: MonthLine[] =
+    plan.typedNeeds && plan.typedNeeds.adjustCents !== 0
+      ? [{ label: PLAN_COPY.typedNeeds, sub: typedNeedsLine(plan.typedNeeds.lines), value: signedMoney(-plan.typedNeeds.adjustCents) }]
+      : [];
   return {
     lines: [
       ...pay,
       { label: PLAN_COPY.billsEachMonth, sub: paidBillsLine(bills), value: minus(plan.billsMonthlyCents) },
       ...found,
       ...long,
+      ...typedNeeds,
       { label: YOUR_MONEY_COPY.setAside, value: minus(savingsMonthlyCents) },
     ],
     total: { label: PLAN_COPY.leftEachMonth, value: signedMoney(leftCents) },
