@@ -41,6 +41,12 @@ npx tsx scripts/check-card-sources.ts --only chase-freedom-unlimited,citi-double
 
 `--channel chrome` uses your installed Google Chrome instead. `--save-pages DIR` keeps what was read and `--from-pages DIR` re-checks it without opening any page, which is how to tune the check without visiting issuers again.
 
+## Purchase APRs
+
+Each card's purchase APR is in `web/src/lib/cards/apr.ts`, read on the issuer's page on that card's `verifiedAt` (all 53 on 2026-12-09). The card page shows the rate and that day under "Fees and rates". The weekly check does not read these yet, so they are re-read by hand. Every rate is variable and moves when the Prime Rate does.
+
+To update one: re-read the card's `sourceUrl`, change the figures (whole basis points, so 29.24% is `2924`) and set that card's `verifiedAt`. A card whose rate cannot be read has the status `not_verified` and no number, and its page points to the issuer; never fill a rate in from another site. On Bank of America pages, read the Terms and Conditions text: the hidden page data there carries an older rate.
+
 ## Being a good visitor
 
 The check reads public pages only and never signs in. It visits each page once per run with a pause of about four seconds between visits, asks for no images, video or fonts, and uses an ordinary desktop browser's user agent. If an issuer blocks it, it reports "could not load" and stops there; it never tries to get around bot protection.

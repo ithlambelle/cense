@@ -217,10 +217,24 @@ describe("CardDetailView, a card the student does not have (K2)", () => {
     expect(box.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "Annual fee · $0",
       "Foreign fee · 0%",
+      "Purchase APR · 29.24% (variable)",
       `Deposit · From $${card.depositMinCents / 100}`,
       "Credit check · Yes",
     ]);
     expect(box.getByText(/refundable deposit/i)).toBeTruthy();
+    // The day the APR was read, once, under the lines.
+    expect(box.getAllByText(/^APR as of Dec 9, 2026\./)).toHaveLength(1);
+  });
+
+  it("shows no rate and no date where none was read, and “No interest” for the Chime Card", () => {
+    const { unmount } = render(<CardDetailView card={catalogCard("citi-double-cash")} signedIn />);
+    expect(open("Fees and rates").getByText("Purchase APR · See Citi’s page")).toBeTruthy();
+    expect(screen.queryByText(/as of/i)).toBeNull();
+    unmount();
+    render(<CardDetailView card={catalogCard("chime-card")} signedIn />);
+    const box = open("Fees and rates");
+    expect(box.getByText("Purchase APR · No interest")).toBeTruthy();
+    expect(box.queryByText(/0% APR/)).toBeNull();
   });
 
   it("says what a secured card and its deposit are under the name, linking Penny's answer when signed in", () => {
