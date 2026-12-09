@@ -3,8 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { track } from "@/lib/analytics";
 import { refreshBank } from "@/lib/api-client/safe-to-spend";
 import { isStale } from "@/lib/safe-to-spend/compute";
+import { refreshFailureReason } from "@/lib/safe-to-spend/drop-off-events";
 
 // The link needs the student: Home, read again, shows the notice in place of
 // the number.
@@ -23,6 +25,8 @@ export function RefreshWhenStale({ refreshedAt }: { refreshedAt: string | null }
     let cancelled = false;
     void refreshBank().then((outcome) => {
       if (cancelled) return;
+      // After the check above, so Strict Mode's second run is the one counted.
+      if (outcome.kind === "failed") track("bank_refresh_failed", { place: "home", reason: refreshFailureReason(outcome.code) });
       if (outcome.kind === "ok" || (outcome.kind === "failed" && outcome.code !== null && BROKEN_LINK.has(outcome.code))) {
         router.refresh();
         return;

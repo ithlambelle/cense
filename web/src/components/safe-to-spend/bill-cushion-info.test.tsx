@@ -129,11 +129,12 @@ describe("the bill cushion line and its explainer", () => {
   });
 
   it("counts each open, with where (Ben, Dec 8), and never an amount", async () => {
+    // Home's card also counts what it shows (safe_to_spend_viewed, Dec 9).
+    const opens = () => track.mock.calls.filter(([event]) => event === "bill_cushion_info_viewed");
     render(<SafeToSpendHome safeToSpend={home()} />);
-    expect(track).not.toHaveBeenCalled();
+    expect(opens()).toEqual([]);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: NAME })));
-    expect(track).toHaveBeenCalledTimes(1);
-    expect(track).toHaveBeenCalledWith("bill_cushion_info_viewed", { place: "home" });
+    expect(opens()).toEqual([["bill_cushion_info_viewed", { place: "home" }]]);
   });
 
   it("from How it adds up, the place is how_it_adds_up", async () => {

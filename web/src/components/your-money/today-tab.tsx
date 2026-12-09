@@ -25,6 +25,7 @@ import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
 import { BILL_COPY, foundBillsLine, PLAN_COPY, SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 import { billTimesDue, computeSafeToSpend, noneCounted, type Bill, type BillAnswer } from "@/lib/safe-to-spend/compute";
+import { refreshFailureReason } from "@/lib/safe-to-spend/drop-off-events";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useNow } from "@/lib/use-now";
 
@@ -161,6 +162,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
     setRefreshing(true);
     setRefreshError(null);
     const result = await refreshBank();
+    if (result.kind === "failed") track("bank_refresh_failed", { place: "your_money", reason: refreshFailureReason(result.code) });
     if (!isMounted()) return;
     setRefreshing(false);
     if (result.kind === "signed-out") return router.replace(signInPath(ROUTES.safeToSpend));
@@ -206,7 +208,7 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
       >
         {/* The same sum as the number, as the student types. Closed at $0
             too: the rows below already show the working open. */}
-        {broken ? null : <HowItAddsUp sum={sum} cardCount={cards.length} bills={current.bills} today={today} openAtZero={false} plan={plan} asking={Boolean(data.income?.paycheckQuestion)} />}
+        {broken ? null : <HowItAddsUp sum={sum} cardCount={cards.length} bills={current.bills} today={today} openAtZero={false} plan={plan} asking={Boolean(data.income?.paycheckQuestion)} place="your_money" />}
       </MoneyHero>
       {/* One question about income at most (Dec 7), as on Home; above the
           tabs, never between them and their content (design review, Dec 8). */}

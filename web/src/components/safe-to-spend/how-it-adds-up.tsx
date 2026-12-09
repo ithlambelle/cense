@@ -29,7 +29,7 @@ import { useId, useState } from "react";
 
 import { WithCushionInfo } from "@/components/safe-to-spend/bill-cushion-info";
 import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
-import { SENSITIVE } from "@/lib/analytics";
+import { SENSITIVE, track } from "@/lib/analytics";
 import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
 import {
@@ -240,6 +240,8 @@ function SectionRows({ section }: { section: Section }) {
 // with, so the bills line can say which bills it is. `openAtZero` false is for
 // Your money, Today, whose rows under the hero already show the working open.
 // `plan`: safe to spend v2's output, shown in place of the sum when present.
+// `place`: where it is, for how_it_adds_up_viewed, counted on each tap that
+// opens it (Dec 9).
 export function HowItAddsUp({
   sum,
   cardCount,
@@ -248,6 +250,7 @@ export function HowItAddsUp({
   openAtZero = true,
   plan,
   asking = false,
+  place = "home",
 }: {
   sum: SafeToSpendSum;
   cardCount: number;
@@ -257,6 +260,7 @@ export function HowItAddsUp({
   plan?: SafeToSpendPlan;
   // A paycheck question is on the same screen (design review, Dec 8).
   asking?: boolean;
+  place?: "home" | "your_money";
 }) {
   const id = useId();
   const working = plan ? planWorking(plan, bills, cardCount, asking) : sumWorking(sum, cardCount, bills, today);
@@ -270,7 +274,10 @@ export function HowItAddsUp({
         type="button"
         aria-expanded={open}
         aria-controls={id}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          if (!open) track("how_it_adds_up_viewed", { place });
+          setOpen((current) => !current);
+        }}
         className="flex min-h-11 items-center gap-1.5 rounded-sm px-1 text-body-s font-semibold text-white hover:text-light-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-off-white"
       >
         {YOUR_MONEY_COPY.howItAddsUp}

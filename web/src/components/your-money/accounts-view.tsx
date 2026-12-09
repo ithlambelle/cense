@@ -19,12 +19,13 @@ import { DisconnectSheet } from "@/components/your-money/disconnect-sheet";
 import { AppHeader } from "@/components/ui/app-header";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
-import { SENSITIVE } from "@/lib/analytics";
+import { SENSITIVE, track } from "@/lib/analytics";
 import { createLinkToken, disconnectBank, linkBank, refreshBank, type SafeToSpendData } from "@/lib/api-client/safe-to-spend";
 import { openLink } from "@/lib/plaid/link";
 import { ROUTES, safeToSpendSetupPath, signInPath } from "@/lib/routes";
 import { MAX_BANKS } from "@/lib/safe-to-spend/compute";
 import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
+import { refreshFailureReason } from "@/lib/safe-to-spend/drop-off-events";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
@@ -92,6 +93,7 @@ export function AccountsView({ data, canLink = true, canUpdate = true, sandbox =
     setBusy({ action: "refresh", bankId: bank.id });
     setNote(null);
     const result = await refreshBank(bank.id);
+    if (result.kind === "failed") track("bank_refresh_failed", { place: "accounts", reason: refreshFailureReason(result.code) });
     if (result.kind === "signed-out") return router.replace(signInPath(ROUTES.accounts));
     if (result.kind === "ok" || result.code === "reconnect_needed" || result.code === "relink_needed") {
       router.refresh();
@@ -112,8 +114,10 @@ export function AccountsView({ data, canLink = true, canUpdate = true, sandbox =
     if (outcome.kind === "cancelled") return finish({ kind: "info", text: "Your bank is still waiting for you to sign in." });
     if (outcome.kind !== "connected") return finish({ kind: "error", text: "The bank connection didn’t finish. Please try again." });
     const result = await refreshBank(bank.id);
+    if (result.kind === "failed") track("bank_refresh_failed", { place: "accounts", reason: refreshFailureReason(result.code) });
     if (result.kind === "signed-out") return router.replace(signInPath(ROUTES.accounts));
     if (result.kind === "failed") return finish({ kind: "error", text: result.message });
+    track("bank_link_completed", { purpose: "reconnect" });
     router.refresh();
     finish(null);
   }
@@ -130,6 +134,7 @@ export function AccountsView({ data, canLink = true, canUpdate = true, sandbox =
     const linked = await linkBank(outcome.publicToken, outcome.institutionId);
     if (linked.kind === "signed-out") return router.replace(signInPath(ROUTES.accounts));
     if (linked.kind === "failed") return finish({ kind: "error", text: linked.message });
+    track("bank_link_completed", { purpose: "another_bank" });
     router.refresh();
     finish(null);
   }

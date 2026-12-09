@@ -4,6 +4,9 @@
 // touches Cense, and session replay cannot record it.
 // https://plaid.com/docs/link/web/
 
+import { track } from "@/lib/analytics";
+import { linkExitStatus, linkPurposeOf } from "@/lib/safe-to-spend/drop-off-events";
+
 export const PLAID_LINK_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js";
 
 type LinkError = { error_type: string; error_code: string } | null;
@@ -77,34 +80,51 @@ export type LinkPurpose = { mode: "create" | "update"; studentId: string; expira
 
 // Opens Link with a token from POST /bank-link/link-token and resolves once
 // it closes.
+//
+// Counted for the pilot funnel (Dec 9): bank_link_started once each time Link
+// is asked to open (a return from a bank's own sign-in page carries on the
+// start already counted), and bank_link_exited once when it ends without a
+// bank, with Plaid's exit status only. Connecting is counted by the screen,
+// once the server has saved the bank (bank_link_completed).
 export async function openLink(token: string, options?: LinkPurpose & { receivedRedirectUri?: string }): Promise<LinkOutcome> {
+  const purpose = linkPurposeOf(options);
+  if (!options?.receivedRedirectUri) track("bank_link_started", { purpose });
+  const unavailable = (): LinkOutcome => {
+    track("bank_link_exited", { purpose, outcome: "unavailable", status: "none" });
+    return { kind: "unavailable" };
+  };
   let factory: PlaidLinkFactory;
   try {
     factory = await loadLink();
   } catch {
-    return { kind: "unavailable" };
+    return unavailable();
   }
   // Store only the short-lived Link token, never an access/public token.
   // sessionStorage survives same-tab OAuth navigation and is tab-scoped.
   if (options && !options.receivedRedirectUri) {
     const { mode, studentId, expiration, bankId, another } = options;
     try { sessionStorage.setItem("cense.plaid.oauth", JSON.stringify({ token, mode, studentId, expiration, ...(bankId ? { bankId } : {}), ...(another ? { another } : {}) })); }
-    catch { return { kind: "unavailable" }; }
+    catch { return unavailable(); }
   }
   return new Promise<LinkOutcome>((resolve) => {
     let handler: LinkHandler | null = null;
-    const finish = (outcome: LinkOutcome) => {
+    let counted = false;
+    const finish = (outcome: LinkOutcome, exit?: unknown) => {
       try { sessionStorage.removeItem("cense.plaid.oauth"); } catch { /* Storage can be disabled. */ }
       resolve(outcome);
       // After the callback returns, as Plaid asks.
       setTimeout(() => handler?.destroy(), 0);
+      // Once for this Link, whatever Plaid calls after it has closed.
+      if (counted) return;
+      counted = true;
+      if (outcome.kind === "cancelled" || outcome.kind === "failed") track("bank_link_exited", { purpose, outcome: outcome.kind, status: linkExitStatus(exit) });
     };
     try {
       handler = factory.create({
         token,
         ...(options?.receivedRedirectUri ? { receivedRedirectUri: options.receivedRedirectUri } : {}),
         onSuccess: (publicToken, metadata) => finish({ kind: "connected", publicToken, institutionId: institutionIdOf(metadata) }),
-        onExit: (error) => finish(error ? { kind: "failed" } : { kind: "cancelled" }),
+        onExit: (error, metadata) => finish(error ? { kind: "failed" } : { kind: "cancelled" }, metadata),
       });
       handler.open();
     } catch {
