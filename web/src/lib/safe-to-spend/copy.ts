@@ -135,7 +135,8 @@ export const PLAN_COPY = {
   pay: "Pay",
   family: "Family money",
   billsEachMonth: "Bills each month",
-  leftEachMonth: "Left each month",
+  // Was "Left each month" (Ben, Dec 9: "Left" named four different numbers).
+  leftEachMonth: "Spending money each month",
   pace: "Your daily amount",
   coveringCards: "Covering your card balance",
   // Income with no schedule (Dec 7): no pay is counted before it lands.
@@ -162,6 +163,10 @@ export const PLAN_COPY = {
   setAsideDaily: "Set aside day by day",
   // This month's rows (Ben, Dec 7: rollover within the month).
   spendingMoney: "Spending money",
+  // How it adds up's last part when this month's rows lead (Ben, Dec 9: one
+  // chain, top to bottom, and "Left" for no other number): today's pay,
+  // bills and savings, so the student sees what next month starts from.
+  payNow: "Your pay now",
   spentSoFar: "Spent so far",
   // Money not spent earlier this month that the bills still need.
   keptForBills: "Kept for bills",
@@ -223,7 +228,7 @@ export function monthTitle(today: string): string {
 // they disagree: "$13.48 a day × 31 days, your daily amount on Dec 1".
 export function spendingMoneyLine(dailyCents: number, days: number, setOn: string | null = null, todayPaceCents: number | null = null): string {
   const line = cushionDaysLine(dailyCents, days);
-  return setOn !== null && todayPaceCents !== dailyCents ? `${line}, your daily amount on ${shortDate(setOn)}` : line;
+  return setOn !== null && todayPaceCents !== dailyCents ? `${line}, set on ${shortDate(setOn)}` : line;
 }
 
 // This month's spending money, when pay counted since the 1st raised the
@@ -239,6 +244,22 @@ export function monthSpendingLine(month: Pick<Rollover, "paceDailyCents" | "pace
 }
 
 // "Left for 25 days".
+// This month's last row when it leads How it adds up: "Still to spend, 23 days".
+export function stillToSpend(days: number): string {
+  return `Still to spend, ${days} ${days === 1 ? "day" : "days"}`;
+}
+
+// The number's line under it: "÷ 23 days left".
+export function perDaysLeftLine(days: number): string {
+  return `÷ ${days} ${days === 1 ? "day" : "days"} left`;
+}
+
+// Under "Spending money each month" when this month's amount was set on the
+// 1st from different pay: "December keeps the amount set on Dec 1".
+export function monthKeepsLine(today: string, setOn: string): string {
+  return `${MONTHS[Number(today.slice(5, 7)) - 1]} keeps the amount set on ${shortDate(setOn)}`;
+}
+
 export function leftForDays(days: number): string {
   return `Left for ${days} ${days === 1 ? "day" : "days"}`;
 }

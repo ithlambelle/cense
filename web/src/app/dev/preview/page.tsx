@@ -14,6 +14,11 @@ import { ReminderSavedView } from "@/components/denied/reminder-saved-view";
 import { ReminderSetup } from "@/components/denied/reminder-setup";
 import { SecondLook } from "@/components/denied/second-look";
 import { AddCardScreen } from "@/components/home/add-card-form";
+import { HowItAddsUp } from "@/components/safe-to-spend/how-it-adds-up";
+import { MoneyHero } from "@/components/your-money/parts";
+import { moneyAmount } from "@/lib/money";
+import type { BillAnswer, SafeToSpendSum } from "@/lib/safe-to-spend/compute";
+import { planSafeToSpend } from "@/lib/safe-to-spend/plan";
 import { CardScreen } from "@/components/setup/card-screen";
 import { cardRewards } from "@/lib/cards/rewards";
 import { infoBoxes } from "@/lib/setup/card-screen";
@@ -112,7 +117,33 @@ const SCREENS = {
   // and no bank (-new).
   "card-screen": () => cardScreenSample(true),
   "card-screen-new": () => cardScreenSample(false),
+  // How it adds up with this month's rows (Ben, Dec 9: one chain): Maya from
+  // plan.test.ts on Dec 4, with $300 spent. Open it with its button.
+  "how-it-adds-up": () => howItAddsUpSample(),
 } as const;
+
+function howItAddsUpSample() {
+  const bills: BillAnswer[] = [
+    { bill: "rent", coveredBy: "me", monthlyCents: 50000, dueDay: 1 },
+    { bill: "phone", coveredBy: "me", monthlyCents: 4000, dueDay: 15 },
+  ];
+  const plan = planSafeToSpend({
+    today: "2026-12-04",
+    accounts: [{ kind: "cash", counted: true, balanceCents: 62000 }],
+    bills,
+    savingsMonthlyCents: 5000,
+    income: [{ name: "Campus cafe", familySupport: false, amountCents: 50000, cadence: "biweekly", nextDate: "2026-12-11" }],
+    spentThisMonthCents: 30000,
+  });
+  const sum = { cashCents: 0, cardCents: 0, billsCents: 0, setAsideCents: 0, leftCents: 0, days: 30, dailyCents: 0 } as SafeToSpendSum;
+  return (
+    <div className="mx-auto max-w-phone p-6">
+      <MoneyHero ariaLabel="Safe to spend" label="Safe to spend today:" amount={moneyAmount(plan.dailyCents)} unit=" a day" left="From your pay">
+        <HowItAddsUp sum={sum} plan={plan} cardCount={0} bills={bills} today="2026-12-04" />
+      </MoneyHero>
+    </div>
+  );
+}
 
 function cardScreenSample(started: boolean) {
   const card = findCard("discover-it-student-cash-back") ?? null;

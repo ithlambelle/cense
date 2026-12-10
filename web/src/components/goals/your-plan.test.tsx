@@ -218,14 +218,16 @@ describe("YourPlan with safe to spend v2", () => {
         month={planMonthLines(plan, JORDAN_BILLS, false, goal.monthlyCents)}
       />,
     );
-  // How it adds up's month: every row down to Left each month.
+  // How it adds up's month: every row down to Spending money each month.
   function homeMonth(plan: SafeToSpendPlan): (string | null)[] {
     render(<HowItAddsUp sum={computeSafeToSpend({ accounts: [], bills: JORDAN_BILLS, setAsideCents: 0, today: "2026-12-08" })} plan={plan} cardCount={0} bills={JORDAN_BILLS} today="2026-12-08" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     const items = within(screen.getByRole("list", { name: "How it adds up" })).getAllByRole("listitem").map((row) => row.textContent);
-    const end = items.findIndex((text) => text?.startsWith("Left each month"));
+    // Since Dec 9 the month's rows come after the number, under "Your pay now".
+    const start = items.indexOf("Your pay now");
+    const end = items.findIndex((text) => text?.startsWith("Spending money each month"));
     cleanup();
-    return items.slice(0, end + 1);
+    return items.slice(start + 1, end + 1);
   }
 
   it("once accepted, shows exactly Home's month: the pay counted going forward and the bills we found", () => {
@@ -238,7 +240,7 @@ describe("YourPlan with safe to spend v2", () => {
       "Bills each monthRent, phone and groceries−$950.38",
       "Bills we foundSpotify−$11.99",
       "Savings goal−$166.67",
-      "Left each month$95.96",
+      "Spending money each month$95.96",
     ]);
     // Never last month's actual pay ($1,252.50 with the $640 paycheck).
     expect(screen.queryByText("$1,252.50")).toBeNull();
@@ -248,7 +250,7 @@ describe("YourPlan with safe to spend v2", () => {
     showV2(jordan(0), 0);
     const before = rows();
     expect(before.at(-2)).toBe("Savings goal−$166.67");
-    expect(before.at(-1)).toBe("Left each month$95.96");
+    expect(before.at(-1)).toBe("Spending money each month$95.96");
     cleanup();
     expect(homeMonth(jordan(JORDAN_GOAL.monthlyCents))).toEqual(before);
   });
@@ -268,13 +270,13 @@ describe("YourPlan with safe to spend v2", () => {
       "Bills we foundSpotify−$11.99",
       "You typed on This monthGroceries−$144.62",
       "Savings goal−$166.67",
-      "Left each month$126.34",
+      "Spending money each month$126.34",
     ]);
   });
 
-  it("a goal more than is left shows Left each month below zero, as Home would", () => {
+  it("a goal more than is left shows Spending money each month below zero, as Home would", () => {
     const big = { ...JORDAN_GOAL, monthlyCents: 30_000 };
     showV2(jordan(0), 0, big);
-    expect(rows().at(-1)).toBe("Left each month−$37.37");
+    expect(rows().at(-1)).toBe("Spending money each month−$37.37");
   });
 });

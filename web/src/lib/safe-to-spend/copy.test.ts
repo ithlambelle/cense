@@ -162,7 +162,7 @@ describe("spendingMoneyLine", () => {
   it("names the 1st only when the month's pace differs from today's", () => {
     expect(spendingMoneyLine(986, 31)).toBe("$9.86 a day × 31 days");
     expect(spendingMoneyLine(986, 31, "2026-12-01", 986)).toBe("$9.86 a day × 31 days");
-    expect(spendingMoneyLine(986, 31, "2026-12-01", 328)).toBe("$9.86 a day × 31 days, your daily amount on Dec 1");
+    expect(spendingMoneyLine(986, 31, "2026-12-01", 328)).toBe("$9.86 a day × 31 days, set on Dec 1");
   });
 
   it("names the day new pay raised the pace, and what the days before had (Dec 8)", () => {

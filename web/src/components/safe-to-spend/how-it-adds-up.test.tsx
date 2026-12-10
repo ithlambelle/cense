@@ -210,24 +210,27 @@ describe("How it adds up, v2", () => {
     });
   const notes = () => within(screen.getByRole("list", { name: "About this number" })).getAllByRole("listitem").map((item) => item.textContent);
 
-  it("Maya: pay − bills − savings goal = left each month, ÷ 30.4 days; this month's money, minus spent, ÷ days left", () => {
+  it("Maya: one chain, this month's money minus spent ÷ days left, then what pay now leaves each month", () => {
     const plan = maya("2026-12-04", 62000, "2026-12-11");
     render(<HowItAddsUp sum={ZERO} plan={plan} cardCount={0} bills={MAYA_BILLS} today="2026-12-04" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     // Ben, Dec 7 (rollover within the month): $13.48 × 31 = $417.88 for
     // December; $300 spent by Dec 4 leaves $117.88 for 28 days: $4.21 a day.
+    // Ben, Dec 9: one chain top to bottom, no daily rate in between, and
+    // "Left" for no total; what pay now leaves each month comes after.
     expect(amounts()).toEqual([
-      { label: "Pay$500 every two weeks, counted 2 a month", value: "$1,000" },
-      { label: "Bills each monthRent and phone", value: "−$540" },
-      { label: "Savings goal", value: "−$50" },
-      { label: "Left each month", value: "$410" },
-      { label: "Your daily amountLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
       { label: "Your December", value: "Your December" },
       { label: "Spending money$13.48 a day × 31 days", value: "$417.88" },
       { label: "Spent so far", value: "−$300" },
-      { label: "Left for 28 days", value: "$117.88" },
-      { label: "Safe to spendLeft ÷ 28 days", value: "$4.21\u00a0a\u00a0day" },
+      { label: "Still to spend, 28 days", value: "$117.88" },
+      { label: "Safe to spend÷ 28 days left", value: "$4.21\u00a0a\u00a0day" },
+      { label: "Your pay now", value: "Your pay now" },
+      { label: "Pay$500 every two weeks, counted 2 a month", value: "$1,000" },
+      { label: "Bills each monthRent and phone", value: "−$540" },
+      { label: "Savings goal", value: "−$50" },
+      { label: "Spending money each month", value: "$410" },
     ]);
+    expect(screen.queryByText(/30\.4/)).toBeNull();
     // Cushion 51,412¢ → $514. Dec 1 to 3 had 3 × $13.48 = $40.44 of pace, so
     // $300 is $259.56 over: "Lowered by $259" replaces "$246 over pace this
     // month". Home never says why the number went down (Ben, Dec 8: students
@@ -257,14 +260,13 @@ describe("How it adds up, v2", () => {
     // day left in December made it half the pace, $6.74), for Dec 31:
     // $417.88 − $300 − $104.40 − $1.65 = $11.83. The look-ahead under it is
     // lower, so it is the number.
-    expect(amounts().slice(-13)).toEqual([
-      { label: "Your daily amountLeft ÷ 30.4 days", value: "$13.48\u00a0a\u00a0day" },
+    expect(amounts().slice(0, 12)).toEqual([
       { label: "Your December", value: "Your December" },
       { label: "Spending money$13.48 a day × 31 days", value: "$417.88" },
       { label: "Spent so far", value: "−$300" },
       { label: "Kept for bills", value: "−$104.40" },
       { label: "Bill cushion$1.65 a day × 1 day", value: "−$1.65" },
-      { label: "Left for 1 day", value: "$11.83" },
+      { label: "Still to spend, 1 day", value: "$11.83" },
       { label: "Your cash through Jan 7", value: "Your cash through Jan 7" },
       { label: "Everyday cash", value: "$560" },
       { label: "Bills due", value: "−$500" },
@@ -310,7 +312,7 @@ describe("How it adds up, v2", () => {
       { label: "PayWe couldn’t find your paycheck", value: "$0" },
       { label: "Bills each monthRent", value: "−$600" },
       { label: "Savings goal", value: "$0" },
-      { label: "Left each month", value: "−$600" },
+      { label: "Spending money each month", value: "−$600" },
       { label: "Safe to spendWe couldn’t find your paycheck", value: "$0\u00a0a\u00a0day" },
     ]);
     expect(screen.queryByRole("list", { name: "About this number" })).toBeNull();
@@ -334,7 +336,7 @@ describe("How it adds up, v2", () => {
       { label: "Bills each month", value: "$0" },
       { label: "Bills every few monthsGeico $600 a year", value: "−$50" },
       { label: "Savings goal", value: "$0" },
-      { label: "Left each month", value: "$950" },
+      { label: "Spending money each month", value: "$950" },
     ]);
   });
 
@@ -374,7 +376,7 @@ describe("How it adds up, v2", () => {
     expect(hero.textContent).toContain("From your pay");
     // Beside the month's total: that total spread over a month ($410 ÷ 30.4),
     // as How it adds up's daily amount, not today's $4.21 (Dec 8 audit).
-    expect(screen.getByText(/^Left each month · \$13\.48.a.day$/)).toBeTruthy();
+    expect(screen.getByText(/^Spending money each month · \$13\.48.a.day$/)).toBeTruthy();
     expect(screen.getByText("$410")).toBeTruthy();
     expect(screen.queryByText("Cards, bills and your savings goal are more than your checking.")).toBeNull();
   });
