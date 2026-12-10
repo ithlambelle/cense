@@ -117,7 +117,7 @@ test("from the setup list with no credit limit: S1 asks for it, then S3 saves an
   await noSidewaysScroll(page, "spend limit: credit limit");
 
   // Back returns to the list, the screen before (G1); Forward returns here.
-  await page.getByRole("link", { name: "Back to Card setup" }).click();
+  await page.getByRole("link", { name: "Back to Your card" }).click();
   await expect(page).toHaveURL(setupUrl);
   await page.goForward();
   await expect(page).toHaveURL(creditUrl);

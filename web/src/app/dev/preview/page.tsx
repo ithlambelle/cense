@@ -14,6 +14,9 @@ import { ReminderSavedView } from "@/components/denied/reminder-saved-view";
 import { ReminderSetup } from "@/components/denied/reminder-setup";
 import { SecondLook } from "@/components/denied/second-look";
 import { AddCardScreen } from "@/components/home/add-card-form";
+import { CardScreen } from "@/components/setup/card-screen";
+import { cardRewards } from "@/lib/cards/rewards";
+import { infoBoxes } from "@/lib/setup/card-screen";
 import { findCard, listCards } from "@/lib/cards/catalog";
 import { cardDisplayName } from "@/lib/copy/results";
 import { localDevOnly } from "@/lib/dev-only";
@@ -104,7 +107,42 @@ const SCREENS = {
   // Sample answers held in the browser; saving never calls the API.
   "payment-reminders": () => <PaymentRemindersPreview outcome="saves" />,
   "payment-reminders-error": () => <PaymentRemindersPreview outcome="fails" />,
+  // The screen a card on Home opens (Flow 2 Combined, 821:9043): two steps
+  // done and the card's account found at the linked bank, or nothing done
+  // and no bank (-new).
+  "card-screen": () => cardScreenSample(true),
+  "card-screen-new": () => cardScreenSample(false),
 } as const;
+
+function cardScreenSample(started: boolean) {
+  const card = findCard("discover-it-student-cash-back") ?? null;
+  const links = { dates: "#dates", spendLimit: "#limit", autopay: "#autopay" };
+  return (
+    <CardScreen
+      applicationId={SAMPLE_ID}
+      cardName={card ? cardDisplayName(card) : "Student Cash Card"}
+      brand="Discover"
+      card={card}
+      rewards={card ? cardRewards(card.id) : null}
+      estimate={null}
+      fit={null}
+      progress={{ dates: started, autopay: started, spendLimit: started, reminders: false }}
+      creditLimitCents={50000}
+      spendLimitCents={started ? 15000 : null}
+      mask={started ? "4821" : null}
+      boxes={infoBoxes({
+        today: "2026-12-09",
+        statementClosingDay: started ? 18 : null,
+        paymentDueDay: started ? 12 : null,
+        spendLimitCents: started ? 15000 : null,
+        autopayOn: started,
+        bankCard: started ? { mask: "4821", balanceCents: 24000 } : null,
+        links,
+      })}
+      removable={false}
+    />
+  );
+}
 
 export default async function PreviewPage({ searchParams }: { searchParams: Promise<{ screen?: string }> }) {
   if (!localDevOnly()) notFound();

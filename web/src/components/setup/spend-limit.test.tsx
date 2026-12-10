@@ -50,7 +50,7 @@ describe("S1, What is your credit limit?", () => {
   it("refuses an empty or bad amount, and saves a new one first", async () => {
     const fetchFn = server([{ status: 200, body: {} }]);
     render(<SpendLimitCredit applicationId={ID} creditLimitCents={null} from="setup" />);
-    expect(screen.getByRole("link", { name: "Back to Card setup" }).getAttribute("href")).toBe(`/applications/${ID}/setup`);
+    expect(screen.getByRole("link", { name: "Back to Your card" }).getAttribute("href")).toBe(`/applications/${ID}/setup`);
     fireEvent.click(screen.getByRole("button", { name: "See my suggestion" }));
     expect(screen.getByText("Enter your credit limit in dollars, like 500.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Credit limit"), { target: { value: "12,34" } });

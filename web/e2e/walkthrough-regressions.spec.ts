@@ -102,9 +102,10 @@ test("a second approved card on Home opens its setup list, with its card page (i
   await expect(other).toHaveAttribute("href", /^\/applications\/[0-9a-f-]{36}\/setup$/);
   await other.click();
   await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}\/setup$/);
-  await expect(page.getByRole("heading", { level: 1, name: /^Set up your/ })).toBeVisible();
-  // Its page, where the status and Update status live, is one tap away.
-  await page.getByRole("link", { name: "Card details" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Your first month/ })).toBeVisible();
+  // Its page, where the status and Update status live, is under Card details.
+  await page.getByRole("tab", { name: "Card details" }).click();
+  await page.getByRole("link", { name: "See the card page" }).click();
   await expect(page).toHaveURL(new RegExp(`/cards/(${DISCOVER.id}|${CHIME.id})$`));
   await expect(page.getByRole("region", { name: "Your status" })).toHaveText("Approved");
   await expect(page.getByRole("link", { name: "Update status" })).toBeVisible();

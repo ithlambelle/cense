@@ -245,6 +245,39 @@ function MatchSections({
   return <Sections sections={[whySection, issuerSection(card), rewardsSection(rewards, estimate), feesSection(card)]} />;
 }
 
+// The card screen's Card details tab (Flow 2 Combined D2, 821:9172): Rewards,
+// Fees and rates, then Why it fits you, in the frame's order, the same
+// sections as this page. Nothing open on arrival: the tab lists what there is
+// to read.
+export function CardInfoSections({
+  card,
+  rewards,
+  estimate,
+  fit,
+}: {
+  card: Card;
+  rewards: CardRewards | null;
+  estimate: YearOneEstimate | null;
+  fit: CardFit | null;
+}) {
+  const why = whyItFits(fit, rewards, estimate);
+  return (
+    <Accordion>
+      {rewardsSection(rewards, estimate)?.node ?? null}
+      {feesSection(card).node}
+      {why ? (
+        <AccordionSection key="why" value="why" title={SECTION_TITLES.why} summary={why.summary} sensitive={SENSITIVE}>
+          <ul>
+            {why.lines.map((line) => (
+              <WhyItem key={line.id} line={line} />
+            ))}
+          </ul>
+        </AccordionSection>
+      ) : null}
+    </Accordion>
+  );
+}
+
 function WhyItem({ line }: { line: WhyLine }) {
   return (
     <li>

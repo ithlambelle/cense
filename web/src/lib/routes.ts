@@ -177,7 +177,7 @@ export function autopayOrigin(value: string | string[] | undefined): AutopayOrig
 // Back to the card's page, as it was opened. A card not in the catalog has no
 // page, so it falls back to the setup list.
 function setupCardLink(applicationId: string, cardId: string | null, cardFrom: CardOrigin | undefined): { href: string; label: string } {
-  return cardId ? { href: cardPath(cardId, cardFrom), label: "Card details" } : { href: cardSetupPath(applicationId), label: "Card setup" };
+  return cardId ? { href: cardPath(cardId, cardFrom), label: "Card details" } : { href: cardSetupPath(applicationId), label: "Your card" };
 }
 
 // Back from the issuer's autopay steps (I2) and "Autopay is on" (I5), and
@@ -188,7 +188,7 @@ export function autopayBackLink(
   cardId: string | null = null,
   cardFrom?: CardOrigin,
 ): { href: string; label: string } {
-  return from === "card" ? setupCardLink(applicationId, cardId, cardFrom) : { href: cardSetupPath(applicationId), label: "Card setup" };
+  return from === "card" ? setupCardLink(applicationId, cardId, cardFrom) : { href: cardSetupPath(applicationId), label: "Your card" };
 }
 
 // The spend limit screens (US-04, Figma Flow A 477:1005): "What is your credit
@@ -246,7 +246,7 @@ export function spendLimitBackLink(
 ): { href: string; label: string } {
   if (from === "home") return { href: ROUTES.home, label: "Home" };
   if (from === "card") return setupCardLink(applicationId, cardId, cardFrom);
-  return { href: cardSetupPath(applicationId), label: "Card setup" };
+  return { href: cardSetupPath(applicationId), label: "Your card" };
 }
 
 // "I haven’t heard yet" for one tracked card. `from` is Mark result's, so its
@@ -389,7 +389,7 @@ export function remindersBackLink(
   applicationId?: string,
 ): { href: string; label: string } {
   if (from === "card" && cardId) return { href: cardPath(cardId, cardOrigin(cardFrom)), label: "Card details" };
-  if (from === "setup" && applicationId) return { href: cardSetupPath(applicationId), label: "Card setup" };
+  if (from === "setup" && applicationId) return { href: cardSetupPath(applicationId), label: "Your card" };
   return { href: ROUTES.home, label: "Home" };
 }
 

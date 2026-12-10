@@ -177,7 +177,8 @@ test("a second approved card reaches its reminders from its own page, and Back a
   const openCardPage = async () => {
     await page.getByRole("region", { name: "Your other cards" }).getByRole("link", { name: new RegExp(`^${DISCOVER.name}`) }).click();
     await expect(page).toHaveURL(new RegExp(`/applications/${discover}/setup$`));
-    await page.getByRole("link", { name: "Card details" }).click();
+    await page.getByRole("tab", { name: "Card details" }).click();
+    await page.getByRole("link", { name: "See the card page" }).click();
     await expect(page).toHaveURL(new RegExp(`/cards/${DISCOVER.id}$`));
   };
   await openCardPage();
@@ -195,7 +196,7 @@ test("a second approved card reaches its reminders from its own page, and Back a
   // was opened from, then Home.
   await page.getByRole("link", { name: "Back to Card details" }).click();
   await expect(page).toHaveURL(new RegExp(`/cards/${DISCOVER.id}$`));
-  await page.getByRole("link", { name: "Back to Card setup" }).click();
+  await page.getByRole("link", { name: "Back to Your card" }).click();
   await expect(page).toHaveURL(new RegExp(`/applications/${discover}/setup$`));
   await page.getByRole("link", { name: "Back to Home" }).click();
   await expect(page).toHaveURL(/\/home$/);
