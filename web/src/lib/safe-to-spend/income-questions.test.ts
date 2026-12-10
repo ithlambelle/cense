@@ -12,7 +12,7 @@ import { addDays } from "@/lib/reminders/schedule";
 
 import { planHeadline, planNotes } from "./copy";
 import { irregularIncome, pairSchedule, paycheckQuestion, probableStreams, type IncomeAnswers, type PaycheckAnswer } from "./income-questions";
-import { DAYS_PER_MONTH, planSafeToSpend, type PlanInput } from "./plan";
+import { daysPerMonthOn, planSafeToSpend, type PlanInput } from "./plan";
 import { answeredIncome, incomeFromTransactions } from "./plan-inputs";
 
 let n = 0;
@@ -143,26 +143,26 @@ describe("irregular income: the least you're sure you'll make", () => {
   it("answered with the prefilled $980: a pace from $980, spread over the month, no paycheck expected", () => {
     const read = incomeFromTransactions(dana, today);
     const answered = answeredIncome(dana, today, read, answers(98_000));
-    // Rent $500 on the 1st (paid). Pace (980 − 500) ÷ 30.4 = 1,578.9 → $15.78 a day.
+    // Rent $500 on the 1st (paid). Pace (980 − 500) ÷ 31 days in December = 1,548.4 → $15.48 a day.
     const result = plan({
       today, accounts: [{ kind: "cash", counted: true, balanceCents: 120_000 }], bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 50_000, dueDay: 1 }],
       income: answered.income, leastMonthlyCents: answered.questions!.leastMonthlyCents, payments: [{ postedOn: "2026-12-01", amountCents: 50_000, category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_RENT" }],
     });
-    expect(result).toMatchObject({ incomeFound: true, incomeStatus: "found", streams: [], leastMonthlyCents: 98_000, incomeMonthlyCents: 98_000, paceDailyCents: 1_578 });
-    expect(Math.floor((98_000 - 50_000) / DAYS_PER_MONTH)).toBe(1_578);
+    expect(result).toMatchObject({ incomeFound: true, incomeStatus: "found", streams: [], leastMonthlyCents: 98_000, incomeMonthlyCents: 98_000, paceDailyCents: 1_548 });
+    expect(Math.floor((98_000 - 50_000) / daysPerMonthOn(today))).toBe(1_548);
     // The look-ahead counts no pay: 35 days from Dec 7 (Jan 10), with Jan 1's
     // rent in it: (1,200 − 500) ÷ 35 = $20.00 a day, over the pace. The pace
-    // at $15.78 a day for 35 days is $552.63, and $700 covers it: no cushion.
-    expect(result).toMatchObject({ windowEnd: "2027-01-10", windowDays: 35, safetyDailyCents: 2_000, dailyCents: 1_578, limitedBy: "pace", cushion: null });
+    // at $15.48 a day for 35 days is $541.94, and $700 covers it: no cushion.
+    expect(result).toMatchObject({ windowEnd: "2027-01-10", windowDays: 35, safetyDailyCents: 2_000, dailyCents: 1_548, limitedBy: "pace", cushion: null });
     expect(planHeadline(result)).toBe("From your pay");
-    // Ben's line for the answer; 70,000 − 55,263.2 = $147 is cash beyond the pace.
-    expect(planNotes(result)).toEqual(["If you make more, it’s extra.", "Your extra $147 stays as a cushion, not spending money"]);
+    // Ben's line for the answer; 70,000 − 54,193.5 (48,000 ÷ 31 × 35) = $158 is cash beyond the pace.
+    expect(planNotes(result)).toEqual(["If you make more, it’s extra.", "Your extra $158 stays as a cushion, not spending money"]);
   });
 
   it("answered $500: a pace from $500", () => {
-    // No bills: 50,000 ÷ 30.4 = 1,644.7 → $16.44 a day.
+    // No bills: 50,000 ÷ 31 = 1,612.9 → $16.12 a day.
     const result = plan({ today, accounts: [{ kind: "cash", counted: true, balanceCents: 100_000 }], leastMonthlyCents: 50_000 });
-    expect(result).toMatchObject({ leastMonthlyCents: 50_000, paceDailyCents: 1_644, dailyCents: 1_644 });
+    expect(result).toMatchObject({ leastMonthlyCents: 50_000, paceDailyCents: 1_612, dailyCents: 1_612 });
   });
 
   it("only cash already in counts: low cash is the number, and the line says so", () => {
@@ -256,9 +256,9 @@ describe("Is this your paycheck? after 2 paychecks", () => {
     expect(streams).toEqual([{ key, name: "Campus Cafe", familySupport: false, amountCents: 48_000, typicalCents: 48_000, cadence: "biweekly", nextDate: "2026-12-18" }]);
     const read = incomeFromTransactions(sam, today);
     const answered = answeredIncome(sam, today, read, answers(null, [[key, "yes"]]));
-    // 2 × $480 = $960 a month; 96,000 ÷ 30.4 = 3,157.8 → $31.57 a day.
+    // 2 × $480 = $960 a month; 96,000 ÷ 31 = 3,096.8 → $30.96 a day.
     const result = plan({ today, accounts: [{ kind: "cash", counted: true, balanceCents: 200_000 }], income: answered.income });
-    expect(result).toMatchObject({ incomeMonthlyCents: 96_000, paceDailyCents: 3_157, streams: [{ name: "Campus Cafe", nextPayday: "2026-12-18" }] });
+    expect(result).toMatchObject({ incomeMonthlyCents: 96_000, paceDailyCents: 3_096, streams: [{ name: "Campus Cafe", nextPayday: "2026-12-18" }] });
     // Answered: never asked again.
     expect(answered.questions?.paycheckQuestion).toBeNull();
   });

@@ -21,7 +21,7 @@
 //    the two extra paychecks a year and any bigger paycheck are a bonus, never
 //    budgeted.
 // 2. Pace = (income − bills the student pays − bills we found − savings goal)
-//    ÷ 30.4 days a month (DAYS_PER_MONTH), never below $0. Bills we found:
+//    ÷ the days in this month (daysPerMonthOn), never below $0. Bills we found:
 //    monthly payments the detector sees in the bank that no answer covers
 //    (rent sent by Zelle, a subscription, a loan), so "Looks right" on a
 //    reading that missed rent never gives a number $21 a day too high (walk,
@@ -74,7 +74,7 @@
 //    the shortfall ÷ the look-ahead's days (35 at least), never more than
 //    half the pace a day (CUSHION_MAX_SHARE), so the number never collapses.
 //    It is ready on the day it fills at that rate (readyBy). Not "the
-//    shortfall ÷ 30.4" each day: that would set aside 1/30.4 of what is left
+//    shortfall ÷ a month's days" each day: that would set aside a 30th of what is left
 //    every day, so the cushion would never be done. Not a fixed month end
 //    (the first rule, Dec 7): its date jumped from Jan 31 to Dec 31 when a
 //    student had more cash, so $200 gave $15.57 a day where $150 gave
@@ -154,14 +154,19 @@
 import { BUDGET_CATEGORIES, censeCategory, censeCategoryOfDetailed, type CategoryKey } from "@/lib/budget/categories";
 import { billLine } from "@/lib/budget/lines";
 import type { RecurringCandidate } from "@/lib/budget/recurring";
-import { addDays, datesOnDay, dayInMonth } from "@/lib/reminders/schedule";
+import { addDays, datesOnDay, dayInMonth, daysInMonth as monthLength } from "@/lib/reminders/schedule";
 
 import { BILL_CATEGORIES, isCounted, type BalanceRow, type Bill, type BillAnswer } from "./compute";
 
-// Days in an average month (365 ÷ 12), turning a month's money into a day's.
-// A rate, so it stays fixed: dividing by days left would bring back the
-// end-of-month jumps. Open for Ben (research note, Dec 4: 30.4, not 30).
-export const DAYS_PER_MONTH = 30.4;
+// A month's money is spread over that month's own days (Ben, Dec 9; until
+// then 30.4, an average month). So a month's spending money is exactly what
+// is left each month: a 30.4-day rate x 31 days was $97.65 for a $95.96
+// month, and How it adds up showed two amounts for one month. The rate
+// changes on the 1st with the month's length (28 to 31 days).
+export function daysPerMonthOn(date: string): number {
+  const [year, month] = date.split("-").map(Number);
+  return monthLength(year, month);
+}
 // The look-ahead runs at least this many days, today included, then on to
 // the main income's next payday, so every monthly bill is seen once and the
 // window ends where cash refills. Open for Ben (research note, Dec 4).
@@ -873,7 +878,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       const from = bill.since < today ? bill.since : today;
       const days = daysFrom(from, bill.nextDue) + 1;
       const monthlyCents = Math.ceil(bill.amountCents / LONG_CADENCE_MONTHS[bill.cadence]);
-      return { ...bill, monthlyCents, cycleDaily: days >= 1 ? bill.amountCents / days : 0, nextDaily: monthlyCents / DAYS_PER_MONTH };
+      return { ...bill, monthlyCents, cycleDaily: days >= 1 ? bill.amountCents / days : 0 };
     });
   const longBillsMonthlyCents = longBills.reduce((sum, bill) => sum + bill.monthlyCents, 0);
   // Need lines typed on This month (option 2, Dec 8): each replaces what the
@@ -883,7 +888,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   const typedNeeds = typedNeedsAdjust(input.typed?.needs ?? {}, paid, found, longBills);
   const typedAdjustCents = typedNeeds?.adjustCents ?? 0;
   const leftMonthlyCents = incomeMonthlyCents - billsMonthlyCents - foundBillsMonthlyCents - longBillsMonthlyCents - typedAdjustCents - savingsMonthlyCents;
-  const paceExact = incomeFound ? Math.max(0, leftMonthlyCents) / DAYS_PER_MONTH : null;
+  const paceExact = incomeFound ? Math.max(0, leftMonthlyCents) / daysPerMonthOn(today) : null;
   const paceDailyCents = paceExact === null ? null : floorCents(paceExact);
 
   // This month's pace (step 8): set from the income found as of the 1st, with
@@ -921,8 +926,9 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
       ? typedIncome.monthlyCents
       : monthBaseCents + addedStreams.reduce((sum, stream) => sum + (stream.from <= date ? stream.monthlyCents : 0), 0);
   // This month's pace on `date`, a day.
-  const monthPaceOn = (date: string): number | null =>
-    priced ? Math.max(0, monthIncomeOn(date) - outgoingMonthlyCents) / DAYS_PER_MONTH : paceExact;
+  // This month's money on `date`, a month: what the pace on that day is made from.
+  const monthMoneyOn = (date: string): number => (priced ? Math.max(0, monthIncomeOn(date) - outgoingMonthlyCents) : Math.max(0, leftMonthlyCents));
+  const monthPaceOn = (date: string): number | null => (priced ? monthMoneyOn(date) / daysPerMonthOn(date) : paceExact);
   const monthPaceExact = monthPaceOn(today);
 
   // 3. The window: at least LOOKAHEAD_DAYS, then on to the main income's payday.
@@ -1028,9 +1034,13 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   // nothing before its due date and its next cycle's share of a month after.
   // Past its due date: nothing (held today in full, or paid).
   const longDaily = (bill: (typeof longBills)[number], date: string) =>
-    today > bill.nextDue ? 0 : !longHeld.has(bill.key) ? bill.cycleDaily : date <= bill.nextDue ? 0 : bill.nextDaily;
+    today > bill.nextDue ? 0 : !longHeld.has(bill.key) ? bill.cycleDaily : date <= bill.nextDue ? 0 : bill.monthlyCents / daysPerMonthOn(today);
   const longOn = (date: string) => longBills.reduce((sum, bill) => sum + longDaily(bill, date), 0);
-  const perDay = (undatedMonthly + savingsMonthlyCents) / DAYS_PER_MONTH;
+  // A day's share of the undated bills and the goal, at this month's rate for
+  // every day of the look-ahead: a rate that changed as the window crossed
+  // into a longer or shorter month would move the number on days that are
+  // not the 1st (Feb 25 to 26 by $1.11 at a month's own days).
+  const perDay = (undatedMonthly + savingsMonthlyCents) / daysPerMonthOn(today);
   const start = cashCents - cardCents;
   // A bill every few months due after the window has been set aside at its
   // cycle's rate since `since`: that much of the cash is already owed to it
@@ -1090,13 +1100,28 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
   let rollover: Rollover | null = null;
   if (monthPaceExact !== null && spentThisMonthCents !== null) {
     // Each day's pace this month: one pace, or a higher one from the day new pay was counted.
-    const paceByDay = Array.from({ length: daysInMonth }, (_, index) => floorCents(monthPaceOn(`${today.slice(0, 8)}${String(index + 1).padStart(2, "0")}`) ?? 0));
+    const monthDates = Array.from({ length: daysInMonth }, (_, index) => `${today.slice(0, 8)}${String(index + 1).padStart(2, "0")}`);
+    // The month's money is shared out to the cent, so the days add up to
+    // exactly the month's money: day d gets the whole cents of (money through
+    // day d) ÷ days, less what the days before got. A day can be a cent above
+    // another.
+    let shared = 0;
+    let given = 0;
+    const paceByDay = monthDates.map((date) => {
+      shared += Math.round(monthMoneyOn(date));
+      const upTo = Math.floor(shared / daysInMonth);
+      const day = upTo - given;
+      given = upTo;
+      return day;
+    });
     const monthPaceDailyCents = paceByDay[dayOfMonth - 1];
     const monthSpendingCents = paceByDay.reduce((sum, cents) => sum + cents, 0);
     const carried = paceByDay.slice(0, dayOfMonth - 1).reduce((sum, cents) => sum + cents, 0) - spentThisMonthCents;
     // The first day of today's pace, when it began after the 1st.
     let paceFromDay = dayOfMonth;
-    while (paceFromDay > 1 && paceByDay[paceFromDay - 2] === monthPaceDailyCents) paceFromDay -= 1;
+    // By the month's money, since shared-out days can differ by a cent.
+    const sameAsToday = (index: number) => Math.round(monthMoneyOn(monthDates[index])) === Math.round(monthMoneyOn(today));
+    while (paceFromDay > 1 && sameAsToday(paceFromDay - 2)) paceFromDay -= 1;
     const keptCents = carried > 0 ? carried - Math.min(carried, Math.max(0, floorCents(slack))) : 0;
     const cushionCents = cushionDailyCents * daysLeft;
     const leftCents = monthSpendingCents - spentThisMonthCents - keptCents - cushionCents;
@@ -1238,7 +1263,7 @@ export function planSafeToSpend(input: PlanInput): SafeToSpendPlan {
     longBillsMonthlyCents,
     savingsMonthlyCents,
     leftMonthlyCents,
-    daysPerMonth: DAYS_PER_MONTH,
+    daysPerMonth: daysPerMonthOn(today),
     paceDailyCents,
     cashCents,
     cardCents,

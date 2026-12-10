@@ -135,12 +135,12 @@ describe("a bill every few months in safe to spend", () => {
     planSafeToSpend({ today: "2026-12-07", accounts: [{ kind: "cash", counted: true, balanceCents: 300_000 }], bills: [], savingsMonthlyCents: 0, income: [job], spentThisMonthCents: null, ...(longBills ? { longBills } : {}), ...input });
 
   it("an annual $600 insurance is $50 a month in the pace, set aside every day while its due date is past the look-ahead", () => {
-    // Pace: (1,000 − 600 ÷ 12) ÷ 30.4 = 95,000 ÷ 30.4 = 3,125¢ (before: 3,289¢).
+    // Pace: (1,000 − 600 ÷ 12) ÷ 31 days in December = 95,000 ÷ 31 = 3,064¢ (before: 100,000 ÷ 31 = 3,225¢).
     const before = avery(undefined);
     const march = geico("2026-03-15", { nextDue: "2027-03-13", lastSeen: "2026-03-14" });
     const result = avery([march]);
-    expect(before.paceDailyCents).toBe(3_289);
-    expect(result).toMatchObject({ longBillsMonthlyCents: 5_000, leftMonthlyCents: 95_000, paceDailyCents: 3_125 });
+    expect(before.paceDailyCents).toBe(3_225);
+    expect(result).toMatchObject({ longBillsMonthlyCents: 5_000, leftMonthlyCents: 95_000, paceDailyCents: 3_064 });
     // Set aside since the day after it was paid, Mar 15, through Mar 13: 364
     // days, so 60,000 ÷ 364 = 164.8 → 165¢ a day today.
     expect(result.longBills).toEqual([{ name: "Geico", cadence: "annual", amountCents: 60_000, nextDue: "2027-03-13", monthlyCents: 5_000, dailyCents: 165 }]);
@@ -172,57 +172,57 @@ describe("a bill every few months in safe to spend", () => {
 
   it("once its due date is in the look-ahead, its full amount is taken that day (audit, Dec 8)", () => {
     // Due Jan 13, inside the window: $600 on Jan 13, then its next cycle's
-    // 5,000 ÷ 30.4 = 164.47¢ a day for Jan 14 to Jan 22 (9 days): 1,480.26
-    // → 1,481¢. 60,000 + 1,481 = 61,481¢. Nothing a day before Jan 13: the
+    // 5,000 ÷ 31 (December's days, the look-ahead's rate) = 161.29¢ a day for
+    // Jan 14 to Jan 22 (9 days): 1,451.6 → 1,452¢. 60,000 + 1,452 = 61,452¢. Nothing a day before Jan 13: the
     // money set aside so far is in the cash, and taking it whole keeps it there.
     const before = avery(undefined);
     const result = avery([geico("2026-01-15")]);
     expect(result.longBills[0]).toMatchObject({ nextDue: "2027-01-13", monthlyCents: 5_000, dailyCents: 0 });
-    expect(result.heldInWindowCents - before.heldInWindowCents).toBe(61_481);
+    expect(result.heldInWindowCents - before.heldInWindowCents).toBe(61_452);
   });
 
   it("found a month before it is due: the pace keeps its share, the look-ahead keeps it whole", () => {
     // The pace is unchanged ($50 a month). With $100 until Friday's $500
     // (paychecks Dec 11, Dec 25, Jan 8, Jan 22), the walk is lowest Jan 21
-    // (day 46): (10,000 + 150,000 − 60,000 − 8 × 164.47) ÷ 46 = 98,684.2 ÷ 46
-    // = 2,145.3 → 2,145¢. At the pace (3,125¢) it is 98,684.2 − 46 × 3,125 =
-    // −45,065.8 that day: a $450.66 bill cushion, Geico's $600 in it.
+    // (day 46): (10,000 + 150,000 − 60,000 − 8 × 161.29) ÷ 46 = 98,709.7 ÷ 46
+    // = 2,145.9 → 2,145¢. At the pace (3,064¢) it is 98,709.7 − 46 × 3,064 =
+    // −42,234.3 that day: a $422.35 bill cushion, Geico's $600 in it.
     const low = avery([geico("2026-12-07")], { accounts: [{ kind: "cash", counted: true, balanceCents: 10_000 }] });
-    expect(low).toMatchObject({ paceDailyCents: 3_125, safetyDailyCents: 2_145, cushion: { neededCents: 45_066 } });
+    expect(low).toMatchObject({ paceDailyCents: 3_064, safetyDailyCents: 2_145, cushion: { neededCents: 42_235 } });
   });
 
   it("when one due after the look-ahead takes the most a day, the line names it, not the savings goal", () => {
     // Geico due Feb 13, past the window (Dec 7 to Jan 22), found today: Dec 7
     // through Feb 13 is 69 days, 60,000 ÷ 69 = 869.57¢ a day, more than the
-    // $50 goal's 164.47¢. $337 cash: lowest Jan 21 (46 days, three paychecks
-    // in): (33,700 + 150,000 − 46 × 1,034.04) ÷ 46 = 136,134.2 ÷ 46 = 2,959.4
-    // → 2,959¢, a cent under the pace (90,000 ÷ 30.4 = 2,960.5 → 2,960¢), a
-    // $0.50 gap that is rounding, not a cushion.
-    const result = avery([geico("2026-12-07", { nextDue: "2027-02-13" })], { accounts: [{ kind: "cash", counted: true, balanceCents: 33_700 }], savingsMonthlyCents: 5_000 });
+    // $50 goal's 161.29¢ (5,000 ÷ 31). $309 cash: lowest Jan 21 (46 days, three
+    // paychecks in): (30,900 + 150,000 − 46 × 1,030.86) ÷ 46 = 133,480.4 ÷ 46 =
+    // 2,901.7 → 2,901¢, two cents under the pace (90,000 ÷ 31 = 2,903.2 →
+    // 2,903¢), a $0.58 gap that is rounding, under the $1 cushion floor.
+    const result = avery([geico("2026-12-07", { nextDue: "2027-02-13" })], { accounts: [{ kind: "cash", counted: true, balanceCents: 30_900 }], savingsMonthlyCents: 5_000 });
     expect(result.longBills[0].dailyCents).toBe(870);
-    expect(result).toMatchObject({ limitedBy: "safety", dailyCents: 2_959, cushion: null, lookAhead: { through: "2027-01-21", days: 46 } });
+    expect(result).toMatchObject({ limitedBy: "safety", dailyCents: 2_901, cushion: null, lookAhead: { through: "2027-01-21", days: 46 } });
     expect(planHeadline(result)).toBe("Keeping $600 for Geico on Feb 13");
   });
 
   it("more cash never lowers the number (review of phase 2, Dec 7: $150 gave $18.50, $200 gave $15.57)", () => {
-    // $150: at the pace (2,960¢) the cash is lowest Jan 21 (day 46): 15,000 +
-    // 150,000 − 60,000 − 54 × 164.47 (the goal, and Geico's next cycle from
-    // Jan 14) − 46 × 2,960 = −40,041.4¢, a cushion: 40,042 ÷ 47 days to Jan
-    // 22 = 851.96 → 852¢ a day, ready Jan 22. 2,960 − 852 = 2,108¢; the
-    // look-ahead, 96,118 ÷ 46 = 2,089.5 → 2,089¢, is lower. (The fixed month
+    // $150: at the pace (90,000 ÷ 31 = 2,903¢) the cash is lowest Jan 21 (day
+    // 46): 15,000 + 150,000 − 60,000 − 54 × 161.29 (the goal, and Geico's next
+    // cycle from Jan 14, each 5,000 ÷ 31) − 46 × 2,903 = −37,247.7¢, a
+    // cushion: 37,248 ÷ 47 days to Jan 22 = 792.5 → 793¢ a day, ready Jan 22.
+    // 2,903 − 793 = 2,110¢; the look-ahead, 96,290.3 ÷ 46 = 2,093.3 → 2,093¢, is lower. (The fixed month
     // end gave $18.50; the days left in December, $14.80.)
     const low = avery([geico("2026-12-07")], { accounts: [{ kind: "cash", counted: true, balanceCents: 15_000 }], savingsMonthlyCents: 5_000 });
-    expect(low).toMatchObject({ dailyCents: 2_089, limitedBy: "safety", cushion: { neededCents: 40_042, dailyCents: 852, readyBy: "2027-01-22" } });
-    // $200: 35,042 ÷ 47 = 745.6 → 746¢; the look-ahead 101,118 ÷ 46 = 2,198.2 → 2,198¢.
+    expect(low).toMatchObject({ dailyCents: 2_093, limitedBy: "safety", cushion: { neededCents: 37_248, dailyCents: 793, readyBy: "2027-01-22" } });
+    // $200: 32,248 ÷ 47 = 686.1 → 687¢; the look-ahead 101,290.3 ÷ 46 = 2,201.96 → 2,201¢.
     const more = avery([geico("2026-12-07")], { accounts: [{ kind: "cash", counted: true, balanceCents: 20_000 }], savingsMonthlyCents: 5_000 });
-    expect(more).toMatchObject({ dailyCents: 2_198, limitedBy: "safety", cushion: { neededCents: 35_042, dailyCents: 746, readyBy: "2027-01-22" } });
+    expect(more).toMatchObject({ dailyCents: 2_201, limitedBy: "safety", cushion: { neededCents: 32_248, dailyCents: 687, readyBy: "2027-01-22" } });
   });
 
   it("a bill every 3 months: a third of it a month", () => {
-    // $45 every 3 months: 4,500 ÷ 3 = 1,500¢ a month. (100,000 − 1,500) ÷ 30.4 = 3,240.1 → 3,240¢.
+    // $45 every 3 months: 4,500 ÷ 3 = 1,500¢ a month. (100,000 − 1,500) ÷ 31 = 3,177.4 → 3,177¢.
     const water: LongBill = { key: "quarterly:city water", name: "City Water", amountCents: 4_500, cadence: "quarterly", nextDue: "2027-03-02", lastSeen: "2026-12-01", since: "2026-12-02", categoryDetailed: "RENT_AND_UTILITIES_WATER" };
     const result = avery([water]);
-    expect(result).toMatchObject({ longBillsMonthlyCents: 1_500, paceDailyCents: 3_240 });
+    expect(result).toMatchObject({ longBillsMonthlyCents: 1_500, paceDailyCents: 3_177 });
     // Dec 2 through Mar 2: 91 days, 4,500 ÷ 91 = 49.5 → 50¢ a day.
     expect(result.longBills[0].dailyCents).toBe(50);
   });

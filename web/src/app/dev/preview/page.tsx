@@ -123,23 +123,28 @@ const SCREENS = {
 } as const;
 
 function howItAddsUpSample() {
+  // Ben's Dec 9 numbers: $612.50 every two weeks, rent, phone and groceries
+  // $950.38, Spotify found, a $166.67 goal, nothing spent by Dec 9. One
+  // chain: $95.96 spending money, still to spend for 23 days, $4.17 a day.
   const bills: BillAnswer[] = [
-    { bill: "rent", coveredBy: "me", monthlyCents: 50000, dueDay: 1 },
+    { bill: "rent", coveredBy: "me", monthlyCents: 65000, dueDay: 1 },
     { bill: "phone", coveredBy: "me", monthlyCents: 4000, dueDay: 15 },
+    { bill: "groceries", coveredBy: "me", monthlyCents: 26038, dueDay: null },
   ];
   const plan = planSafeToSpend({
-    today: "2026-12-04",
-    accounts: [{ kind: "cash", counted: true, balanceCents: 62000 }],
+    today: "2026-12-09",
+    accounts: [{ kind: "cash", counted: true, balanceCents: 200000 }],
     bills,
-    savingsMonthlyCents: 5000,
-    income: [{ name: "Campus cafe", familySupport: false, amountCents: 50000, cadence: "biweekly", nextDate: "2026-12-11" }],
-    spentThisMonthCents: 30000,
+    savingsMonthlyCents: 16667,
+    income: [{ name: "Campus cafe", familySupport: false, amountCents: 61250, cadence: "biweekly", nextDate: "2026-12-11" }],
+    foundBills: [{ name: "Spotify", amountCents: 1199, nextDate: "2026-12-19", categoryDetailed: null }],
+    spentThisMonthCents: 0,
   });
   const sum = { cashCents: 0, cardCents: 0, billsCents: 0, setAsideCents: 0, leftCents: 0, days: 30, dailyCents: 0 } as SafeToSpendSum;
   return (
     <div className="mx-auto max-w-phone p-6">
       <MoneyHero ariaLabel="Safe to spend" label="Safe to spend today:" amount={moneyAmount(plan.dailyCents)} unit=" a day" left="From your pay">
-        <HowItAddsUp sum={sum} plan={plan} cardCount={0} bills={bills} today="2026-12-04" />
+        <HowItAddsUp sum={sum} plan={plan} cardCount={0} bills={bills} today="2026-12-09" />
       </MoneyHero>
     </div>
   );

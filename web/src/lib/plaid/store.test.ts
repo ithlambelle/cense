@@ -9,6 +9,7 @@ vi.mock("./token-box", () => ({ openToken: vi.fn(), sealToken: vi.fn(), parseTok
 
 import type { Student } from "@/lib/api/auth";
 import { todayDate } from "@/lib/api/safe-to-spend";
+import { daysPerMonthOn } from "@/lib/safe-to-spend/plan";
 import { addDays } from "@/lib/reminders/schedule";
 
 import { loadSafeToSpend, readSafeToSpend, typedAmounts } from "./store";
@@ -262,8 +263,8 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
     it("answered: the planner counts it as the month's income", async () => {
       incomeAnswers = { data: { least_monthly_cents: "60800" }, error: null };
       const loaded = await loadSafeToSpend(student(rpc));
-      // $608 a month, rent $600: (60,800 − 60,000) ÷ 30.4 = 26.3 → 26¢ a day.
-      expect(loaded.ok && loaded.value?.plan).toMatchObject({ incomeStatus: "found", leastMonthlyCents: 60_800, incomeMonthlyCents: 60_800, paceDailyCents: 26 });
+      // $608 a month, rent $600: (60,800 − 60,000) ÷ this month's days (31: 25.8 → 25¢ a day; 28: 28¢).
+      expect(loaded.ok && loaded.value?.plan).toMatchObject({ incomeStatus: "found", leastMonthlyCents: 60_800, incomeMonthlyCents: 60_800, paceDailyCents: Math.floor(800 / daysPerMonthOn(todayDate())) });
       expect(loaded.ok && loaded.value?.income?.leastMonthlyCents).toBe(60_800);
     });
   });

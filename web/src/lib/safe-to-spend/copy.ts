@@ -1,7 +1,7 @@
 import { moneyAmount } from "@/lib/money";
 
 import type { Bill, CoveredBy } from "./compute";
-import { BEYOND_CUSHION_MIN_CENTS, ROLLOVER_NOTE_MIN_CENTS, type LongCadence, type PayCadence, type PlanStream, type Rollover, type SafeToSpendPlan } from "./plan";
+import { BEYOND_CUSHION_MIN_CENTS, ROLLOVER_NOTE_MIN_CENTS, type LongCadence, type PayCadence, type PlanStream, type SafeToSpendPlan } from "./plan";
 
 // The words of the safe-to-spend screens, from Flow C (Figma 222:2041,
 // 222:2090, 222:2133). Kept short: in-app copy is read on a phone.
@@ -163,10 +163,6 @@ export const PLAN_COPY = {
   setAsideDaily: "Set aside day by day",
   // This month's rows (Ben, Dec 7: rollover within the month).
   spendingMoney: "Spending money",
-  // How it adds up's last part when this month's rows lead (Ben, Dec 9: one
-  // chain, top to bottom, and "Left" for no other number): today's pay,
-  // bills and savings, so the student sees what next month starts from.
-  payNow: "Your pay now",
   spentSoFar: "Spent so far",
   // Money not spent earlier this month that the bills still need.
   keptForBills: "Kept for bills",
@@ -222,28 +218,6 @@ export function monthTitle(today: string): string {
   return `Your ${MONTHS[Number(today.slice(5, 7)) - 1]}`;
 }
 
-// "$13.48 a day × 31 days": how the month's spending money is made. When the
-// month's pace was set on the 1st and today's pace is different (a paycheck
-// since then moved the estimate), it says so, so the two rows never look like
-// they disagree: "$13.48 a day × 31 days, your daily amount on Dec 1".
-export function spendingMoneyLine(dailyCents: number, days: number, setOn: string | null = null, todayPaceCents: number | null = null): string {
-  const line = cushionDaysLine(dailyCents, days);
-  return setOn !== null && todayPaceCents !== dailyCents ? `${line}, set on ${shortDate(setOn)}` : line;
-}
-
-// This month's spending money, when pay counted since the 1st raised the
-// pace from `paceFrom` (Dec 8): "$31.25 a day × 14 days from Dec 18", and
-// what the days before had, when anything: ", $68 before". Otherwise
-// spendingMoneyLine.
-export function monthSpendingLine(month: Pick<Rollover, "paceDailyCents" | "paceSetOn" | "paceFrom" | "daysInMonth" | "monthSpendingCents">, todayPaceCents: number | null): string {
-  if (month.paceFrom === null) return spendingMoneyLine(month.paceDailyCents, month.daysInMonth, month.paceSetOn, todayPaceCents);
-  const days = month.daysInMonth - Number(month.paceFrom.slice(8)) + 1;
-  const before = month.monthSpendingCents - month.paceDailyCents * days;
-  const line = `${cushionDaysLine(month.paceDailyCents, days)} from ${shortDate(month.paceFrom)}`;
-  return before > 0 ? `${line}, ${dollarsDown(before)} before` : line;
-}
-
-// "Left for 25 days".
 // This month's last row when it leads How it adds up: "Still to spend, 23 days".
 export function stillToSpend(days: number): string {
   return `Still to spend, ${days} ${days === 1 ? "day" : "days"}`;
@@ -345,9 +319,19 @@ export function streamLine(stream: PlanStream): string {
   return stream.cadence === "weekly" || stream.cadence === "biweekly" ? `${line}, counted ${stream.paychecksPerMonth} a month` : line;
 }
 
-// "Left ÷ 30.4 days", "Left ÷ 35 days".
+// "÷ 31 days", "÷ 35 days".
 export function perDayLine(days: number): string {
-  return `Left ÷ ${days} ${days === 1 ? "day" : "days"}`;
+  return `÷ ${days} ${days === 1 ? "day" : "days"}`;
+}
+
+// The row for a month whose spending money was set on the 1st from other pay: "Set on Dec 1".
+export function setOnLine(setOn: string): string {
+  return `Set on ${shortDate(setOn)}`;
+}
+
+// The row for pay counted after the 1st: "New pay from Dec 18".
+export function countedFromLine(from: string): string {
+  return `New pay from ${shortDate(from)}`;
 }
 
 // "Keeping $650 for rent on Jan 1", or null when nothing is being kept. A
@@ -388,7 +372,7 @@ export function incomeLine(plan: SafeToSpendPlan, asking = false): string {
 // pace is $0 and the look-ahead never names it, yet it is the first thing to say.
 const overdrawn = (plan: SafeToSpendPlan) => plan.protecting?.kind === "overdrawn" || plan.cashCents < 0;
 // The pace is $0 because bills and savings take all the pay, or all but under
-// 30.4¢ a month (audit, Dec 6: 20¢ left said "From your pay" over $0).
+// a month's days in cents (audit, Dec 6: 20¢ left said "From your pay" over $0).
 const overIncome = (plan: SafeToSpendPlan) => plan.incomeFound && plan.paceDailyCents === 0;
 // The least the student is sure of is $0 with nothing to pay (audit, Dec 8):
 // the pace is $0 because the income is, not because bills are more than it.

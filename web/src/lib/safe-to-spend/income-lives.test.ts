@@ -124,7 +124,8 @@ describe("60 days spending exactly the number", () => {
       start: "2026-12-07", cash: 70_000, history, bills: [due("rent", 50_000, 1)], least: 98_000, says: () => "no",
       on: (date) => [...payout(date), ...(date.endsWith("-01") ? [rent(date, 50_000)] : [])],
     });
-    expect(result.plans[0]).toMatchObject({ leastMonthlyCents: 98_000, paceDailyCents: 1_578 });
+    // (98,000 − 50,000 rent) ÷ 31 days in December = 1,548.4 → 1,548¢.
+    expect(result.plans[0]).toMatchObject({ leastMonthlyCents: 98_000, paceDailyCents: 1_548 });
     expect(result.asked).toEqual([]);
     expect(result.lowest).toBeGreaterThanOrEqual(0);
     // What the student saw: a number most days, never more than the pace's month.
