@@ -80,6 +80,16 @@ describe("calendarEntry", () => {
       { kind: "paycheck", date: "2026-11-15", amountCents: 48_000 },
       { what: "Paycheck", subtitle: "$480 · looks like pay", dot: "money" },
     ],
+    // Money from family is never called pay (Dec 8).
+    [
+      { kind: "paycheck", date: "2026-11-15", amountCents: 20_000, family: true },
+      { what: "Family money", subtitle: "$200 · from your bank", dot: "money" },
+    ],
+    // A bill found in the bank, held by safe to spend (audit M2, Dec 8).
+    [
+      { kind: "found", date: "2026-11-12", name: "Spotify", amountCents: 1_199 },
+      { what: "Spotify", subtitle: "$11.99 · from your bank", dot: "bill" },
+    ],
   ])("reads %o as the frame's row", (event, expected) => {
     expect(calendarEntry(event, "2026-11-01")).toMatchObject({ date: event.date, ...expected });
   });

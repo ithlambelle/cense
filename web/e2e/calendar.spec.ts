@@ -63,16 +63,18 @@ test("the Calendar shows an approved card's dates, opens from Home, and lists a 
   await page.getByRole("link", { name: "See calendar" }).click();
   await expect(page).toHaveURL(/\/calendar$/);
 
-  // Both dates have a card-date dot; what is next starts with today's payment.
+  // Dots start today (#214): today's payment has one, and the closing day
+  // has one only when it is still ahead. What is next starts with today's payment.
+  const closingName = closes > today ? `${longDay(closes)}: Card dates` : longDay(closes);
   await expect(page.getByRole("button", { name: `Today, ${longDay(due)}: Card dates` })).toBeVisible();
-  await expect(page.getByRole("button", { name: `${longDay(closes)}: Card dates` })).toBeVisible();
+  await expect(page.getByRole("button", { name: closingName, exact: true })).toBeVisible();
   const upcoming = [[`${dayLabel(due, today)} · Payment due`, "Discover · turn on autopay"]];
   if (closes > today) upcoming.push([`${dayLabel(closes, today)} · Statement closes`, "Discover · pay down to $150"]);
   expect(await rowTexts(page)).toEqual(upcoming);
   await checkA11y("calendar: card dates");
 
-  // Tapping the closing day lists only it; a second tap goes back.
-  const closing = page.getByRole("button", { name: `${longDay(closes)}: Card dates` });
+  // Tapping the closing day lists only it, past or not; a second tap goes back.
+  const closing = page.getByRole("button", { name: closingName, exact: true });
   await closing.click();
   await expect(closing).toHaveAttribute("aria-pressed", "true");
   // A closing day that has passed says so, and gives no instruction.

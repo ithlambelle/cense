@@ -698,8 +698,9 @@ export function uncoveredFoundBills(found: readonly FoundBill[], bills: readonly
 }
 
 // The dates a found bill is paid from today through `through`: on its day
-// each month from its next date; one already late is due today.
-function foundBillDates(bill: FoundBill, today: string, through: string): string[] {
+// each month from its next date; one already late is due today. Home's
+// Coming up and the Calendar date found bills with it too.
+export function foundBillDates(bill: Pick<FoundBill, "nextDate">, today: string, through: string): string[] {
   const day = ymd(bill.nextDate)[2];
   const dates = datesOnDay(day, today, through).filter((date) => date >= bill.nextDate);
   return bill.nextDate < today && !dates.includes(today) ? [today, ...dates] : dates;

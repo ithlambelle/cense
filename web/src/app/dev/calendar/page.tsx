@@ -11,7 +11,8 @@ export const metadata: Metadata = { title: "Calendar preview", robots: { index: 
 // Created with Claude Code (2026-11-21). The Calendar on the C1 frame's own
 // sample (821:9293), for design review and screenshots: Wednesday Nov 11,
 // Discover due the 12th and closing the 18th, rent the 15th and 22nd's phone,
-// pay every two weeks from the 1st. Development only.
+// pay every two weeks from the 1st, and Spotify, found in the bank, on the
+// 19th. Development only.
 const TODAY = "2026-11-11";
 
 export default function CalendarPreviewPage() {
@@ -35,6 +36,8 @@ export default function CalendarPreviewPage() {
       { bill: "phone", coveredBy: "me", monthlyCents: 4_500, dueDay: 22 },
     ],
     paychecks: ["2026-11-01", "2026-11-15", "2026-11-29"].map((date) => ({ date, amountCents: 48_000 })),
+    found: { foundBills: [{ name: "Spotify", amountCents: 1_199, nextDate: "2026-11-19" }], longBills: [] },
+    today: TODAY,
   });
   return <CalendarView today={TODAY} entries={events.map((event) => calendarEntry(event, TODAY))} />;
 }
