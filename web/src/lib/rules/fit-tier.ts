@@ -452,9 +452,10 @@ function compareForPick(answers: CompleteAnswers, values: YearOneValues) {
     if (noFee !== 0) return noFee;
     const unsecured = preferTrue(!a.card.secured, !b.card.secured);
     if (unsecured !== 0) return unsecured;
-    // v1.3: higher estimated year-one value, only when the student answered spending.
+    // v1.5: after a recent denial, less required history still comes before value.
     const history = CARD_LEVEL[a.card.historyNeeded] - CARD_LEVEL[b.card.historyNeeded];
     if (answers.recentDenial && history !== 0) return history;
+    // v1.3: higher estimated year-one value, only when the student answered spending.
     if (values) {
       const value = (values[b.card.id] ?? 0) - (values[a.card.id] ?? 0);
       if (value !== 0) return value;

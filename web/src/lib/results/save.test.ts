@@ -43,7 +43,7 @@ describe("recommendationRecord", () => {
     expect(record.p_answer_snapshot).toEqual(ALL_SIX);
   });
 
-  it("saves the spending answer and the ranking the screen shows, ordered by it", () => {
+  it("saves the spending answer, the ranking it orders, and the cards the screen shows in that order", () => {
     const answers = { ...ALL_SIX, spendingCategories: ["groceries"], spendingBand: "200_to_500" } as const;
     const record = recommendationRecord(answers, cards, GROCERY_CHROME);
     if (!record) throw new Error("expected a record");
@@ -53,6 +53,7 @@ describe("recommendationRecord", () => {
     const view = computeResult(answers, cards, GROCERY_CHROME);
     if (view.kind !== "match") throw new Error("expected a match");
     expect(view.options[0].card.id).toBe(record.p_card_id);
+    expect(record.p_result_snapshot.displayedCardIds).toEqual(view.options.map((option) => option.card.id));
     // Without the spending answer the same data saves the v1.2-style pick.
     expect(recommendationRecord(ALL_SIX, cards, GROCERY_CHROME)?.p_card_id).toBe("discover-it-student-cash-back");
   });
