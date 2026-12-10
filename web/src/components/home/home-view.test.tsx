@@ -311,6 +311,32 @@ describe("HomeView", () => {
     render(<HomeView state={homeState([], NONE, 0)} initial="M" comingUp={[]} />);
     expect(screen.queryByRole("heading", { name: "Coming up" })).toBeNull();
   });
+
+  // D1 (709:1465): with a number on the card, Coming up sits right under it,
+  // above the card module; with no number it stays under the card.
+  it("puts Coming up right under the safe to spend number, and back under the card when there is no number", () => {
+    const rows = comingUpRows({
+      today: "2026-11-09",
+      cards: [{ applicationId: ID, name: "Discover", creditLimitCents: 50000, statementClosingDay: 13, paymentDueDay: 6, autopayStatus: "off" }],
+      bills: [{ bill: "rent", coveredBy: "me", monthlyCents: 65000, dueDay: 15 }],
+    });
+    const order = (container: HTMLElement) =>
+      [...container.querySelectorAll("main > *")].map((el) =>
+        el.getAttribute("aria-label") === "Safe to spend" ? "number" : el.querySelector("#coming-up") ? "coming up" : el.textContent?.includes("Student Cash Card") ? "card" : null,
+      ).filter(Boolean);
+    const approved = homeState([app("approved", { creditLimitCents: 50000 })], NONE, 1);
+    const shown = render(<HomeView state={approved} initial="M" safeToSpend={linked()} comingUp={rows} />);
+    expect(order(shown.container)).toEqual(["number", "coming up", "card"]);
+    expect(within(screen.getByRole("list", { name: "Coming up" })).getAllByRole("link")).toHaveLength(3);
+    shown.unmount();
+    for (const safeToSpend of [linked({ status: "reconnect_needed" }), linked({ answered: false }), undefined]) {
+      const { container, unmount } = render(<HomeView state={approved} initial="M" safeToSpend={safeToSpend} comingUp={rows} />);
+      const seen = order(container);
+      expect(seen.indexOf("coming up")).toBeGreaterThan(seen.indexOf("card"));
+      expect(screen.getAllByRole("heading", { name: "Coming up" })).toHaveLength(1);
+      unmount();
+    }
+  });
 });
 
 function linked(extra: Partial<SafeToSpend> = {}): SafeToSpend {
