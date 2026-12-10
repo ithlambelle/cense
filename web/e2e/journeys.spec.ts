@@ -184,11 +184,16 @@ test("student checks preapproval and applies straight from Your match", async ({
   await expect(top.getByText(/Preapproval is not a guarantee of approval\.$/)).toBeVisible();
   await checkA11y("results: top match actions");
 
-  // Preapproval: the issuer opens in a new tab, the click is saved, Your match stays put.
+  // Preapproval: its sheet first, as on the card page (Ben, Dec 10); its
+  // button opens the issuer in a new tab, the click is saved, Your match stays put.
+  await top.getByRole("button", { name: `Check if you’re preapproved: ${name}` }).click();
+  const preapprovalSheet = page.getByRole("dialog", { name: "Check first, then decide" });
+  await expect(preapprovalSheet).toBeVisible();
+  await checkA11y("results: preapproval sheet");
   const [preapprovalTab, preapproval] = await Promise.all([
     page.waitForEvent("popup"),
     issuerClick(page, "preapproval"),
-    top.getByRole("button", { name: `Check if you’re preapproved: ${name}` }).click(),
+    preapprovalSheet.getByRole("button", { name: "Go to preapproval check" }).click(),
   ]);
   const preapprovalHost = await expectSavedClick(preapproval);
   await expect.poll(() => new URL(preapprovalTab.url()).host).toBe(preapprovalHost);
@@ -196,11 +201,14 @@ test("student checks preapproval and applies straight from Your match", async ({
   await expect(page).toHaveURL(/\/results$/);
   await expect(page.getByRole("heading", { name: "Did you finish applying?" })).toHaveCount(0);
 
-  // Apply, then "Did you finish applying?" here, still asked after a reload.
+  // Apply through its sheet, then "Did you finish applying?" here, still asked after a reload.
+  await top.getByRole("button", { name: new RegExp(`^Apply at .+: ${escapeRegExp(name)}$`) }).click();
+  const applySheet = page.getByRole("dialog", { name: "Apply on the issuer’s site" });
+  await expect(applySheet).toBeVisible();
   const [applyTab, apply] = await Promise.all([
     page.waitForEvent("popup"),
     issuerClick(page, "apply"),
-    top.getByRole("button", { name: new RegExp(`^Apply at .+: ${escapeRegExp(name)}, opens in a new tab$`) }).click(),
+    applySheet.getByRole("button", { name: /^Open .+ application$/ }).click(),
   ]);
   const applyHost = await expectSavedClick(apply);
   await expect(top.getByRole("heading", { name: "Did you finish applying?" })).toBeVisible();
@@ -236,10 +244,11 @@ test("a top match with no preapproval check offers Apply alone", async ({ page }
   await expect(top.getByText("This check won’t affect your credit score.")).toHaveCount(0);
   await expect(top.getByText(/Preapproval is not a guarantee of approval\.$/)).toBeVisible();
   await checkA11y("results: apply only");
+  await top.getByRole("button", { name: "Apply at Chime: Chime Card" }).click();
   const [applyTab, apply] = await Promise.all([
     page.waitForEvent("popup"),
     issuerClick(page, "apply"),
-    top.getByRole("button", { name: "Apply at Chime: Chime Card" }).click(),
+    page.getByRole("dialog", { name: "Apply on the issuer’s site" }).getByRole("button", { name: "Open Chime application" }).click(),
   ]);
   const chimeHost = await expectSavedClick(apply);
   await expect.poll(() => new URL(applyTab.url()).host).toBe(chimeHost);

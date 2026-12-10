@@ -7,6 +7,7 @@ import {
   BlockedTabLink,
   DidYouApply,
   HandOffDone,
+  type IssuerHandOff,
   type IssuerKind,
   useIssuerHandOff,
 } from "@/components/cards/issuer-hand-off";
@@ -58,7 +59,7 @@ const SECONDARY = cn(WRAPS, "pr-4.5 pl-5 text-center text-button text-violet act
 export function IssuerActions({ card, signedIn, tracked = false }: IssuerActionsProps) {
   const router = useRouter();
   const handOff = useIssuerHandOff(card, cardPath(card.id), "card_page");
-  const { stage, setStage, error, setError, openIssuer } = handOff;
+  const { stage, setStage, error, setError } = handOff;
 
   function start(kind: IssuerKind) {
     setError(null);
@@ -72,9 +73,6 @@ export function IssuerActions({ card, signedIn, tracked = false }: IssuerActions
   if (stage.name === "asking" || stage.name === "saving") return <DidYouApply handOff={handOff} />;
 
   if (stage.name === "saved" || stage.name === "already") return <HandOffDone stage={stage} />;
-
-  const opening = stage.name === "opening" ? stage.kind : null;
-  const sheetKind = stage.name === "sheet" || stage.name === "opening" ? stage.kind : null;
 
   // A card the student already tracks shows its status on the page instead:
   // no preapproval check or apply hand-off for a card they applied for, got,
@@ -110,54 +108,69 @@ export function IssuerActions({ card, signedIn, tracked = false }: IssuerActions
       {/* Next to both buttons, and again inside each sheet. */}
       <NoteLine>{referralDisclosure(card)}</NoteLine>
 
-      <Sheet
-        open={sheetKind === "preapproval"}
-        onOpenChange={(open) => {
-          if (!open && opening === null) setStage({ name: "idle" });
-        }}
-        title="Check first, then decide"
-        description={`See whether ${card.brand} preapproves you before you choose to apply.`}
-      >
-        <div className="rounded-card bg-off-white p-4">
-          <p className="font-heading text-h6 font-medium text-navy">{PREAPPROVAL_LINE}</p>
-          <p className="mt-1 text-body-s text-indigo-black">
-            A preapproval is not a final decision. A full application may still include a credit check.
-          </p>
-        </div>
-        <WhatHappensNext brand={card.brand} form="preapproval form" />
-        <Button chevron={false} pending={opening === "preapproval"} onClick={() => openIssuer("preapproval")}>
-          Go to preapproval check
-          <ArrowUpRightFromSquare aria-hidden="true" width={18} height={18} />
-        </Button>
-        <NoteLine className="text-center">Opens {card.brand}’s site in a new tab.</NoteLine>
-        <NoteLine>{referralDisclosure(card)}</NoteLine>
-      </Sheet>
-
-      <Sheet
-        open={sheetKind === "apply"}
-        onOpenChange={(open) => {
-          if (!open && opening === null) setStage({ name: "idle" });
-        }}
-        title="Apply on the issuer’s site"
-        description={`Your application opens in a new tab and is completed with ${card.brand}.`}
-      >
-        <div className="rounded-card bg-off-white p-4">
-          <p className="font-heading text-h6 font-medium text-navy">You stay in control</p>
-          <p className="mt-1 text-body-s text-indigo-black">
-            Cense doesn’t fill in or submit your application, or see your credit report. Review the issuer’s terms before you submit.
-          </p>
-        </div>
-        <WhatHappensNext brand={card.brand} form="application" />
-        <Button chevron={false} pending={opening === "apply"} onClick={() => openIssuer("apply")}>
-          Open {card.brand} application
-          <ArrowUpRightFromSquare aria-hidden="true" width={18} height={18} />
-        </Button>
-        <NoteLine>{referralDisclosure(card)}</NoteLine>
-        <Button variant="secondary" disabled={opening === "apply"} onClick={() => setStage({ name: "idle" })}>
-          Not ready yet
-        </Button>
-      </Sheet>
+      <IssuerSheets handOff={handOff} card={card} />
     </div>
+  );
+}
+
+// Check preapproval's and Apply's sheets: what happens next, said before the
+// student leaves Cense. Shared by the card page and the top match on Your
+// match (Ben, Dec 10: the top match went straight to the issuer with no
+// sheet, while every other card's page showed one).
+export function IssuerSheets({ handOff, card }: { handOff: IssuerHandOff; card: { brand: string; referralDisclosure: string | null } }) {
+  const { stage, setStage, openIssuer } = handOff;
+  const opening = stage.name === "opening" ? stage.kind : null;
+  const sheetKind = stage.name === "sheet" || stage.name === "opening" ? stage.kind : null;
+  return (
+    <>
+    <Sheet
+      open={sheetKind === "preapproval"}
+      onOpenChange={(open) => {
+        if (!open && opening === null) setStage({ name: "idle" });
+      }}
+      title="Check first, then decide"
+      description={`See whether ${card.brand} preapproves you before you choose to apply.`}
+    >
+      <div className="rounded-card bg-off-white p-4">
+        <p className="font-heading text-h6 font-medium text-navy">{PREAPPROVAL_LINE}</p>
+        <p className="mt-1 text-body-s text-indigo-black">
+          A preapproval is not a final decision. A full application may still include a credit check.
+        </p>
+      </div>
+      <WhatHappensNext brand={card.brand} form="preapproval form" />
+      <Button chevron={false} pending={opening === "preapproval"} onClick={() => openIssuer("preapproval")}>
+        Go to preapproval check
+        <ArrowUpRightFromSquare aria-hidden="true" width={18} height={18} />
+      </Button>
+      <NoteLine className="text-center">Opens {card.brand}’s site in a new tab.</NoteLine>
+      <NoteLine>{referralDisclosure(card)}</NoteLine>
+    </Sheet>
+
+    <Sheet
+      open={sheetKind === "apply"}
+      onOpenChange={(open) => {
+        if (!open && opening === null) setStage({ name: "idle" });
+      }}
+      title="Apply on the issuer’s site"
+      description={`Your application opens in a new tab and is completed with ${card.brand}.`}
+    >
+      <div className="rounded-card bg-off-white p-4">
+        <p className="font-heading text-h6 font-medium text-navy">You stay in control</p>
+        <p className="mt-1 text-body-s text-indigo-black">
+          Cense doesn’t fill in or submit your application, or see your credit report. Review the issuer’s terms before you submit.
+        </p>
+      </div>
+      <WhatHappensNext brand={card.brand} form="application" />
+      <Button chevron={false} pending={opening === "apply"} onClick={() => openIssuer("apply")}>
+        Open {card.brand} application
+        <ArrowUpRightFromSquare aria-hidden="true" width={18} height={18} />
+      </Button>
+      <NoteLine>{referralDisclosure(card)}</NoteLine>
+      <Button variant="secondary" disabled={opening === "apply"} onClick={() => setStage({ name: "idle" })}>
+        Not ready yet
+      </Button>
+    </Sheet>
+    </>
   );
 }
 

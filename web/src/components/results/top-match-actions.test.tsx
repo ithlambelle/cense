@@ -30,9 +30,20 @@ vi.mock("@/lib/analytics", async (importOriginal) => {
 const CLICK_ID = "00000000-0000-4000-8000-0000000000c1";
 // A made-up card. Not a real product and not from the catalog.
 const card = { id: "sample-card", brand: "Sample Bank", name: "Sample Bank Card", referralDisclosure: null };
-// Both buttons go straight to the issuer in a new tab, and their names say so.
-const PREAPPROVAL = "Check if you’re preapproved: Sample Bank Card, opens in a new tab";
-const APPLY = "Apply at Sample Bank: Sample Bank Card, opens in a new tab";
+// Each button opens the card page's sheet, whose own button opens the issuer
+// in a new tab (Ben, Dec 10).
+const PREAPPROVAL = "Check if you’re preapproved: Sample Bank Card";
+const APPLY = "Apply at Sample Bank: Sample Bank Card";
+const GO_PREAPPROVAL = "Go to preapproval check";
+const GO_APPLY = "Open Sample Bank application";
+
+// Opens the sheet, then taps its button (where the new tab is opened).
+async function through(trigger: string, confirm: string) {
+  fireEvent.click(screen.getByRole("button", { name: trigger }));
+  fireEvent.click(await screen.findByRole("button", { name: confirm }));
+}
+const openApply = () => through(APPLY, GO_APPLY);
+const openPreapproval = () => through(PREAPPROVAL, GO_PREAPPROVAL);
 const DETAILS = "/cards/sample-card?from=results";
 
 type FakeTab = { opener: unknown; closed: boolean; close: ReturnType<typeof vi.fn>; location: { replace: ReturnType<typeof vi.fn> } };
@@ -139,11 +150,11 @@ describe("TopMatchActions", () => {
     expect(buttons[0].querySelector("svg")).not.toBeNull();
   });
 
-  it("checks preapproval in one tap: saves the click, copies it, opens the issuer in a cut-off tab, asks nothing", async () => {
+  it("checks preapproval through its sheet: saves the click, copies it, opens the issuer in a cut-off tab, asks nothing", async () => {
     const fetchFn = answer(201, click("preapproval", "https://issuer.example/preapproval"));
     vi.stubGlobal("fetch", fetchFn);
     renderActions();
-    fireEvent.click(screen.getByRole("button", { name: PREAPPROVAL }));
+    await openPreapproval();
 
     // Opened during the tap, before the request, and cut off from this page.
     expect(open).toHaveBeenCalledWith("", "_blank");
@@ -161,11 +172,11 @@ describe("TopMatchActions", () => {
     expect(screen.getByRole("button", { name: APPLY })).toBeTruthy();
   });
 
-  it("applies in one tap, then asks if they finished, remembered in this tab for the card page too", async () => {
+  it("applies through its sheet, then asks if they finished, remembered in this tab for the card page too", async () => {
     const fetchFn = answer(201, click("apply", "https://issuer.example/apply"));
     vi.stubGlobal("fetch", fetchFn);
     renderActions();
-    fireEvent.click(screen.getByRole("button", { name: APPLY }));
+    await openApply();
 
     expect(open).toHaveBeenCalledWith("", "_blank");
     expect(tab.opener).toBeNull();
@@ -185,7 +196,7 @@ describe("TopMatchActions", () => {
     const fetchFn = answer(201, click("apply", "https://issuer.example/apply"));
     vi.stubGlobal("fetch", fetchFn);
     renderActions({ hasPreapproval: false });
-    fireEvent.click(screen.getByRole("button", { name: APPLY }));
+    await openApply();
     await waitFor(() => expect(tab.location.replace).toHaveBeenCalledWith("https://issuer.example/apply"));
     expect(JSON.parse(String(fetchFn.mock.calls[0][1]?.body))).toEqual({ cardId: "sample-card", kind: "apply" });
     expect(await screen.findByText("Did you finish applying?")).toBeTruthy();
@@ -194,7 +205,7 @@ describe("TopMatchActions", () => {
   it("still opens the issuer when the click could not be recorded, with no analytics copy", async () => {
     vi.stubGlobal("fetch", answer(200, { ...click("apply", "https://issuer.example/apply"), id: null, clickedAt: null }));
     renderActions();
-    fireEvent.click(screen.getByRole("button", { name: APPLY }));
+    await openApply();
     await waitFor(() => expect(tab.location.replace).toHaveBeenCalledWith("https://issuer.example/apply"));
     expect(track).not.toHaveBeenCalledWith("issuer_link_clicked", expect.anything(), expect.anything());
   });
@@ -203,7 +214,7 @@ describe("TopMatchActions", () => {
     const fetchFn = answer(201, click("apply", "https://issuer.example/apply"));
     vi.stubGlobal("fetch", fetchFn);
     renderActions();
-    fireEvent.click(screen.getByRole("button", { name: APPLY }));
+    await openApply();
     fireEvent.click(await screen.findByRole("button", { name: "Yes, I finished" }));
     expect((await screen.findByRole("status")).textContent).toContain("Saved as applied.");
     expect(fetchFn.mock.calls[1][0]).toBe("/api/v1/applications");
@@ -223,7 +234,7 @@ describe("TopMatchActions", () => {
     const fetchFn = answer(201, click("apply", "https://issuer.example/apply"));
     vi.stubGlobal("fetch", fetchFn);
     renderActions();
-    fireEvent.click(screen.getByRole("button", { name: APPLY }));
+    await openApply();
     fireEvent.click(await screen.findByRole("button", { name: "Not yet" }));
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(track).toHaveBeenLastCalledWith("outcome_reported", { outcome: "didnt_apply", source: "did_you_apply" });
@@ -241,7 +252,7 @@ describe("TopMatchActions", () => {
     open.mockReturnValue(null);
     vi.stubGlobal("fetch", answer(201, click("apply", "https://issuer.example/apply")));
     renderActions();
-    fireEvent.click(screen.getByRole("button", { name: APPLY }));
+    await openApply();
     const link = await screen.findByRole("link", { name: "The new tab didn’t open. Open Sample Bank’s site." });
     expect(link.getAttribute("href")).toBe("https://issuer.example/apply");
     expect(link.getAttribute("target")).toBe("_blank");
@@ -253,7 +264,7 @@ describe("TopMatchActions", () => {
   it("refuses an address that is not https and closes the tab", async () => {
     vi.stubGlobal("fetch", answer(201, click("preapproval", "javascript:alert(1)")));
     renderActions();
-    fireEvent.click(screen.getByRole("button", { name: PREAPPROVAL }));
+    await openPreapproval();
     await waitFor(() => expect(tab.close).toHaveBeenCalled());
     expect(tab.location.replace).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toContain("couldn’t open");
@@ -262,7 +273,7 @@ describe("TopMatchActions", () => {
   it("closes the tab and shows the API's message when the click cannot be saved", async () => {
     vi.stubGlobal("fetch", answer(503, { error: { code: "catalog_unavailable", message: "The card catalog is not ready yet." } }));
     renderActions();
-    fireEvent.click(screen.getByRole("button", { name: PREAPPROVAL }));
+    await openPreapproval();
     expect((await screen.findByRole("alert")).textContent).toBe("The card catalog is not ready yet.");
     expect(tab.close).toHaveBeenCalled();
   });
@@ -270,31 +281,44 @@ describe("TopMatchActions", () => {
   it("sends a student whose session ran out to sign in, coming back to Your match", async () => {
     vi.stubGlobal("fetch", answer(401, { error: { code: "unauthorized", message: "Sign in to continue." } }));
     renderActions();
-    fireEvent.click(screen.getByRole("button", { name: APPLY }));
+    await openApply();
     await waitFor(() => expect(push).toHaveBeenCalledWith("/sign-in?next=%2Fresults"));
     expect(tab.close).toHaveBeenCalled();
   });
 
-  it("blocks the other button while one is opening, so only one tab opens", async () => {
-    let finish: (response: Response) => void = () => undefined;
-    vi.stubGlobal("fetch", vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => (finish = resolve))));
+  // Ben, Dec 10: the top match showed no sheet, unlike every card page.
+  it("opens the card page's sheet first, and only its button opens the issuer", async () => {
+    const fetchFn = answer(201, click("apply", "https://issuer.example/apply"));
+    vi.stubGlobal("fetch", fetchFn);
     renderActions();
     fireEvent.click(screen.getByRole("button", { name: PREAPPROVAL }));
-    expect(screen.getByRole("button", { name: APPLY }).hasAttribute("disabled")).toBe(true);
+    const preapprovalSheet = await screen.findByRole("dialog", { name: "Check first, then decide" });
+    expect(within(preapprovalSheet).getByText(PREAPPROVAL_LINE)).toBeTruthy();
+    expect(open).not.toHaveBeenCalled();
+    expect(fetchFn).not.toHaveBeenCalled();
+    fireEvent.keyDown(preapprovalSheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
     fireEvent.click(screen.getByRole("button", { name: APPLY }));
-    expect(open).toHaveBeenCalledOnce();
-    finish(Response.json(click("preapproval", "https://issuer.example/preapproval"), { status: 201 }));
-    await waitFor(() => expect(tab.location.replace).toHaveBeenCalled());
+    const applySheet = await screen.findByRole("dialog", { name: "Apply on the issuer’s site" });
+    expect(within(applySheet).getByText(/Cense doesn’t fill in or submit your application/)).toBeTruthy();
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(within(applySheet).getByRole("button", { name: "Not ready yet" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(open).not.toHaveBeenCalled();
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
   });
 
-  it("opens one tab and saves one click when the same button is tapped twice", async () => {
+  it("opens one tab and saves one click when the sheet's button is tapped twice", async () => {
     let finish: (response: Response) => void = () => undefined;
     const fetchFn = vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => (finish = resolve)));
     vi.stubGlobal("fetch", fetchFn);
     renderActions();
-    const preapproval = screen.getByRole("button", { name: PREAPPROVAL });
-    fireEvent.click(preapproval);
-    fireEvent.click(preapproval);
+    fireEvent.click(screen.getByRole("button", { name: PREAPPROVAL }));
+    const go = await screen.findByRole("button", { name: GO_PREAPPROVAL });
+    fireEvent.click(go);
+    fireEvent.click(go);
     expect(open).toHaveBeenCalledOnce();
     expect(fetchFn).toHaveBeenCalledOnce();
     finish(Response.json(click("preapproval", "https://issuer.example/preapproval"), { status: 201 }));
@@ -302,14 +326,15 @@ describe("TopMatchActions", () => {
     expect(track).toHaveBeenCalledOnce();
   });
 
-  it("does the same for a double tap on Apply", async () => {
+  it("does the same for a double tap on the apply sheet's button", async () => {
     let finish: (response: Response) => void = () => undefined;
     const fetchFn = vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => (finish = resolve)));
     vi.stubGlobal("fetch", fetchFn);
     renderActions();
-    const apply = screen.getByRole("button", { name: APPLY });
-    fireEvent.click(apply);
-    fireEvent.click(apply);
+    fireEvent.click(screen.getByRole("button", { name: APPLY }));
+    const go = await screen.findByRole("button", { name: GO_APPLY });
+    fireEvent.click(go);
+    fireEvent.click(go);
     expect(open).toHaveBeenCalledOnce();
     expect(fetchFn).toHaveBeenCalledOnce();
     finish(Response.json(click("apply", "https://issuer.example/apply"), { status: 201 }));
