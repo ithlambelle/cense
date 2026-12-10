@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { LogOutButton } from "@/components/account/log-out-button";
 import { CardArt } from "@/components/cards/card-art";
+import { otherCardHref } from "@/components/home/home-view";
 import { AppHeader } from "@/components/ui/app-header";
 import { BottomNav } from "@/components/ui/bottom-nav";
 import { LIST_ROW as ROW, ListRowChevron as Chevron, SectionHeading } from "@/components/ui/list-row";
@@ -22,19 +23,26 @@ import { cn } from "@/lib/utils";
 // Profile (Flow F, F5, Figma 477:2797): Updates (count and the latest one),
 // Your card, the Account rows, then Log out as a full-width outlined button
 // with Switch account under it. Plain List rows, Divider style (371:3100).
+// F5 draws one card. A student who tracks several sees each, as "Your cards",
+// in Home's order: the first opens Home, which leads with it, and each other
+// opens where Home's "Your other cards" sends it (not drawn: for design).
 // Profile is a tab, so it shows the bottom bar and has no back arrow (Dec 2). Accounts opens the linked bank and shows only
 // once one is linked (F5 note). Every screen opened from here has a back arrow
 // that returns here (F6 decided).
 export function AccountView({
   email,
-  card,
+  cards,
+  waitingOnLetter = [],
   quizAnswered = 0,
   quizResult = "quiz_unfinished",
   updates = null,
   bankLinked = false,
 }: {
   email: string | null;
-  card: Application | null;
+  // Every tracked card, the one Home leads with first.
+  cards: Application[];
+  // The ids of denied cards still waiting on the issuer's letter.
+  waitingOnLetter?: readonly string[];
   // How many quiz questions are answered, and what Results shows for them.
   quizAnswered?: number;
   quizResult?: ResultView["kind"];
@@ -43,6 +51,7 @@ export function AccountView({
   bankLinked?: boolean;
 }) {
   const initial = email?.trim()[0]?.toUpperCase() ?? "?";
+  const card = cards[0] ?? null;
   const profileTab = UI_VERSION.nav === "five-tab";
   // With no card tracked: the quiz in Home's words. Unfinished: Start or
   // Continue the quiz. Done: the result first ("See your match", or "See why"
@@ -94,18 +103,22 @@ export function AccountView({
           {updates?.latest ? <UpdatesSection updates={updates} /> : null}
 
           <section aria-labelledby="your-card" className="flex flex-col gap-2">
-          <SectionHeading id="your-card">Your card</SectionHeading>
+          <SectionHeading id="your-card">{cards.length > 1 ? "Your cards" : "Your card"}</SectionHeading>
           {card ? (
-            <Link href={ROUTES.home} className={ROW}>
-              <CardArt src={card.cardId ? (cardRewards(card.cardId)?.image ?? null) : null} sizes="56px" className="w-14" />
-              <span className="flex min-w-0 flex-1 flex-col gap-[3px] leading-[normal]">
-                <span className="text-body-m leading-[normal] font-medium text-indigo-black">
-                  {card.cardName}
-                </span>
-                <span className={cn("text-body-s leading-[normal] text-indigo-black/70", SENSITIVE)}>{cardLine(card)}</span>
-              </span>
-              <Chevron />
-            </Link>
+            <ul className="flex flex-col">
+              {cards.map((tracked, index) => (
+                <li key={tracked.id}>
+                  <Link href={index === 0 ? ROUTES.home : otherCardHref(tracked, waitingOnLetter)} className={ROW}>
+                    <CardArt src={tracked.cardId ? (cardRewards(tracked.cardId)?.image ?? null) : null} sizes="56px" className="w-14" />
+                    <span className="flex min-w-0 flex-1 flex-col gap-[3px] leading-[normal]">
+                      <span className="text-body-m leading-[normal] font-medium text-indigo-black">{tracked.cardName}</span>
+                      <span className={cn("text-body-s leading-[normal] text-indigo-black/70", SENSITIVE)}>{cardLine(tracked)}</span>
+                    </span>
+                    <Chevron />
+                  </Link>
+                </li>
+              ))}
+            </ul>
           ) : (
             // The way to a first card: the quiz, or its result once done.
             // Adding a card you already have is the Account row below.

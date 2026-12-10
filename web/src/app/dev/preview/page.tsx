@@ -107,7 +107,18 @@ const SCREENS = {
   "second-look": () => <SecondLook applicationId={SAMPLE_ID} />,
   "second-look-approved": () => <SecondLook applicationId={SAMPLE_ID} initialView="approved" />,
   "second-look-not-approved": () => <SecondLook applicationId={SAMPLE_ID} initialView="not-approved" />,
-  account: () => <AccountView email="student@example.edu" card={{ ...SAMPLE_APPLICATION, status: "approved", creditLimitCents: 50000 }} />,
+  account: () => <AccountView email="student@example.edu" cards={[{ ...SAMPLE_APPLICATION, status: "approved", creditLimitCents: 50000 }]} />,
+  // Several tracked cards: approved, applied, denied, and one added by hand with a long name.
+  "account-cards": () => (
+    <AccountView
+      email="student@example.edu"
+      cards={[
+        { ...SAMPLE_APPLICATION, status: "approved", creditLimitCents: 50000 },
+        { ...SAMPLE_APPLICATION, id: "00000000-0000-4000-8000-000000000002", cardId: "capital-one-quicksilver", cardName: "Capital One Quicksilver", status: "applied" },
+        { ...SAMPLE_APPLICATION, id: "00000000-0000-4000-8000-000000000003", cardId: null, cardName: "Campus Federal Credit Union Student Rewards Visa", status: "rejected" },
+      ]}
+    />
+  ),
   "add-card": () => <AddCardScreen catalog={listCards().map((card) => ({ id: card.id, name: cardDisplayName(card) }))} />,
   // Sample answers held in the browser; saving never calls the API.
   "payment-reminders": () => <PaymentRemindersPreview outcome="saves" />,

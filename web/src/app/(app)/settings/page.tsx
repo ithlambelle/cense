@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { AccountView } from "@/components/account/account-view";
+import { homeState } from "@/lib/home/state";
 import { plaidConfig } from "@/lib/plaid/config";
 import { linkStatus } from "@/lib/plaid/store";
 import { profileUpdates, type ProfileUpdates } from "@/lib/profile-updates";
@@ -8,7 +9,7 @@ import { loadInAppReminders } from "@/lib/reminders/in-app-data";
 import { ROUTES } from "@/lib/routes";
 import { requireStudent } from "@/lib/session";
 import type { Student } from "@/lib/api/auth";
-import { loadStudentSnapshot } from "@/lib/student-data";
+import { loadStudentSnapshot, loadWaitingOnLetter } from "@/lib/student-data";
 
 export const metadata: Metadata = { title: "Your account | CENSE" };
 
@@ -32,11 +33,20 @@ export default async function AccountPage() {
     loadUpdates(student),
     linkStatus(student),
   ]);
-  const card = applications.find((application) => application.status === "approved") ?? applications[0] ?? null;
+  // Every tracked card, in Home's order: the one Home leads with first, then
+  // "Your other cards". Students expected all their cards in one place, the
+  // one they added themselves included (Hailey, Abhi), and Profile showed
+  // one, with no way from here to the others. Denied cards past the first open
+  // their plan, or their denial options while they wait on the letter, as on
+  // Home: read only when one is listed, and a failed read opens the plan.
+  const home = homeState(applications, quiz, quizAnswered);
+  const cards = home.kind === "tracking" ? [home.primary, ...home.others] : [];
+  const waitingOnLetter = cards.slice(1).some((application) => application.status === "rejected") ? await loadWaitingOnLetter(student) : [];
   return (
     <AccountView
       email={student.email}
-      card={card}
+      cards={cards}
+      waitingOnLetter={waitingOnLetter ?? []}
       quizAnswered={quizAnswered}
       quizResult={quiz.kind}
       updates={updates}
