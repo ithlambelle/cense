@@ -341,4 +341,44 @@ describe("QuizFlow", () => {
     render(<QuizFlow />);
     await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/sign-in?next=%2Fquiz"));
   });
+
+  // Audit M4 (Dec 8): what the bank shows is filled in for the student to confirm.
+  it("with a bank, shows the pay found picked with a From your bank line, and saves it only when tapped", async () => {
+    const fetchFn = server([saved({ under21: true }), saved({ under21: true, incomeBand: "over_15k" })]);
+    render(<QuizFlow fromBank={{ annualIncomeCents: 1_592_500, hasCard: true }} />);
+    await screen.findByText("Question 2 of 7");
+    expect(screen.getByText("From your bank: about $15,900 a year.")).toBeTruthy();
+    expect(answer("Over $15k").getAttribute("aria-pressed")).toBe("true");
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    await tap("Over $15k");
+    expect(await screen.findByText("Question 3 of 7")).toBeTruthy();
+    expect(sentAnswers(fetchFn, 1)).toEqual({ under21: true, incomeBand: "over_15k" });
+  });
+
+  it("with a bank, the student can pick another income than the one found", async () => {
+    const fetchFn = server([saved({ under21: true }), saved({ under21: true, incomeBand: "under_5k" })]);
+    render(<QuizFlow fromBank={{ annualIncomeCents: 1_592_500, hasCard: false }} />);
+    await screen.findByText("Question 2 of 7");
+    await tap("Under $5k");
+    expect(await screen.findByText("Question 3 of 7")).toBeTruthy();
+    expect(sentAnswers(fetchFn, 1)).toEqual({ under21: true, incomeBand: "under_5k" });
+  });
+
+  it("with a card at the bank, says so on the credit question without picking an answer for them", async () => {
+    server([saved({ under21: true, incomeBand: "under_5k", student: true })]);
+    render(<QuizFlow fromBank={{ annualIncomeCents: null, hasCard: true }} />);
+    await screen.findByText("Question 4 of 7");
+    expect(screen.getByText("From your bank: you have a credit card.")).toBeTruthy();
+    expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0);
+  });
+
+  it("never replaces a saved income with the bank's", async () => {
+    server([saved({ under21: true, incomeBand: "under_5k", student: true, standing: "none", recentDenial: false, canDeposit: true })]);
+    render(<QuizFlow fromBank={{ annualIncomeCents: 1_592_500, hasCard: false }} />);
+    await screen.findByText("Question 1 of 7");
+    await tap("18 to 20");
+    await screen.findByText("Question 2 of 7");
+    expect(answer("Under $5k").getAttribute("aria-pressed")).toBe("true");
+    expect(answer("Over $15k").getAttribute("aria-pressed")).toBe("false");
+  });
 });

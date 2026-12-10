@@ -9,6 +9,7 @@ import { FailedScreen, LoadingScreen } from "@/components/shell/status-screens";
 import { track } from "@/lib/analytics";
 import type { QuizField } from "@/lib/analytics-catalog";
 import { apiRequest, failureMessage, isUnauthorized } from "@/lib/api-client/client";
+import { fromBankChoiceId, fromBankNote, type FromBank } from "@/lib/quiz/from-bank";
 import { firstUnanswered, helpText, QUESTIONS, savedChoiceId, withChoice } from "@/lib/quiz/questions";
 import type { QuizAnswers } from "@/lib/quiz/questions";
 import {
@@ -59,18 +60,20 @@ function wait(ms: number): Promise<void> {
 // on. A retake saves only at the last question (see Draft). Answers are kept
 // in memory only: never in the address bar, a cookie or browser storage.
 // `backHref` is where the back arrow on the first question goes: where the
-// quiz was opened from (Cards, Results), else Home.
-export function QuizFlow({ backHref = ROUTES.home }: { backHref?: string }) {
+// quiz was opened from (Cards, Results), else Home. `fromBank` is what the
+// linked bank shows (null: no bank): income is shown picked until the student
+// taps an answer, and each known answer gets a "From your bank" line.
+export function QuizFlow({ backHref = ROUTES.home, fromBank = null }: { backHref?: string; fromBank?: FromBank | null }) {
   const { loaded, retry } = useLoaded(fetchDraft, signInPath(ROUTES.quiz));
   if (loaded.status === "loading") return <LoadingScreen label="Loading your quiz" />;
   if (loaded.status === "failed") {
     return <FailedScreen title="We couldn’t load your quiz" message={loaded.message} onRetry={retry} />;
   }
-  return <QuizSteps saved={loaded.data} backHref={backHref} />;
+  return <QuizSteps saved={loaded.data} backHref={backHref} fromBank={fromBank} />;
 }
 
 // One question at a time, starting from the saved draft.
-function QuizSteps({ saved, backHref }: { saved: Draft; backHref: string }) {
+function QuizSteps({ saved, backHref, fromBank }: { saved: Draft; backHref: string; fromBank: FromBank | null }) {
   const router = useRouter();
   const isMounted = useIsMounted();
   const [draft, setDraft] = useState<Draft>(saved);
@@ -196,7 +199,8 @@ function QuizSteps({ saved, backHref }: { saved: Draft; backHref: string }) {
       step={index + 1}
       total={QUIZ_STEP_COUNT}
       help={helpText(question, answers)}
-      selectedChoiceId={choiceIds[question.field] ?? savedChoiceId(question, answers)}
+      fromBank={fromBankNote(question, fromBank)}
+      selectedChoiceId={choiceIds[question.field] ?? savedChoiceId(question, answers) ?? fromBankChoiceId(question, answers, fromBank)}
       onChoose={choose}
       onBack={back}
       onClose={() => router.push(ROUTES.home)}

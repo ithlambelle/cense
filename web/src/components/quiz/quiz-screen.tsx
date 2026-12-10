@@ -20,6 +20,8 @@ type QuizScreenProps = {
   total: number;
   // The age-specific line for the income question (rules v1.2, Q2), or null.
   help: string | null;
+  // What the linked bank shows for this question ("From your bank: ..."), or null.
+  fromBank?: string | null;
   selectedChoiceId: string | null;
   // Tapping an answer chooses it and moves on; the caller saves and advances.
   onChoose: (choiceId: string) => void;
@@ -69,6 +71,7 @@ export function QuizScreen({
   step,
   total,
   help,
+  fromBank = null,
   selectedChoiceId,
   onChoose,
   onBack,
@@ -78,6 +81,7 @@ export function QuizScreen({
 }: QuizScreenProps) {
   const titleId = useId();
   const hintId = useId();
+  const bankId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
 
   // On each new question, move keyboard and screen reader focus to its title
@@ -106,6 +110,12 @@ export function QuizScreen({
             <p className={cn("text-body-s text-indigo-black/70", help && SENSITIVE)}>
               {help ? `${question.subtitle} ${help}` : question.subtitle}
             </p>
+            {/* The student's own pay or card, read from their bank: masked in replays. */}
+            {fromBank ? (
+              <p id={bankId} className={cn("text-body-s font-medium text-navy", SENSITIVE)}>
+                {fromBank}
+              </p>
+            ) : null}
             {step === 1 ? (
               <p id={hintId} className="text-body-s text-indigo-black/70">
                 {ADVANCE_HINT}
@@ -119,7 +129,7 @@ export function QuizScreen({
             key={`choices-${question.field}`}
             role="group"
             aria-labelledby={titleId}
-            aria-describedby={step === 1 ? hintId : undefined}
+            aria-describedby={[step === 1 ? hintId : null, fromBank ? bankId : null].filter(Boolean).join(" ") || undefined}
             className={cn(
               SENSITIVE,
               "stagger flex flex-col pt-2 [--stagger-offset:120ms]",
