@@ -101,8 +101,8 @@ describe("computeResult", () => {
   });
 
   it("keeps student focus ahead of value", () => {
-    // Chase Freedom Rise is not students-only, so it stays behind both Discover
-    // student cards for a student, however much it would earn.
+    // Chase Freedom Rise is not students-only, so it never takes the top pick
+    // from a Discover student card, however much it would earn.
     const richChase = lookup({ "chase-freedom-rise": fixtureRewards([fixtureRate(10, "all")]) });
     const shown = options(computeResult({ ...ALL_SIX, ...GROCERIES }, cards, richChase));
     expect(shown.map((option) => option.card.id)).toEqual([
