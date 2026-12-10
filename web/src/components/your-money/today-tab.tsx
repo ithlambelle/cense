@@ -111,11 +111,11 @@ export function TodayTab({ data, today, shared, hasGoal = false }: { data: SafeT
   const total = plan ? { label: PLAN_COPY.leftEachMonth, cents: plan.leftMonthlyCents } : { label: `Left for ${sum.days} days`, cents: sum.leftCents };
   const cardCents = plan ? plan.cardCents : sum.cardCents;
   const dailyCents = plan ? plan.dailyCents : sum.dailyCents;
-  // Beside the total: the total spread over a month. With v2 that is the
-  // plan's daily amount (How it adds up: "Left ÷ 30.4 days"), not today's
-  // number, which also counts this month's rollover and look-ahead (Dec 8
-  // audit: "Left each month · $4.06 a day" beside $95.96, which is $3.15 a day).
-  const totalDailyCents = plan ? plan.paceDailyCents : sum.dailyCents;
+  // Beside the total: the total spread over 30 days, today's model only.
+  // With v2 nothing: the hero's number is the only daily amount on the page
+  // (Ben, Dec 9: a second daily rate beside the month's money read as a
+  // different number; before, "$3.09 a day" sat under "$4.17 a day").
+  const totalDailyCents = plan ? null : sum.dailyCents;
 
   // Saves run one after another in the page's queue, each with the fields as
   // they are when it runs, so a quick second edit is never dropped or

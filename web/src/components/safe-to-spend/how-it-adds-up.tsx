@@ -16,7 +16,8 @@
 //
 // Safe to spend v2 (SAFE_TO_SPEND_MODEL=v2): with `plan`, every line is a
 // field of the planner's output instead (lib/safe-to-spend/plan.ts): pay -
-// bills - bills we found - savings goal = left each month, then / 30.4 days.
+// bills - bills we found - savings goal = spending money each month, shared
+// over this month's own days (Dec 9; was 30.4).
 // With no paycheck found, pay is $0 and so is the number. Since Dec 7 (v2.1,
 // rollover within the month): the pace × the days in this month is the
 // month's spending money; minus what was spent since the 1st (and any money
@@ -38,12 +39,13 @@ import {
   cushionDaysLine,
   cushionLine,
   incomeLine,
+  countedFromLine,
   monthKeepsLine,
+  setOnLine,
   perDaysLeftLine,
   stillToSpend,
   lookAheadLeft,
   lookAheadTitle,
-  monthSpendingLine,
   monthTitle,
   PLAN_COPY,
   perDayLine,
@@ -69,7 +71,8 @@ export function dueBillsLine(bills: BillAnswer[], today: string): string | null 
 }
 
 
-type Line = { label: string; sub?: string | null; value: string };
+// strong: a running total inside a section (Spending money), set apart like a total.
+type Line = { label: string; sub?: string | null; value: string; strong?: boolean };
 type Section = { title: string; lines: Line[]; total: { label: string; value: string; sub?: string | null } };
 // pace: shown when the step from "left each month" to the number goes
 // through it: this month's spending money is made from it, or the look-ahead
@@ -79,12 +82,10 @@ type Section = { title: string; lines: Line[]; total: { label: string; value: st
 // lookAhead: v2 only, when cash until the tightest day is what lowers the
 // number: the cash side of the working, so the step from "Your daily amount" to the
 // number is never one unexplained line (Ben, Dec 6).
-// monthLeads: this month's rows come first and end at the number, with
-// today's pay, bills and savings after it as `after` (Ben, Dec 9: one chain
-// top to bottom; two daily rates and three "Left" totals read as a bug).
+// monthLeads: this month's rows hold the whole chain, pay down to the
+// number, so the top rows are not drawn (Ben, Dec 9).
 type Working = {
   monthLeads?: boolean;
-  after?: Section;
   lines: Line[];
   total: { label: string; value: string };
   pace?: { cents: number; sub: string };
@@ -143,23 +144,24 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
     // With this month's rows, the number comes from them: no daily rate in between.
     pace: !month && (plan.limitedBy === "safety" || cushion) && plan.paceDailyCents !== null ? { cents: plan.paceDailyCents, sub: perDayLine(plan.daysPerMonth) } : undefined,
     monthLeads: Boolean(month),
-    after: month
-      ? {
-          title: PLAN_COPY.payNow,
-          lines,
-          total: {
-            label: PLAN_COPY.leftEachMonth,
-            value: total.value,
-            sub: month.paceSetOn !== null && month.paceDailyCents !== plan.paceDailyCents ? monthKeepsLine(plan.today, month.paceSetOn) : null,
-          },
-        }
-      : undefined,
     cushion: cushion && !month ? { cents: cushion.dailyCents, sub: cushionLine(plan) } : undefined,
     month: month
       ? {
           title: monthTitle(plan.today),
+          // One chain, top to bottom (Ben, Dec 9): pay, bills and savings,
+          // then this month's spending money, what is spent, what is still
+          // to spend, and ÷ the days left. Pay counted after the 1st gives
+          // this month a different amount: then each month's comes first and
+          // the difference is its own row, so every row still adds up.
           lines: [
-            { label: PLAN_COPY.spendingMoney, sub: monthSpendingLine(month, plan.paceDailyCents), value: moneyAmount(month.monthSpendingCents) },
+            ...lines,
+            ...monthChangeRows(plan, month),
+            {
+              label: PLAN_COPY.spendingMoney,
+              sub: plan.leftMonthlyCents < 0 && month.monthSpendingCents === 0 ? YOUR_MONEY_COPY.neverBelowZero : null,
+              value: moneyAmount(month.monthSpendingCents),
+              strong: true,
+            },
             { label: PLAN_COPY.spentSoFar, value: minus(month.spentCents) },
             ...(month.keptCents > 0 ? [{ label: PLAN_COPY.keptForBills, value: minus(month.keptCents) }] : []),
             ...(cushion && month.cushionCents > 0 ? [{ label: PLAN_COPY.billCushion, sub: cushionDaysLine(cushion.dailyCents, month.daysLeft), value: minus(month.cushionCents) }] : []),
@@ -205,6 +207,20 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
   };
 }
 
+// When this month's spending money is not what pay now leaves each month:
+// pay now's amount, then the difference, labeled by why. None when they match.
+function monthChangeRows(plan: SafeToSpendPlan, month: NonNullable<SafeToSpendPlan["rollover"]>): Line[] {
+  const eachMonth = Math.max(0, plan.leftMonthlyCents);
+  const difference = month.monthSpendingCents - eachMonth;
+  if (difference === 0) return [];
+  return [
+    { label: PLAN_COPY.leftEachMonth, value: moneyAmount(eachMonth), strong: true },
+    month.paceFrom !== null
+      ? { label: countedFromLine(month.paceFrom), value: signedMoney(difference) }
+      : { label: setOnLine(month.paceSetOn ?? `${plan.today.slice(0, 8)}01`), sub: monthKeepsLine(plan.today, month.paceSetOn ?? `${plan.today.slice(0, 8)}01`), value: signedMoney(difference) },
+  ];
+}
+
 // A titled part of the working (this month, or the cash side): its rows and
 // the total under a rule.
 function SectionRows({ section }: { section: Section }) {
@@ -214,7 +230,10 @@ function SectionRows({ section }: { section: Section }) {
         <span>{section.title}</span>
       </li>
       {section.lines.map((line, index) => (
-        <li key={`${section.title}-${index}-${line.label}`} className="flex items-baseline justify-between gap-3 py-1">
+        <li
+          key={`${section.title}-${index}-${line.label}`}
+          className={cn("flex items-baseline justify-between gap-3", line.strong ? "mt-1 border-t border-white/25 pt-2 pb-1 font-semibold" : "py-1")}
+        >
           <span className="flex min-w-0 flex-col">
             <span>{line.label}</span>
             {line.sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>{line.sub}</span> : null}
@@ -336,8 +355,6 @@ export function HowItAddsUp({
               {" a day"}
             </span>
           </li>
-          {/* What next month starts from, after the number (Ben, Dec 9). */}
-          {working.after ? <SectionRows section={working.after} /> : null}
         </ul>
         ) : null}
         {open && working.notes.length > 0 ? (

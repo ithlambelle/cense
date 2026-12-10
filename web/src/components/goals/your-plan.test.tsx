@@ -218,16 +218,18 @@ describe("YourPlan with safe to spend v2", () => {
         month={planMonthLines(plan, JORDAN_BILLS, false, goal.monthlyCents)}
       />,
     );
-  // How it adds up's month: every row down to Spending money each month.
+  // How it adds up's month: every row under "Your December" down to its
+  // first Spending money row (Dec 9: one chain, pay down to the number).
+  // There a month whose amount did not change since the 1st says "Spending
+  // money", the same amount Your plan calls "Spending money each month".
   function homeMonth(plan: SafeToSpendPlan): (string | null)[] {
     render(<HowItAddsUp sum={computeSafeToSpend({ accounts: [], bills: JORDAN_BILLS, setAsideCents: 0, today: "2026-12-08" })} plan={plan} cardCount={0} bills={JORDAN_BILLS} today="2026-12-08" />);
     fireEvent.click(screen.getByRole("button", { name: "How it adds up" }));
     const items = within(screen.getByRole("list", { name: "How it adds up" })).getAllByRole("listitem").map((row) => row.textContent);
-    // Since Dec 9 the month's rows come after the number, under "Your pay now".
-    const start = items.indexOf("Your pay now");
-    const end = items.findIndex((text) => text?.startsWith("Spending money each month"));
+    const start = items.indexOf("Your December");
+    const end = items.findIndex((text) => text?.startsWith("Spending money"));
     cleanup();
-    return items.slice(start + 1, end + 1);
+    return items.slice(start + 1, end + 1).map((text, index, all) => (index === all.length - 1 && !text?.startsWith("Spending money each month") ? text!.replace(/^Spending money/, "Spending money each month") : text));
   }
 
   it("once accepted, shows exactly Home's month: the pay counted going forward and the bills we found", () => {

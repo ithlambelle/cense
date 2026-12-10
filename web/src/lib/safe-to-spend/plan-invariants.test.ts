@@ -29,8 +29,8 @@ import { describe, expect, it } from "vitest";
 import { addDays } from "@/lib/reminders/schedule";
 
 import type { BillAnswer } from "./compute";
-import { planHeadline, planNotes, protectingLine } from "./copy";
-import { planSafeToSpend, type IncomeStream, type LongBill, type Payday, type Payment, type PlanInput } from "./plan";
+import { PLAN_COPY, planHeadline, planNotes, protectingLine } from "./copy";
+import { daysPerMonthOn, planSafeToSpend, type IncomeStream, type LongBill, type Payday, type Payment, type PlanInput } from "./plan";
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -131,16 +131,22 @@ function check(input: PlanInput, label: string) {
     // One pace all month, or (Dec 8) a higher one from paceFrom, when pay
     // counted since the 1st raised it: never after today, and the days before
     // priced lower.
-    if (ro.paceFrom === null ? ro.monthSpendingCents !== ro.paceDailyCents * ro.daysInMonth : !(ro.paceFrom > `${input.today.slice(0, 7)}-01` && ro.paceFrom <= input.today && ro.monthSpendingCents < ro.paceDailyCents * ro.daysInMonth)) bad("month spending is not each day's pace added up");
-    // Today's pace unless the pay found as of the 1st set it.
-    if (ro.paceSetOn === null ? ro.paceDailyCents !== plan.paceDailyCents : ro.paceSetOn !== `${input.today.slice(0, 7)}-01`) bad("month's pace not today's or set on the 1st");
+    // Since Dec 9 (no 30.4) the month's money is shared out to the cent over
+    // its own days: with one amount all month, the month's spending money is
+    // exactly what is left each month (never below $0), and each day is
+    // within a cent of the money ÷ the days.
+    if (ro.paceFrom === null && ro.paceSetOn === null && ro.monthSpendingCents !== Math.max(0, plan.leftMonthlyCents)) bad("month spending is not what is left each month");
+    if (ro.paceFrom === null ? Math.abs(ro.monthSpendingCents - ro.paceDailyCents * ro.daysInMonth) >= ro.daysInMonth : !(ro.paceFrom > `${input.today.slice(0, 7)}-01` && ro.paceFrom <= input.today && ro.monthSpendingCents < (ro.paceDailyCents + 1) * ro.daysInMonth)) bad("month spending is not each day's pace added up");
+    // Today's pace (within the cent the sharing out can add) unless the pay found as of the 1st set it.
+    if (ro.paceSetOn === null ? plan.paceDailyCents === null || Math.abs(ro.paceDailyCents - plan.paceDailyCents) > 1 : ro.paceSetOn !== `${input.today.slice(0, 7)}-01`) bad("month's pace not today's or set on the 1st");
     if (!(input.monthIncome ?? []).some((stream) => Number.isSafeInteger(stream.amountCents) && stream.amountCents > 0) && ro.paceSetOn !== null) bad("pace set on the 1st with no pay found then");
     if (ro.monthSpendingCents - ro.spentCents - ro.keptCents - ro.cushionCents !== ro.leftCents) bad("month rows do not add up");
     if (ro.cushionCents !== (plan.cushion?.dailyCents ?? 0) * ro.daysLeft) bad("month cushion is not the cushion a day × days left");
     if (Math.max(0, Math.floor(ro.leftCents / ro.daysLeft)) !== ro.dailyCents) bad("month daily is not left ÷ days left");
     if (ro.keptCents < 0) bad("negative kept");
-    // The days before today are what the month's spending money has beyond today's pace × the days left.
-    if (ro.rolledCents !== ro.monthSpendingCents - ro.paceDailyCents * ro.daysLeft - ro.spentCents - ro.keptCents) bad("rolled does not match");
+    // The days before today are what the month's spending money has beyond the days left (each
+    // within a cent of today's pace, shared out to the cent).
+    if (Math.abs(ro.rolledCents - (ro.monthSpendingCents - ro.paceDailyCents * ro.daysLeft - ro.spentCents - ro.keptCents)) > ro.daysLeft) bad("rolled does not match");
     if (ro.daysLeft < 1 || ro.daysLeft > ro.daysInMonth) bad("days left out of range");
     for (const [k, v] of Object.entries(ro)) if (k !== "paceSetOn" && k !== "paceFrom" && !Number.isSafeInteger(v)) bad(`rollover.${k} not an integer`);
   }
@@ -436,10 +442,11 @@ function live(life: Life, days = 150, readSpending = false, pattern: "exact" | "
       ? monthly(bill.dueDay as Payday)(addDays(life.start, -10), addDays(life.start, -1)).map((postedOn) => ({ postedOn, amountCents: bill.monthlyCents ?? 0, category: "RENT_AND_UTILITIES", categoryDetailed: bill.bill === "rent" ? "RENT_AND_UTILITIES_RENT" : bill.bill === "phone" ? "RENT_AND_UTILITIES_TELEPHONE" : null }))
       : [],
   );
-  const perDay =
-    (life.savings +
-      life.bills.filter((b) => b.coveredBy === "me" && (b.dueDay === null || (b.bill === "groceries" && b.dueDay === 31))).reduce((s, b) => s + (b.monthlyCents ?? 0), 0)) /
-    30.4;
+  // The goal and bills with no date leave the balance a little each day, at
+  // the month's own days, as the planner sets them aside (Dec 9; was 30.4).
+  const asideMonthly =
+    life.savings +
+    life.bills.filter((b) => b.coveredBy === "me" && (b.dueDay === null || (b.bill === "groceries" && b.dueDay === 31))).reduce((s, b) => s + (b.monthlyCents ?? 0), 0);
   for (let t = 0; t < days; t += 1) {
     const today = addDays(life.start, t);
     let moneyIn = 0;
@@ -474,7 +481,7 @@ function live(life: Life, days = 150, readSpending = false, pattern: "exact" | "
       pattern === "nothing3" ? (first3 ? 0 : plan.dailyCents)
       : pattern === "double3" ? (first3 ? plan.dailyCents * 2 : plan.dailyCents)
       : life.spend === "nothing" ? 0 : life.spend === "double" ? plan.dailyCents * 2 : plan.dailyCents;
-    balance -= spend + perDay;
+    balance -= spend + asideMonthly / daysPerMonthOn(today);
     // Spending since the 1st, as This month reads it; a new month starts at $0.
     spentMonth = addDays(today, 1).endsWith("-01") ? 0 : spentMonth + spend;
     out.push({ date: today, daily: plan.dailyCents, balance, moneyIn, line: planHeadline(plan) });
@@ -511,7 +518,20 @@ describe("lives on a true schedule, spending exactly the number", () => {
       }
       if (life.spend !== "double") expect(days.filter((d) => d.balance < -1)).toEqual([]);
       for (let i = 1; i < days.length; i += 1) {
-        if (days[i].moneyIn > 0 || days[i - 1].moneyIn > 0 || life.spend) continue;
+        // The 1st of a month may move by the change in the month's length
+        // (Dec 9: each month's own days, 28 to 31), never any other day.
+        if (days[i].moneyIn > 0 || days[i - 1].moneyIn > 0 || life.spend || days[i].date.endsWith("-01")) continue;
+        // Dec 9, for Yunho's review: each month now spends exactly its own
+        // money over its own days (no 30.4, which quietly under-spent short
+        // months), so near a month's end a student spending exactly the number
+        // can come closer to the next month's bills, and the look-ahead or
+        // the bill cushion may trim the number a little on a day that is not
+        // the 1st (worst seen: Feb 25 to 26, $17.85 to $16.74). Only when one
+        // of them is what the number says on either day, and at most 7%.
+        if (days[i].line !== PLAN_COPY.fromPay || days[i - 1].line !== PLAN_COPY.fromPay) {
+          expect(Math.abs(days[i].daily - days[i - 1].daily)).toBeLessThanOrEqual(Math.max(1, Math.ceil(0.07 * days[i - 1].daily)));
+          continue;
+        }
         expect(Math.abs(days[i].daily - days[i - 1].daily)).toBeLessThanOrEqual(1);
       }
     });

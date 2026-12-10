@@ -158,11 +158,11 @@ describe("safeToSpendFromRows", () => {
       incomeRead: "ok",
       spentThisMonthCents: 2_000,
     });
-    // Maya (plan.test.ts): (1,000 − 540 − 50) ÷ 30.4 = $13.48 a day, 1,348 × 31
-    // = 41,788¢ for December. $20 spent by Dec 4: (41,788 − 2,000) ÷ 28 days
-    // left = 1,421¢ (Ben, Dec 7: money not spent rolls over).
-    expect(v2.dailyCents).toBe(1_421);
-    expect(v2.plan).toMatchObject({ model: "v2", dailyCents: 1_421, limitedBy: "pace", leftMonthlyCents: 41_000, paceDailyCents: 1_348, rollover: { leftCents: 39_788, daysLeft: 28 } });
+    // Maya (plan.test.ts): (1,000 − 540 − 50) = $410 a month, all of it
+    // December's spending money; ÷ 31 = $13.22 a day. $20 spent by Dec 4:
+    // (41,000 − 2,000) ÷ 28 days left = 1,392.9 → 1,392¢ (Ben, Dec 7: money not spent rolls over).
+    expect(v2.dailyCents).toBe(1_392);
+    expect(v2.plan).toMatchObject({ model: "v2", dailyCents: 1_392, limitedBy: "pace", leftMonthlyCents: 41_000, paceDailyCents: 1_322, rollover: { monthSpendingCents: 41_000, leftCents: 39_000, daysLeft: 28 } });
     // The old sum's fields stay as they were for anything still reading them.
     expect(v2).toMatchObject({ cashCents: v1.cashCents, leftCents: v1.leftCents, days: 30 });
     expect(safeToSpendSchema.safeParse(v2).success).toBe(true);

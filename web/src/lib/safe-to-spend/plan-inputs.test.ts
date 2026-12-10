@@ -295,12 +295,12 @@ describe("loans and utilities that vary are found bills", () => {
     ]);
   });
 
-  it("the test student: $4,200 − $1,800 − $420 − $190.30 − $15.49 = $1,774.21 a month, $58.36 a day", () => {
-    // 177,421 ÷ 30.4 = 5,836.2¢. Before: Netflix alone, (420,000 − 1,549) ÷ 30.4 = 13,764.8¢.
-    expect(run([])).toMatchObject({ foundBillsMonthlyCents: 242_579, leftMonthlyCents: 177_421, paceDailyCents: 5_836 });
-    // Car answered: the car loan is that answer (its category), counted once. Before: 12,383¢.
+  it("the test student: $4,200 − $1,800 − $420 − $190.30 − $15.49 = $1,774.21 a month, $57.23 a day", () => {
+    // 177,421 ÷ 31 days in December = 5,723.3¢. Before: Netflix alone, (420,000 − 1,549) ÷ 31 = 13,498.4¢.
+    expect(run([])).toMatchObject({ foundBillsMonthlyCents: 242_579, leftMonthlyCents: 177_421, paceDailyCents: 5_723 });
+    // Car answered: the car loan is that answer (its category), counted once. Before: (420,000 − 42,000 − 1,549) ÷ 31 = 12,143¢.
     expect(run([{ bill: "car", coveredBy: "me", monthlyCents: 42_000, dueDay: 12 }])).toMatchObject({
-      billsMonthlyCents: 42_000, foundBillsMonthlyCents: 200_579, leftMonthlyCents: 177_421, paceDailyCents: 5_836,
+      billsMonthlyCents: 42_000, foundBillsMonthlyCents: 200_579, leftMonthlyCents: 177_421, paceDailyCents: 5_723,
     });
   });
 });

@@ -108,7 +108,8 @@ describe("planPoints", () => {
   it("on the pace, gives what is still to spend this month and what has been spent", () => {
     const result = plan({ accounts: [cash(500_000)], income: [job("2026-12-11")], spentThisMonthCents: 60_000 });
     expect(planHeadline(result)).toBe(PLAN_COPY.fromPay);
-    expect(planPoints(result)).toEqual(["Still to spend in December: $419.59 for 28 days", "Spent so far this month: $600 of $1,019.59", "Next pay: Dec 11"]);
+    // $1,000 a month is December's spending money (no 30.4): $1,000 − $600 = $400 for the 28 days left.
+    expect(planPoints(result)).toEqual(["Still to spend in December: $400 for 28 days", "Spent so far this month: $600 of $1,000", "Next pay: Dec 11"]);
   });
 
   it("does not name a payday twice, and keeps to three points", () => {
