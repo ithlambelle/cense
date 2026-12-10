@@ -292,7 +292,7 @@ describe("Your money, This month (709:1769)", () => {
     expect(track).toHaveBeenCalledWith("your_money_viewed", { tab: "this_month" });
   });
 
-  // Dec 8 audit: with safe to spend v2 on, Today's "Left each month" counts
+  // Dec 8 audit: with safe to spend v2 on, Today's "Spending money each month" counts
   // pay ahead, so This month names the month its own numbers are from, and no
   // longer says safe to spend starts from checking.
   it("with safe to spend v2, names the month on its total and says safe to spend counts pay ahead", () => {

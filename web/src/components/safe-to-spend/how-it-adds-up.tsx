@@ -38,7 +38,9 @@ import {
   cushionDaysLine,
   cushionLine,
   incomeLine,
-  leftForDays,
+  monthKeepsLine,
+  perDaysLeftLine,
+  stillToSpend,
   lookAheadLeft,
   lookAheadTitle,
   monthSpendingLine,
@@ -68,7 +70,7 @@ export function dueBillsLine(bills: BillAnswer[], today: string): string | null 
 
 
 type Line = { label: string; sub?: string | null; value: string };
-type Section = { title: string; lines: Line[]; total: { label: string; value: string } };
+type Section = { title: string; lines: Line[]; total: { label: string; value: string; sub?: string | null } };
 // pace: shown when the step from "left each month" to the number goes
 // through it: this month's spending money is made from it, or the look-ahead
 // lowered the number below it.
@@ -77,7 +79,12 @@ type Section = { title: string; lines: Line[]; total: { label: string; value: st
 // lookAhead: v2 only, when cash until the tightest day is what lowers the
 // number: the cash side of the working, so the step from "Your daily amount" to the
 // number is never one unexplained line (Ben, Dec 6).
+// monthLeads: this month's rows come first and end at the number, with
+// today's pay, bills and savings after it as `after` (Ben, Dec 9: one chain
+// top to bottom; two daily rates and three "Left" totals read as a bug).
 type Working = {
+  monthLeads?: boolean;
+  after?: Section;
   lines: Line[];
   total: { label: string; value: string };
   pace?: { cents: number; sub: string };
@@ -133,7 +140,20 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
   return {
     lines,
     total,
-    pace: (plan.limitedBy === "safety" || month || cushion) && plan.paceDailyCents !== null ? { cents: plan.paceDailyCents, sub: perDayLine(plan.daysPerMonth) } : undefined,
+    // With this month's rows, the number comes from them: no daily rate in between.
+    pace: !month && (plan.limitedBy === "safety" || cushion) && plan.paceDailyCents !== null ? { cents: plan.paceDailyCents, sub: perDayLine(plan.daysPerMonth) } : undefined,
+    monthLeads: Boolean(month),
+    after: month
+      ? {
+          title: PLAN_COPY.payNow,
+          lines,
+          total: {
+            label: PLAN_COPY.leftEachMonth,
+            value: total.value,
+            sub: month.paceSetOn !== null && month.paceDailyCents !== plan.paceDailyCents ? monthKeepsLine(plan.today, month.paceSetOn) : null,
+          },
+        }
+      : undefined,
     cushion: cushion && !month ? { cents: cushion.dailyCents, sub: cushionLine(plan) } : undefined,
     month: month
       ? {
@@ -144,7 +164,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
             ...(month.keptCents > 0 ? [{ label: PLAN_COPY.keptForBills, value: minus(month.keptCents) }] : []),
             ...(cushion && month.cushionCents > 0 ? [{ label: PLAN_COPY.billCushion, sub: cushionDaysLine(cushion.dailyCents, month.daysLeft), value: minus(month.cushionCents) }] : []),
           ],
-          total: { label: leftForDays(month.daysLeft), value: signedMoney(month.leftCents) },
+          total: { label: stillToSpend(month.daysLeft), value: signedMoney(month.leftCents) },
         }
       : undefined,
     lookAhead: lookAhead
@@ -174,7 +194,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
             : month
               ? month.leftCents < 0
                 ? YOUR_MONEY_COPY.neverBelowZero
-                : perDayLine(month.daysLeft)
+                : perDaysLeftLine(month.daysLeft)
               : cushion
                 ? PLAN_COPY.paceLessCushion
                 : left < 0
@@ -203,7 +223,10 @@ function SectionRows({ section }: { section: Section }) {
         </li>
       ))}
       <li className="mt-1 flex items-baseline justify-between gap-3 border-t border-white/25 pt-2 pb-1 font-semibold">
-        <span className="min-w-0">{section.total.label}</span>
+        <span className="flex min-w-0 flex-col">
+          <span>{section.total.label}</span>
+          {section.total.sub ? <span className="text-[13px] leading-[18px] font-normal text-white/75">{section.total.sub}</span> : null}
+        </span>
         <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{section.total.value}</span>
       </li>
     </>
@@ -255,7 +278,7 @@ export function HowItAddsUp({
         {open ? (
         <ul aria-label={YOUR_MONEY_COPY.howItAddsUp} className="flex flex-col text-body-s leading-5">
           {/* Two paychecks are both "Pay": the index keeps each row's key apart. */}
-          {lines.map((line, index) => (
+          {(working.monthLeads ? [] : lines).map((line, index) => (
             <li key={`${index}-${line.label}`} className="flex items-baseline justify-between gap-3 py-1">
               <span className="flex min-w-0 flex-col">
                 <span>{line.label}</span>
@@ -264,10 +287,12 @@ export function HowItAddsUp({
               <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{line.value}</span>
             </li>
           ))}
-          <li className="mt-1 flex items-baseline justify-between gap-3 border-t border-white/25 pt-2 pb-1 font-semibold">
-            <span className="min-w-0">{working.total.label}</span>
-            <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{working.total.value}</span>
-          </li>
+          {working.monthLeads ? null : (
+            <li className="mt-1 flex items-baseline justify-between gap-3 border-t border-white/25 pt-2 pb-1 font-semibold">
+              <span className="min-w-0">{working.total.label}</span>
+              <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{working.total.value}</span>
+            </li>
+          )}
           {working.pace ? (
             <li className="flex items-baseline justify-between gap-3 py-1">
               <span className="flex min-w-0 flex-col">
@@ -311,6 +336,8 @@ export function HowItAddsUp({
               {" a day"}
             </span>
           </li>
+          {/* What next month starts from, after the number (Ben, Dec 9). */}
+          {working.after ? <SectionRows section={working.after} /> : null}
         </ul>
         ) : null}
         {open && working.notes.length > 0 ? (
