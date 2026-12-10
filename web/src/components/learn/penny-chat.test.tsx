@@ -267,3 +267,46 @@ describe("PennyChat analytics", () => {
     }
   });
 });
+
+// Audit M3: Penny explains safe to spend, and an unanswered question is
+// counted by a coarse topic, never its words.
+describe("PennyChat about safe to spend, and unanswered questions", () => {
+  const EXPLAINED = {
+    kind: "explained",
+    id: "safe-to-spend",
+    text: "Safe to spend is what’s left for each day after bills and savings. Yours today is $0.",
+    points: ["Keeping $650 for rent on Dec 10", "Next pay: Dec 18"],
+    link: { href: "/safe-to-spend", label: "See how it adds up" },
+  };
+
+  it("shows why, point by point, with the way to How it adds up, and counts it by its id", async () => {
+    vi.stubGlobal("fetch", reply(200, EXPLAINED));
+    render(<PennyChat canType initialAnswerId={null} from={null} back={BACK} />);
+    await type("Why is my safe to spend $0?");
+    const answer = pennyMessages().at(-1)!;
+    expect(answer.textContent).toContain(EXPLAINED.text);
+    expect(within(answer).getAllByRole("listitem").map((item) => item.textContent)).toEqual(EXPLAINED.points);
+    expect(within(answer).getByRole("link", { name: /See how it adds up/ }).getAttribute("href")).toBe("/safe-to-spend");
+    // The student's own amounts are masked in session replay.
+    expect(screen.getByText("Next pay: Dec 18").closest(SENSITIVE_SELECTOR)).not.toBeNull();
+    expect(analytics.track).toHaveBeenCalledWith("penny_question_asked", { source: "typed", outcome: "answered", answer_id: "safe-to-spend" });
+    expect(analytics.track).not.toHaveBeenCalledWith("penny_unanswered_question_asked", expect.anything());
+  });
+
+  it("counts a question with no checked answer by its topic only", async () => {
+    vi.stubGlobal("fetch", reply(200, { kind: "declined", reason: "unknown", text: PENNY_COPY.unknown, suggestions: [] }));
+    render(<PennyChat canType initialAnswerId={null} from={null} back={BACK} />);
+    await type("How are taxes on my $1,200 part-time job calculated?");
+    expect(analytics.track).toHaveBeenCalledWith("penny_question_asked", { source: "typed", outcome: "unknown" });
+    expect(analytics.track).toHaveBeenCalledWith("penny_unanswered_question_asked", { topic: "taxes" });
+    // Never the question's words or its amount.
+    expect(JSON.stringify(analytics.track.mock.calls)).not.toMatch(/part-time|1,200|calculated/);
+  });
+
+  it("does not count advice or off-topic declines as unanswered", async () => {
+    vi.stubGlobal("fetch", reply(200, { kind: "declined", reason: "advice", text: PENNY_COPY.advice, suggestions: [] }));
+    render(<PennyChat canType initialAnswerId={null} from={null} back={BACK} />);
+    await type("Which card should I get?");
+    expect(analytics.track).not.toHaveBeenCalledWith("penny_unanswered_question_asked", expect.anything());
+  });
+});

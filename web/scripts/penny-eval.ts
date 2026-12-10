@@ -22,7 +22,8 @@ async function run(test: TestQuestion): Promise<Result> {
   const reply = isCrisis(test.question)
     ? replyFrom({ kind: "crisis", answerId: null, reply: null, suggestionIds: [] })
     : await askPenny(scrubPersonalDetails(test.question));
-  const got = reply.kind === "answer" ? `answer:${reply.answer.id}` : reply.reason;
+  // askPenny never explains safe to spend: the route does that before it.
+  const got = reply.kind === "answer" ? `answer:${reply.answer.id}` : reply.kind === "declined" ? reply.reason : reply.kind;
   const ok =
     test.expect.kind === "answer"
       ? reply.kind === "answer" && test.expect.answerIds.some((id) => id === reply.answer.id)
