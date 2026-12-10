@@ -111,7 +111,7 @@ function AddCardForm({ catalog, onAdded, onCancel, onSignedOut }: AddCardFormPro
           setPicked(null);
           if (event.target.value.trim() === "") setNotListed(false);
         }}
-        hint={picked ? "From our card list: its photo and rewards are filled in." : undefined}
+        hint={picked ? "From our card list." : undefined}
         error={error ?? undefined}
         disabled={pending}
       />
