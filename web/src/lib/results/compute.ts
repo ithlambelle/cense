@@ -10,7 +10,8 @@ import { estimateYearOne, spendingProfile, type YearOneEstimate } from "./value"
 // How many cards the result shows and how varied they are (Ben, 2026-11-07,
 // after interviews: Taral wanted three cards, Ella more than one bank).
 export const RESULT_OPTIONS = {
-  // Cards on the result, top match first.
+  // Cards on the result, top match first; prefer distinct brands among
+  // alternatives with the same fit, fee and secured status.
   max: 3,
   // At most this many from one issuer.
   perIssuer: 2,
@@ -47,9 +48,9 @@ export type RankedFit = {
   estimates: ReadonlyMap<string, YearOneEstimate | null>;
 };
 
-// The rules' result with each card's year-one estimate, ranked by fit rules
-// v1.3. The one place both the result screen and the saved record get their
-// order, so what is saved is what was shown.
+// The rules' result with each card's year-one estimate. The one place both
+// the result screen and the saved record get their
+// top pick. The screen diversifies alternatives from this full ranking.
 export function rankedFit(answers: QuizAnswers, cards: Card[], rewardsFor: RewardsLookup = cardRewards): RankedFit {
   const profile = spendingProfile(answers);
   const estimates = new Map(cards.map((card) => [card.id, estimateYearOne(rewardsFor(card.id), profile)] as const));
@@ -99,7 +100,8 @@ export function computeOfferedResult(
 
 // Works out what the result screen shows from the saved quiz answers and the
 // catalog (cardsToOffer's list for a signed-in student). Tiers, reasons and order come from evaluateFit; nothing here decides
-// fit. The ranking lists likely fits before stretches, so a stretch is shown
+// fit. Alternatives favor distinct brands within the same fit and cost/deposit
+// class. The ranking lists likely fits before stretches, so a stretch is shown
 // only when fewer than three likely fits are left after the issuer limit.
 export function computeResult(savedAnswers: unknown, cards: Card[], rewardsFor: RewardsLookup = cardRewards): ResultView {
   const parsed = quizAnswersSchema.safeParse(savedAnswers ?? {});
@@ -110,16 +112,34 @@ export function computeResult(savedAnswers: unknown, cards: Card[], rewardsFor: 
 
   const options: ResultOption[] = [];
   const fromIssuer = new Map<string, number>();
-  for (const id of result.ranking) {
-    if (options.length >= RESULT_OPTIONS.max) break;
+  const candidates = result.ranking.flatMap((id) => {
     const card = cards.find((entry) => entry.id === id);
     const fit = result.cards.find((entry) => entry.cardId === id);
-    if (!card || !fit) continue;
-    const issuer = issuerOf(card);
-    const count = fromIssuer.get(issuer) ?? 0;
-    if (count >= RESULT_OPTIONS.perIssuer) continue;
-    fromIssuer.set(issuer, count + 1);
-    options.push({ card, fit, rewards: rewardsFor(id), estimate: estimates.get(id) ?? null });
+    return card && fit ? [{ card, fit, rewards: rewardsFor(id), estimate: estimates.get(id) ?? null }] : [];
+  });
+  // Diversify only among cards with the same fit, cautions, evidence and cost/deposit class.
+  // Preserve the top pick and the ranking's first occurrence of each class;
+  // variety cannot promote a deposit or annual fee over a free alternative.
+  const groupOf = (option: ResultOption) => [
+    option.fit.tier,
+    option.fit.ruleIds.length,
+    option.card.eligibilityEvidence.historyNeeded.basis === "issuer",
+    option.card.secured,
+    option.card.annualFeeCents === 0,
+  ].join(":");
+  const groups = [...new Set(candidates.map(groupOf))];
+  for (const group of groups) {
+    for (let limit = 1; limit <= RESULT_OPTIONS.perIssuer; limit++) {
+      for (const option of candidates) {
+        if (options.length >= RESULT_OPTIONS.max) break;
+        if (groupOf(option) !== group || options.some((shown) => shown.card.id === option.card.id)) continue;
+        const issuer = issuerOf(option.card);
+        const count = fromIssuer.get(issuer) ?? 0;
+        if (count >= limit) continue;
+        fromIssuer.set(issuer, count + 1);
+        options.push(option);
+      }
+    }
   }
 
   const [top, ...rest] = options;

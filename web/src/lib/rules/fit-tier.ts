@@ -3,9 +3,12 @@ import type { z } from "zod";
 import type { cardSchema, quizAnswersSchema, recommendationSchema } from "../api/schemas";
 import { moneyAmount } from "../money";
 
-// Fit Tier Rules. Every rule ID, reason and note below is quoted from the
-// team's Notion page "Fit Tier Rules v1.4 (Credit Card Recommender)". Change
-// this file only when the rules change, and bump RULES_VERSION with it.
+// Fit Tier Rules. Gates, cautions and reasons retain the team's v1.4 rules.
+// v1.5 changes the pick order: after goal, fees and security, a higher
+// estimated year-one value (only when the student answered spending) comes
+// before less required history. After a recent denial, less required history
+// still comes before value, as in v1.4. See docs/student-card-matching.md.
+// Always bump RULES_VERSION when changing these rules.
 //
 // v1.4 (Ben, 2026-11-26) changes one step of the v1.3 pick order (section 6,
 // step 3): after a recent denial, secured and rebuilding cards go first only
@@ -37,7 +40,7 @@ import { moneyAmount } from "../money";
 //   the build_credit goal favours a stated upgrade path.
 // It also removes note N3 (tax ID), counts "not sure" as no history, and
 // always asks Q6.
-export const RULES_VERSION = "fit-rules v1.4";
+export const RULES_VERSION = "fit-rules v1.5";
 
 type Card = z.infer<typeof cardSchema>;
 type QuizAnswers = z.infer<typeof quizAnswersSchema>;
@@ -424,9 +427,8 @@ function statesUpgradePath(card: RuleCard): boolean {
 // plays no part in the order. A card missing from it counts as 0.
 export type YearOneValues = Readonly<Record<string, number>> | null;
 
-// Rules, section 6 (v1.4). A students-only card can only be a candidate for a
-// student: gate G3 removes it for anyone else. Value, then card ID, break the
-// last ties.
+// v1.5 pick order. Students-only cards require student status (G3).
+// Spending value precedes the history fallback; card ID breaks the last tie.
 function compareForPick(answers: CompleteAnswers, values: YearOneValues) {
   return (a: Candidate, b: Candidate): number => {
     // Not yet cards are filtered out before this runs, so the tier step never
@@ -442,9 +444,6 @@ function compareForPick(answers: CompleteAnswers, values: YearOneValues) {
     if (published !== 0) return published;
     const studentCard = preferTrue(a.card.studentsOnly, b.card.studentsOnly);
     if (studentCard !== 0) return studentCard;
-    // A card that asks for less credit history is more likely to approve.
-    const history = CARD_LEVEL[a.card.historyNeeded] - CARD_LEVEL[b.card.historyNeeded];
-    if (history !== 0) return history;
     if (answers.goal === "build_credit") {
       const upgrade = preferTrue(statesUpgradePath(a.card), statesUpgradePath(b.card));
       if (upgrade !== 0) return upgrade;
@@ -454,10 +453,14 @@ function compareForPick(answers: CompleteAnswers, values: YearOneValues) {
     const unsecured = preferTrue(!a.card.secured, !b.card.secured);
     if (unsecured !== 0) return unsecured;
     // v1.3: higher estimated year-one value, only when the student answered spending.
+    const history = CARD_LEVEL[a.card.historyNeeded] - CARD_LEVEL[b.card.historyNeeded];
+    if (answers.recentDenial && history !== 0) return history;
     if (values) {
       const value = (values[b.card.id] ?? 0) - (values[a.card.id] ?? 0);
       if (value !== 0) return value;
     }
+    // Otherwise history breaks a tie on value.
+    if (history !== 0) return history;
     return compareIds(a.card.id, b.card.id);
   };
 }
