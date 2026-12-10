@@ -311,6 +311,31 @@ describe("Your money, This month (709:1769)", () => {
     expect(screen.queryByText(/starts from what’s in checking/)).toBeNull();
   });
 
+  // Ben, Dec 9: This month looks forward. With this month's rows, the hero is
+  // what is still to spend, the days left and the next payday; last month's
+  // total moves under the tabs, still adding up the rows below it.
+  it("with this month's rows, leads with what is still to spend this month, and last month's total under the tabs", () => {
+    const plan = planSafeToSpend({
+      today: "2026-11-05",
+      accounts: [{ kind: "cash", counted: true, balanceCents: 100000 }],
+      bills: [],
+      savingsMonthlyCents: 0,
+      income: [{ name: "Campus cafe", familySupport: false, amountCents: 50000, cadence: "biweekly", nextDate: "2026-11-14" }],
+      spentThisMonthCents: 10000,
+    });
+    if (!plan.rollover) throw new Error("expected this month's rows");
+    render(<YourMoneyView tab="month" data={{ ...DATA, plan }} budget={budget()} today="2026-11-05" />);
+    expect(hero().textContent).toContain("Still to spend in November:");
+    expect(hero().textContent).toContain(`${plan.rollover.daysLeft} days left`);
+    expect(hero().textContent).toContain("Next pay Nov 14");
+    expect(hero().textContent).not.toContain("October");
+    const last = screen.getByRole("list", { name: "October" });
+    expect(last.textContent).toContain("Left over in October");
+    expect(last.textContent).toContain("$780");
+    type("Eating out each month", "100");
+    expect(screen.getByRole("list", { name: "October" }).textContent).toContain("$880");
+  });
+
   it("updates the total as the student types, and saves a line as the student's own", async () => {
     render(<YourMoneyView tab="month" data={DATA} budget={budget()} today="2026-11-05" />);
     type("Eating out each month", "100");

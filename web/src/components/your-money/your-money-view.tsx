@@ -94,7 +94,7 @@ export function YourMoneyView({
             {/* A quick fade as the rows change, none with reduced motion. */}
             <div key={tab} className="flex flex-1 flex-col gap-2 motion-safe:animate-[tab-fade_180ms_ease-out]">
               {tab === "month" && budget ? (
-                <MonthTab budget={budget} shared={shared} fromPay={Boolean(data.plan)} />
+                <MonthTab budget={budget} shared={shared} fromPay={Boolean(data.plan)} plan={data.plan ?? null} />
               ) : (
                 <TodayTab data={data} today={today} shared={shared} hasGoal={hasGoal} />
               )}
