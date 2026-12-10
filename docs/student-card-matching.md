@@ -1,4 +1,4 @@
-# Student card matching, rules v1.5 (proposed)
+# Student card matching, rules v1.5
 
 The catalog already contains 53 cards, including Savor and Quicksilver for Students, Chase Freedom Rise, Discover student cards and Bank of America student cards. Adding more rows alone does not make these useful alternatives: v1.4 prefers the lowest history requirement before considering rewards. That keeps Discover ahead of Capital One student cards even when the student meets both requirements.
 
@@ -41,4 +41,4 @@ Issuer pages checked on November 29, 2026:
 
 This change uses existing catalog facts and reward estimates; it adds no product terms or new eligibility claims. Bank of America cards retain estimated evidence and the conservative history requirement. International-student eligibility, SSN/ITIN acceptance, foreign-transaction fees, ongoing rewards versus first-year bonuses and credit-union membership would need sourced data and explicit preferences before they can drive ranking. Issuer preapproval remains the next check; a fit is not approval.
 
-Stacked on #151 to preserve its v1.4 denial fix and disclosures. Retarget after #149 and #151 merge; update the team's shared rules page when this policy is accepted. This branch does not change a live deployment.
+Shipped in #155 (Dec 9, 2026) on top of v1.4's denial fix and disclosures (#151). The code's version is `RULES_VERSION` in `web/src/lib/rules/fit-tier.ts`, saved with every result.
