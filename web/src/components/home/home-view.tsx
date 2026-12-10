@@ -74,6 +74,7 @@ export function HomeView({
   state,
   initial,
   detail = null,
+  otherDetails = {},
   reminderSettings = ALL_REMINDERS_ON,
   celebrateId = null,
   fromReminder = null,
@@ -89,6 +90,10 @@ export function HomeView({
   state: HomeState;
   initial: string;
   detail?: CardDetail | null;
+  // Every other approved card's dates, autopay and limit, by id: each gets
+  // its full module on Home, not a one-line row (Ben, Dec 10; Abhi's walk:
+  // adding a second card shrank it to a line, and what it showed was lost).
+  otherDetails?: Readonly<Record<string, CardDetail>>;
   reminderSettings?: StarSettings;
   celebrateId?: string | null;
   fromReminder?: ReminderKind | null;
@@ -146,6 +151,7 @@ export function HomeView({
           <HomeContent
             state={state}
             detail={detail}
+            otherDetails={otherDetails}
             reminderSettings={reminderSettings}
             celebrate={celebrate}
             sampleStars={sampleStars}
@@ -181,6 +187,7 @@ export function HomeView({
 function HomeContent({
   state,
   detail,
+  otherDetails,
   reminderSettings,
   celebrate,
   sampleStars,
@@ -193,6 +200,7 @@ function HomeContent({
 }: {
   state: HomeState;
   detail: CardDetail | null;
+  otherDetails: Readonly<Record<string, CardDetail>>;
   reminderSettings: StarSettings;
   celebrate: boolean;
   sampleStars?: number;
@@ -287,7 +295,30 @@ function HomeContent({
     );
   }
 
-  const { primary, others } = state;
+  const { primary } = state;
+  // Approved cards after the first keep their full module, which shrinks to
+  // the set-up card once its three first-month steps are done, as the first
+  // one does. Applied and denied cards, and an approved one whose details
+  // could not be read, stay rows under "Your other cards".
+  const fullOthers = state.others.filter((application) => application.status === "approved" && otherDetails[application.id]);
+  const others = state.others.filter((application) => !fullOthers.includes(application));
+  const otherModules = fullOthers.map((application) => {
+    const cardDetail = otherDetails[application.id];
+    return (
+      <ApprovedCard
+        key={application.id}
+        application={application}
+        autopayOn={cardDetail.autopayStatus === "on"}
+        autopayPaymentType={cardDetail.autopayPaymentType ?? null}
+        spendLimitSet={cardDetail.spendLimitCents != null}
+        spendLimitCents={cardDetail.spendLimitCents ?? null}
+        nextStatement={nextStatementLabel(cardDetail.statementClosingDay ?? null, today)}
+        paymentReminderOn={paymentReminderOn(cardDetail, reminderSettings)}
+        celebrate={false}
+        sampleStars={sampleStars}
+      />
+    );
+  });
   if (primary.status === "approved") {
     return (
       <>
@@ -304,6 +335,7 @@ function HomeContent({
           celebrate={celebrate}
           sampleStars={sampleStars}
         />
+        {otherModules}
         {ahead}
         {others.length > 0 ? <OtherCards applications={others} waitingOnLetter={waitingOnLetter} /> : null}
       </>
@@ -319,6 +351,7 @@ function HomeContent({
           reason={detail?.denialReason ?? null}
           sampleStars={sampleStars}
         />
+        {otherModules}
         {ahead}
         {others.length > 0 ? <OtherCards applications={others} waitingOnLetter={waitingOnLetter} /> : null}
       </>
@@ -330,6 +363,7 @@ function HomeContent({
       {top}
       <TrackedCard application={primary} />
       <TrackedNextStep application={primary} />
+      {otherModules}
       {ahead}
       {others.length > 0 ? <OtherCards applications={others} waitingOnLetter={waitingOnLetter} /> : null}
     </>

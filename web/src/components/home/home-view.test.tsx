@@ -241,6 +241,31 @@ describe("HomeView", () => {
     );
   });
 
+  // Ben, Dec 10 (Abhi's walk): a second approved card keeps its full module,
+  // stars and all, never a one-line row; each shrinks on its own once its
+  // three steps are done. An applied card stays a row.
+  it("gives every approved card its full module; applied cards stay rows under Your other cards", async () => {
+    const second = app("approved", { id: "00000000-0000-4000-8000-000000000002", cardName: "Older Card", statusUpdatedAt: "2026-01-01T00:00:00Z", creditLimitCents: 30_000 });
+    const applied = app("applied", { id: "00000000-0000-4000-8000-000000000003", cardName: "Applied Card", statusUpdatedAt: "2025-12-01T00:00:00Z" });
+    const detail = { denialReason: null, denialReasonNote: null, autopayStatus: "on", autopayPaymentType: null, statementClosingDay: 12, paymentDueDay: 5, spendLimitCents: null };
+    render(
+      <HomeView
+        state={homeState([app("approved", { creditLimitCents: 50_000 }), second, applied], NONE, 1)}
+        initial="M"
+        otherDetails={{ [second.id]: detail as never }}
+      />,
+    );
+    const olderModule = screen.getByRole("region", { name: "Older Card" });
+    expect(olderModule.textContent).toContain("Your first month");
+    expect(olderModule.textContent).toContain("$300");
+    expect(screen.getByRole("region", { name: "Student Cash Card" }).textContent).toContain("Your first month");
+    // Only the applied card is a row.
+    expect(screen.getByRole("heading", { name: "Your other cards" })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /Applied Card/ })).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: /^Older Card\s*APPROVED/ })).toBeNull();
+    await screen.findAllByText("0 of 3 lit");
+  });
+
   it("opens a catalog card in the list on its setup list too, never /plan", () => {
     const older = app("approved", {
       id: "00000000-0000-4000-8000-000000000002",

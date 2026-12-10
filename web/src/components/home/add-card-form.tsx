@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import { limitToCents } from "@/components/applications/mark-result";
+import { CardArt } from "@/components/cards/card-art";
 import { AppHeader } from "@/components/ui/app-header";
 import { Button } from "@/components/ui/button";
 import { LIST_ROW, ListRowText } from "@/components/ui/list-row";
@@ -51,6 +52,13 @@ function AddCardForm({ catalog, onAdded, onCancel, onSignedOut }: AddCardFormPro
       setError("Enter the card’s name.");
       return;
     }
+    // A name the list still matches, not picked and not "isn't listed": ask
+    // which card it is, so a catalog card never saves without its photo and
+    // rewards (Ben, Dec 10: "Discover student" saved as a card of its own).
+    if (!picked && !notListed && !catalogCardNamed(catalog, cardName) && matchingCards(catalog, cardName).length > 0) {
+      setError("Pick your card from the list, or tap My card isn’t listed.");
+      return;
+    }
     const creditLimitCents = limitToCents(limit);
     if (creditLimitCents === undefined) {
       setLimitError("Enter the limit in dollars, like 500 or 1,500.");
@@ -94,7 +102,7 @@ function AddCardForm({ catalog, onAdded, onCancel, onSignedOut }: AddCardFormPro
       <TextField
         label="Card name"
         name="cardName"
-        placeholder="For example, Student Cash Card"
+        placeholder="For example, Campus Credit Union Visa"
         maxLength={160}
         autoComplete="off"
         value={cardName}
@@ -103,7 +111,7 @@ function AddCardForm({ catalog, onAdded, onCancel, onSignedOut }: AddCardFormPro
           setPicked(null);
           if (event.target.value.trim() === "") setNotListed(false);
         }}
-        hint={picked ? "From our card list." : undefined}
+        hint={picked ? "From our card list: its photo and rewards are filled in." : undefined}
         error={error ?? undefined}
         disabled={pending}
       />
@@ -122,7 +130,9 @@ function AddCardForm({ catalog, onAdded, onCancel, onSignedOut }: AddCardFormPro
                     setError(null);
                   }}
                 >
-                  <ListRowText title={card.name} />
+                  {/* The issuer's art beside each name, so the student knows it. */}
+                  <CardArt src={card.image ?? null} sizes="40px" className="w-10" />
+                  <ListRowText title={card.name} subtitle={card.rewards ?? undefined} />
                 </button>
               </li>
             ))}
@@ -136,6 +146,16 @@ function AddCardForm({ catalog, onAdded, onCancel, onSignedOut }: AddCardFormPro
           >
             My card isn’t listed
           </Button>
+        </div>
+      ) : null}
+      {/* The card picked: its art and rewards, as its card page shows them. */}
+      {picked ? (
+        <div aria-label="Your card" role="group" className="-mt-2 flex items-center gap-3 rounded-card bg-off-white p-3.5">
+          <CardArt src={picked.image ?? null} sizes="64px" className="w-16" />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-body-m font-medium text-indigo-black">{picked.name}</span>
+            {picked.rewards ? <span className="text-body-s text-indigo-black/70">{picked.rewards}</span> : null}
+          </span>
         </div>
       ) : null}
       <p role="status" className="sr-only">

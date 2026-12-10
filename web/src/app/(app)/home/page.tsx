@@ -74,7 +74,11 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
   // Denied cards listed under "Your other cards" open their plan, or their
   // denial options while they wait on the letter (read only when listed).
   const otherDenied = state.kind === "tracking" && state.others.some((application) => application.status === "rejected");
-  const [detailAndSettings, moneyCard, comingUpCards, waitingOnLetter] = await Promise.all([
+  // Every other approved card shows its full module too (Ben, Dec 10), so
+  // each needs its own details. One that cannot be read falls back to a row.
+  const otherApproved = state.kind === "tracking" ? state.others.filter((application) => application.status === "approved") : [];
+  const primaryApproved = state.kind === "tracking" && state.primary.status === "approved";
+  const [detailAndSettings, moneyCard, comingUpCards, waitingOnLetter, otherDetailRows, otherSettings] = await Promise.all([
     needsDetail(state)
       ? Promise.all([
           loadApplicationDetail(student, state.primary.id),
@@ -84,8 +88,17 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
     safeToSpendCard(student),
     loadComingUpCards(student),
     otherDenied ? loadWaitingOnLetter(student) : [],
+    Promise.all(otherApproved.map((application) => loadApplicationDetail(student, application.id).catch(() => null))),
+    otherApproved.length > 0 && !primaryApproved ? loadReminderSettings(student) : null,
   ]);
-  const [detail, settings] = detailAndSettings ?? [null, ALL_REMINDERS_ON];
+  const [detail, primarySettings] = detailAndSettings ?? [null, ALL_REMINDERS_ON];
+  const settings = otherSettings ?? primarySettings;
+  const otherDetails = Object.fromEntries(
+    otherApproved.flatMap((application, index) => {
+      const row = otherDetailRows[index];
+      return row ? [[application.id, cardDetailOf(row)]] : [];
+    }),
+  );
   const cannotLink = moneyCard && "cannotLink" in moneyCard ? moneyCard.cannotLink : null;
   const linkClosed = cannotLink !== null;
   const safeToSpend = moneyCard && "cannotLink" in moneyCard ? undefined : moneyCard;
@@ -122,17 +135,8 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
     <HomeView
       state={state}
       initial={profileInitial(student.email)}
-      detail={
-        detail && {
-          denialReason: detail.denialReason,
-          denialReasonNote: detail.denialReasonNote,
-          autopayStatus: detail.autopayStatus,
-          autopayPaymentType: detail.autopayPaymentType,
-          statementClosingDay: detail.statementClosingDay,
-          paymentDueDay: detail.paymentDueDay,
-          spendLimitCents: detail.spendLimitCents,
-        }
-      }
+      detail={detail && cardDetailOf(detail)}
+      otherDetails={otherDetails}
       reminderSettings={{ paymentDue: settings.paymentDue, statementClosing: settings.statementClosing, emailsOn: settings.emailsOn }}
       celebrateId={typeof celebrateId === "string" ? celebrateId : null}
       fromReminder={fromReminder}
@@ -145,4 +149,17 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
       waitingOnLetter={waitingOnLetter ?? []}
     />
   );
+}
+
+// Only these fields of a card's details reach the page.
+function cardDetailOf(detail: NonNullable<Awaited<ReturnType<typeof loadApplicationDetail>>>) {
+  return {
+    denialReason: detail.denialReason,
+    denialReasonNote: detail.denialReasonNote,
+    autopayStatus: detail.autopayStatus,
+    autopayPaymentType: detail.autopayPaymentType,
+    statementClosingDay: detail.statementClosingDay,
+    paymentDueDay: detail.paymentDueDay,
+    spendLimitCents: detail.spendLimitCents,
+  };
 }
