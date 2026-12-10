@@ -101,6 +101,11 @@ function heldLine(plan: SafeToSpendPlan): string | null {
   return null;
 }
 
+// "December", from a calendar date.
+function monthName(date: string): string {
+  return new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+}
+
 // The soonest paycheck on a schedule, or null with none.
 function nextPayday(plan: SafeToSpendPlan): string | null {
   return plan.streams.map((stream) => stream.nextPayday).sort()[0] ?? null;
@@ -111,8 +116,17 @@ function nextPayday(plan: SafeToSpendPlan): string | null {
 // the savings goal, each said once.
 export function planPoints(plan: SafeToSpendPlan): string[] {
   const headline = planHeadline(plan);
-  // "From your pay" says where the number comes from, not what it is.
-  const lead = headline === PLAN_COPY.fromPay && plan.paceDailyCents !== null ? `${PLAN_COPY.pace} from pay: ${moneyAmount(plan.paceDailyCents)}` : headline;
+  // "From your pay" says where the number comes from, not what it is. The
+  // point says it the way How it adds up does (Ben, Dec 9: one chain, no
+  // daily rate in between): what is still to spend this month and for how
+  // many days, or the spending money each month when this month was not read.
+  const month = plan.rollover;
+  const lead =
+    headline !== PLAN_COPY.fromPay || plan.paceDailyCents === null
+      ? headline
+      : month
+        ? `Still to spend in ${monthName(plan.today)}: ${moneyAmount(Math.max(0, month.leftCents))} for ${month.daysLeft} ${month.daysLeft === 1 ? "day" : "days"}`
+        : `${PLAN_COPY.leftEachMonth}: ${moneyAmount(Math.max(0, plan.leftMonthlyCents))}`;
   const next = nextPayday(plan);
   return unique([
     lead,

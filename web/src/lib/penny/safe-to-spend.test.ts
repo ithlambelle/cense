@@ -105,10 +105,10 @@ describe("planPoints", () => {
     expect(planPoints(result)).toEqual(["Bills and savings are more than your pay", "Next pay: Dec 11"]);
   });
 
-  it("on the pace, gives the daily amount and what this month has spent", () => {
+  it("on the pace, gives what is still to spend this month and what has been spent", () => {
     const result = plan({ accounts: [cash(500_000)], income: [job("2026-12-11")], spentThisMonthCents: 60_000 });
     expect(planHeadline(result)).toBe(PLAN_COPY.fromPay);
-    expect(planPoints(result)).toEqual(["Your daily amount from pay: $32.89", "Spent so far this month: $600 of $1,019.59", "Next pay: Dec 11"]);
+    expect(planPoints(result)).toEqual(["Still to spend in December: $419.59 for 28 days", "Spent so far this month: $600 of $1,019.59", "Next pay: Dec 11"]);
   });
 
   it("does not name a payday twice, and keeps to three points", () => {
