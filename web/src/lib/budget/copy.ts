@@ -66,6 +66,17 @@ export function bankMonthLine(monthName: string, fromPay = false): string {
 // month", worked out from pay ahead, so this one names the month its bank
 // numbers are from (Dec 8 audit: the same page showed two different "each
 // month" amounts).
+// This month's hero when safe to spend has this month's rows (Ben, Dec 9:
+// This month looks forward): "Still to spend in December:".
+export function stillToSpendLabel(monthName: string): string {
+  return `Still to spend in ${monthName}:`;
+}
+
+// Under it: "23 days left" and, when a payday is on the schedule, "Next pay Dec 11".
+export function daysLeftLine(days: number): string {
+  return `${days} ${days === 1 ? "day" : "days"} left`;
+}
+
 export function monthLeftLabel(monthName: string, short: boolean): string {
   return short ? `Short in ${monthName} by:` : `Left over in ${monthName}:`;
 }

@@ -12,17 +12,23 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { LineTransactionsSheet } from "@/components/your-money/line-transactions-sheet";
-import { amountInput, EditRow, GroupHeading, MoneyHero, MoneyTabs, type SharedAnswers } from "@/components/your-money/parts";
+import { amountInput, EditRow, GroupHeading, MoneyHero, MoneyTabs, TotalRow, type SharedAnswers } from "@/components/your-money/parts";
 import { track } from "@/lib/analytics";
 import type { Budget } from "@/lib/api/budget";
 import { deleteBudgetLine, saveBudgetLine, type BudgetLineKey } from "@/lib/api-client/budget";
 import { parseAmount, saveSafeToSpendAnswers } from "@/lib/api-client/safe-to-spend";
 import { parseDollarsToCents } from "@/lib/budget/amount";
-import { bankMonthLine, bankNumberLabel, fromAnswersLine, monthLeftLabel, noIncomeLine, YOUR_MONEY_COPY } from "@/lib/budget/copy";
+import { bankMonthLine, bankNumberLabel, daysLeftLine, fromAnswersLine, monthLeftLabel, noIncomeLine, stillToSpendLabel, YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { monthName, summarize, untypedCents, withBillAmount, type BudgetLine, type BudgetLines } from "@/lib/budget/lines";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
-import { BILL_COPY } from "@/lib/safe-to-spend/copy";
+import { BILL_COPY, shortDate } from "@/lib/safe-to-spend/copy";
+import type { SafeToSpendPlan } from "@/lib/safe-to-spend/plan";
+
+// The soonest payday on the plan's schedule, or null.
+function nextPay(plan: SafeToSpendPlan): string | null {
+  return plan.streams.map((stream) => stream.nextPayday).filter((date): date is string => typeof date === "string").sort()[0] ?? null;
+}
 
 // Saving is the set-aside, so it saves with the safe-to-spend answers and
 // keeps that screen's range; every other line saves to the budget.
@@ -36,7 +42,10 @@ function parseLine(line: BudgetLine, text: string): number | null {
 // an older one from before a save on Today.
 // fromPay: safe to spend v2 is on, so Today's number starts from pay ahead,
 // not from this month's bank numbers.
-export function MonthTab({ budget, shared, fromPay = false }: { budget: Budget; shared: SharedAnswers; fromPay?: boolean }) {
+// plan: safe to spend v2's output. With this month's rows (rollover) the hero
+// looks forward (Ben, Dec 9): what is still to spend this month, the days
+// left and the next payday, and last month's bank total moves under the tabs.
+export function MonthTab({ budget, shared, fromPay = false, plan = null }: { budget: Budget; shared: SharedAnswers; fromPay?: boolean; plan?: SafeToSpendPlan | null }) {
   const router = useRouter();
   // Bills from the answers and the savings goal follow the shared copy too,
   // so a bill changed on Today shows here even before the page reloads.
@@ -218,7 +227,14 @@ export function MonthTab({ budget, shared, fromPay = false }: { budget: Budget; 
 
   return (
     <>
-      {waiting ? (
+      {plan?.rollover ? (
+        <MoneyHero
+          label={stillToSpendLabel(monthName(`${plan.today.slice(0, 7)}-01`))}
+          amount={moneyAmount(Math.max(0, plan.rollover.leftCents))}
+          left={daysLeftLine(plan.rollover.daysLeft)}
+          right={nextPay(plan) ? `Next pay ${shortDate(nextPay(plan)!)}` : undefined}
+        />
+      ) : waiting ? (
         <MoneyHero
           label={YOUR_MONEY_COPY.leftLabel}
           amount={<span className="text-[20px] leading-7">{YOUR_MONEY_COPY.notYet}</span>}
@@ -232,6 +248,15 @@ export function MonthTab({ budget, shared, fromPay = false }: { budget: Budget; 
         />
       )}
       <MoneyTabs active="month" />
+      {/* Last month's total, under the forward hero: what the rows below add up to. */}
+      {plan?.rollover && !waiting ? (
+        <ul aria-label={month} className="flex flex-col pt-2">
+          <TotalRow
+            label={budget.hasBankData ? monthLeftLabel(month, short).replace(/:$/, "") : short ? YOUR_MONEY_COPY.shortLabel.replace(/:$/, "") : YOUR_MONEY_COPY.leftLabel.replace(/:$/, "")}
+            value={moneyAmount(short ? summary.shortfallCents : summary.remainingCents)}
+          />
+        </ul>
+      ) : null}
       <ul aria-label="Income" className="flex flex-col pt-2">
         {row(lines.income)}
       </ul>
