@@ -96,10 +96,17 @@ describe("CardScreen", () => {
     expect(screen.queryByText("UP NEXT")).toBeNull();
   });
 
-  it("has no tabs for a card added from outside the catalog, which has no details", () => {
-    render(<CardScreen {...props({ card: null, rewards: null, brand: null, cardName: "Credit Union Card" })} />);
-    expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.getByRole("heading", { level: 2, name: "Next steps" })).toBeTruthy();
+  it("gives a card added from outside the catalog both tabs, with what Cense holds about it under Card details", () => {
+    const detail = { id: ID, cardId: null, cardName: "Credit Union Card", status: "approved", creditLimitCents: 50000, appliedAt: null, statusUpdatedAt: "2026-12-01T12:00:00.000Z", statementClosingDay: 18, paymentDueDay: 12, autopayStatus: "off", autopayPaymentType: null, spendLimitCents: null, denialReason: null, denialReasonNote: null } as unknown as CardScreenProps["detail"];
+    render(<CardScreen {...props({ card: null, rewards: null, brand: null, cardName: "Credit Union Card", detail, reminders: "on" })} />);
+    expect(screen.getByRole("tab", { name: "Next steps" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("link", { name: "See steps" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Card details" }));
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).getByRole("button", { name: /^Your dates/ })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: /^Autopay and reminders/ })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: /^Spend limit/ })).toBeTruthy();
+    expect(within(panel).getByText("We don’t have this card’s rewards and fees yet.")).toBeTruthy();
+    expect(within(panel).queryByRole("link", { name: "See the card page" })).toBeNull();
   });
 });

@@ -19,12 +19,14 @@
 import Link from "next/link";
 import { useId, useState, type CSSProperties } from "react";
 
-import { CardInfoSections } from "@/components/cards/card-detail-view";
+import { CardInfoSections, OwnCardSections } from "@/components/cards/card-detail-view";
 import { RemoveCard } from "@/components/cards/remove-card";
 import { Constellation, STAR } from "@/components/home/constellation";
 import { BackLink } from "@/components/ui/app-header";
 import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
+import type { ApplicationDetail } from "@/lib/api/application";
 import type { Card } from "@/lib/cards/catalog";
+import type { ReminderStatus } from "@/lib/home/state";
 import type { CardRewards } from "@/lib/cards/rewards";
 import { SENSITIVE } from "@/lib/analytics";
 import { autopayOnPath, autopayStepsPath, cardPath, cardSetupPath, paymentRemindersPath, ROUTES, spendLimitPath } from "@/lib/routes";
@@ -56,8 +58,11 @@ export type CardScreenProps = {
   cardName: string;
   brand: string | null;
   // The catalog card, for the Card details tab; null for a card added from
-  // outside the catalog, which has no details to show.
+  // outside the catalog, whose tab shows what Cense holds about it instead.
   card: Card | null;
+  // For a card outside the catalog: its dates, autopay and limit, and its reminders.
+  detail?: ApplicationDetail | null;
+  reminders?: ReminderStatus | null;
   rewards: CardRewards | null;
   estimate: YearOneEstimate | null;
   fit: CardFit | null;
@@ -117,32 +122,39 @@ export function CardScreen(props: CardScreenProps) {
             ))}
           </ul>
 
-          {card ? (
-            <div role="tablist" aria-label="Your card" className="flex gap-1 rounded-pill bg-off-white p-1">
-              <TabButton id={`${ids}-steps`} selected={tab === "steps"} onSelect={() => setTab("steps")}>
-                Next steps
-              </TabButton>
-              <TabButton id={`${ids}-details`} selected={tab === "details"} onSelect={() => setTab("details")}>
-                Card details
-              </TabButton>
-            </div>
-          ) : (
-            <h2 className="text-body-m font-semibold text-navy">Next steps</h2>
-          )}
+          {/* Both tabs for every card (Ben, Dec 9): a card the student added
+              by name gets what Cense holds about it under Card details. */}
+          <div role="tablist" aria-label="Your card" className="flex gap-1 rounded-pill bg-off-white p-1">
+            <TabButton id={`${ids}-steps`} selected={tab === "steps"} onSelect={() => setTab("steps")}>
+              Next steps
+            </TabButton>
+            <TabButton id={`${ids}-details`} selected={tab === "details"} onSelect={() => setTab("details")}>
+              Card details
+            </TabButton>
+          </div>
 
-          {tab === "steps" || !card ? (
-            <div role={card ? "tabpanel" : undefined} id={`${ids}-steps-panel`} aria-labelledby={card ? `${ids}-steps` : undefined}>
+          {tab === "steps" ? (
+            <div role="tabpanel" id={`${ids}-steps-panel`} aria-labelledby={`${ids}-steps`}>
               <NextSteps {...props} />
             </div>
           ) : (
             <div role="tabpanel" id={`${ids}-details-panel`} aria-labelledby={`${ids}-details`} className="flex flex-col gap-3">
-              <CardInfoSections card={card} rewards={props.rewards} estimate={props.estimate} fit={props.fit} />
-              <Link
-                href={cardPath(card.id)}
-                className="inline-flex min-h-11 items-center self-start text-body-s font-semibold text-violet underline underline-offset-2 hover:text-violet-deep focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                See the card page
-              </Link>
+              {card ? (
+                <>
+                  <CardInfoSections card={card} rewards={props.rewards} estimate={props.estimate} fit={props.fit} />
+                  <Link
+                    href={cardPath(card.id)}
+                    className="inline-flex min-h-11 items-center self-start text-body-s font-semibold text-violet underline underline-offset-2 hover:text-violet-deep focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    See the card page
+                  </Link>
+                </>
+              ) : (
+                <>
+                  {props.detail ? <OwnCardSections detail={props.detail} reminders={props.reminders ?? "not_set"} /> : null}
+                  <p className="text-body-s text-indigo-black/70">We don’t have this card’s rewards and fees yet.</p>
+                </>
+              )}
             </div>
           )}
 

@@ -278,6 +278,13 @@ export function CardInfoSections({
   );
 }
 
+// The Card details tab for a card added from outside the catalog: what Cense
+// holds about it, its dates, autopay and reminders, and spend limit, the
+// sections this page shows for an approved card. Each opens where it is changed.
+export function OwnCardSections({ detail, reminders }: { detail: ApplicationDetail; reminders: ReminderStatus }) {
+  return <Accordion>{approvedSections(detail, reminders, undefined).map((section) => section.node)}</Accordion>;
+}
+
 function WhyItem({ line }: { line: WhyLine }) {
   return (
     <li>

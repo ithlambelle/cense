@@ -17,7 +17,8 @@ import type { CardFit } from "@/lib/rules/fit-tier";
 import { requireStudent } from "@/lib/session";
 import { bankCardFor, infoBoxes } from "@/lib/setup/card-screen";
 import { loadCardSetup } from "@/lib/setup/card-setup";
-import { addedByHand, loadApplications, loadCardQuiz } from "@/lib/student-data";
+import { reminderStatus } from "@/lib/home/state";
+import { addedByHand, loadApplications, loadCardQuiz, loadReminderSettings } from "@/lib/student-data";
 import { UI_VERSION } from "@/lib/ui-version";
 
 export const metadata: Metadata = { title: "Your card | CENSE" };
@@ -54,7 +55,9 @@ export default async function CardSetupPage({ params }: PageProps<"/applications
   // The card's account at the linked bank (its last four digits and balance),
   // and the student's fit and estimate for Card details. The screen still
   // works without any of them.
-  const [applications, bank, quiz] = await Promise.all([
+  // A card outside the catalog shows its own dates, autopay and limit under
+  // Card details, with its reminders.
+  const [applications, bank, quiz, settings] = await Promise.all([
     loadApplications(student),
     loadSafeToSpend(student).catch(() => null),
     card
@@ -63,6 +66,7 @@ export default async function CardSetupPage({ params }: PageProps<"/applications
           return null;
         })
       : Promise.resolve(null),
+    card ? Promise.resolve(null) : loadReminderSettings(student),
   ]);
   const bankCard = bankCardFor({
     card: { card_id: application.cardId, card_name: application.cardName },
@@ -91,6 +95,8 @@ export default async function CardSetupPage({ params }: PageProps<"/applications
       cardName={card ? cardDisplayName(card) : application.cardName}
       brand={setup.brand}
       card={card}
+      detail={card ? null : application}
+      reminders={settings ? reminderStatus(application, settings) : null}
       rewards={rewards}
       estimate={estimate}
       fit={fit}
