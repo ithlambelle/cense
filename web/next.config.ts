@@ -14,12 +14,15 @@ const SECURITY_HEADERS = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
 ];
 
-// The complement of the proxy's matcher (src/proxy.ts, config.matcher).
+// The complement of the proxy's matcher (src/proxy.ts, config.matcher), which
+// src/proxy.test.ts checks: Next's files, and images at the root or in a
+// public/ image folder.
 const PROXY_SKIPPED = [
   "/_next/static/:path*",
   "/_next/image",
   "/favicon.ico",
-  "/:path*.(svg|png|jpg|jpeg|gif|webp|avif|ico)",
+  "/:file.(svg|png|jpg|jpeg|gif|webp|avif|ico)",
+  "/:folder(brand|cards|decor|icons|mascot|nav)/:path*.(svg|png|jpg|jpeg|gif|webp|avif|ico)",
 ];
 
 const nextConfig: NextConfig = {

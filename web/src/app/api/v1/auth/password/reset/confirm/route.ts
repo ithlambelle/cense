@@ -15,8 +15,9 @@ export async function POST(request: Request): Promise<Response> {
     return validationError(parsed.error);
   }
 
-  // As authenticatedStudent(), keeping the user: the rule below needs the time
-  // of the account's latest reset email.
+  // The user from Supabase Auth itself, not the token alone
+  // (authenticatedStudent): the rule below needs the time of the account's
+  // latest reset email.
   const supabase = await createStudentClient();
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError || !userData.user) return apiError(401, "sign_in_required", "A valid reset session is required.");
