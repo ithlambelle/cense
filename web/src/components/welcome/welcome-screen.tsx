@@ -40,6 +40,11 @@ const STARS: Star[] = [
   { kind: "star", x: 291, y: 16, size: 23, rotate: 17.75 },
 ];
 
+// What Cense does for every visitor, in one line under the headline. Safe to
+// spend is left out on purpose: it needs a linked bank, which not every
+// student can do yet.
+export const WELCOME_LINE = "Find a first credit card that fits you. Free for students.";
+
 // The first screen a new visitor sees (Figma 397:1505).
 export function WelcomeScreen() {
   return (
@@ -82,6 +87,9 @@ export function WelcomeScreen() {
             <br />
             Cense of money.
           </h1>
+          {/* Not in the frame (Ben, Dec 9): two visitors in usability sessions
+              could not tell what Cense was for. Proposed to design. */}
+          <p className="-mt-2 max-w-[19rem] text-center text-body-m text-balance text-indigo-black">{WELCOME_LINE}</p>
         </div>
 
         <div className="relative flex flex-col gap-2.5 pt-6">
