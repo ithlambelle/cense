@@ -275,10 +275,23 @@ const liabilitiesSchema = z.object({
   }),
 });
 
-export type PlaidCreditLiability = NonNullable<z.infer<typeof liabilitiesSchema>["liabilities"]["credit"]>[number];
+// The same answer with each account's credit limit as well, and nothing else
+// of its balances (the current and available amounts are dropped). Read only
+// when the caller asks (withLimit), which nothing does until the privacy
+// policy names the limit: BANK_CREDIT_LIMIT in ./liabilities.
+const liabilitiesWithLimitSchema = liabilitiesSchema.extend({
+  accounts: z
+    .array(z.object({ account_id: z.string().min(1).max(200), balances: z.object({ limit: z.number().nullable().optional() }) }))
+    .nullable()
+    .optional(),
+});
 
-export async function getLiabilities(config: PlaidConfig, accessToken: string) {
-  return call(config, "/liabilities/get", { access_token: accessToken }, liabilitiesSchema);
+export type PlaidLiabilities = z.infer<typeof liabilitiesWithLimitSchema>;
+export type PlaidCreditLiability = NonNullable<PlaidLiabilities["liabilities"]["credit"]>[number];
+
+export async function getLiabilities(config: PlaidConfig, accessToken: string, withLimit = false) {
+  const schema: z.ZodType<PlaidLiabilities> = withLimit ? liabilitiesWithLimitSchema : liabilitiesSchema;
+  return call(config, "/liabilities/get", { access_token: accessToken }, schema);
 }
 
 // Plaid alone supplies the key: a JWT header never selects a remote URL.

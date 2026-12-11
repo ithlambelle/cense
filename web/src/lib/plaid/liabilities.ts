@@ -1,10 +1,13 @@
 import "server-only";
 
 import type { Student } from "@/lib/api/auth";
+import { creditLimitCentsSchema } from "@/lib/api/credit-limit";
 import { findCard } from "@/lib/cards/catalog";
+import type { BankCardDetails } from "@/lib/setup/bank-card-details";
 
-import { getLiabilities, type PlaidCreditLiability } from "./client";
-import type { PlaidConfig } from "./config";
+import { getLiabilities, type PlaidCreditLiability, type PlaidLiabilities } from "./client";
+import { plaidConfig, type PlaidConfig } from "./config";
+import { readAccessTokens } from "./store";
 
 // Card dates from the bank (US-15): a linked credit card's statement closing
 // day and payment due day, filled into the student's card so its reminders
@@ -133,4 +136,121 @@ export async function fillCardDueDays(
   if (saved.error) return { kind: "database", code: saved.error.code ?? null };
   if (!saved.data || saved.data.length === 0) return { kind: "skipped", reason: "already_set" };
   return { kind: "filled", applicationId: card.id };
+}
+
+// Created with Claude Code (2026-12-09). Card details from the bank, part 2:
+// the same card's days read again when the student opens the payment
+// reminder screen, so it can show them as coming from the bank and, where the
+// student typed a different day, offer the bank's (Figma N2, 821:8640). The
+// answer goes to that one screen and is never stored: only what the student
+// then saves is, in the columns the card already has. The match is the rule
+// above, unchanged: exactly one approved card in Cense, one linked bank that
+// is that card's bank, and exactly one credit card there. Days already saved
+// do not stop the read, because the offer is for them.
+
+// Off until the privacy policy says the credit limit is read from the bank
+// (only Ben changes that page). While off, the limit is not asked for from
+// Plaid's answer at all and every answer here has creditLimitCents null.
+export const BANK_CREDIT_LIMIT = false;
+
+// The one credit card's days and limit, each on its own (a bank may give a
+// due date and no statement date). "not_one" when there is not exactly one
+// card, null when it gives none of the three. The limit must be one the API
+// would accept from a student ($1 to $100,000).
+export function cardDetailsFrom(data: PlaidLiabilities): BankCardDetails | null | "not_one" {
+  const credit = data.liabilities.credit;
+  if (!credit || credit.length !== 1) return "not_one";
+  const statementClosingDay = dayOf(credit[0].last_statement_issue_date);
+  const paymentDueDay = dayOf(credit[0].next_payment_due_date);
+  const limit = data.accounts?.find((account) => account.account_id === credit[0].account_id)?.balances.limit;
+  const cents = typeof limit === "number" && Number.isFinite(limit) ? Math.round(limit * 100) : null;
+  const creditLimitCents = cents !== null && creditLimitCentsSchema.safeParse(cents).success ? cents : null;
+  if (statementClosingDay === null && paymentDueDay === null && creditLimitCents === null) return null;
+  return { statementClosingDay, paymentDueDay, creditLimitCents };
+}
+
+export type BankDetailsOutcome =
+  | { kind: "found"; details: BankCardDetails }
+  // Nothing to show, or not clearly the same card.
+  | {
+      kind: "skipped";
+      reason:
+        | "not_one_card"
+        | "different_bank"
+        | "several_banks"
+        | "bank_not_ready"
+        | "token_unreadable"
+        | "no_liabilities"
+        | "not_one_bank_card"
+        | "no_dates";
+    }
+  | { kind: "plaid"; code: string | null }
+  | { kind: "database"; code: string | null };
+
+export async function readCardBankDetails(
+  student: Student,
+  config: PlaidConfig,
+  applicationId: string,
+  withLimit: boolean = BANK_CREDIT_LIMIT,
+): Promise<BankDetailsOutcome> {
+  const [cards, banks] = await Promise.all([
+    student.supabase.from("card_applications").select("id, card_id, card_name").eq("student_id", student.studentId).eq("status", "approved"),
+    student.supabase.from("bank_items").select("id, institution_name, status").eq("student_id", student.studentId),
+  ]);
+  if (cards.error) return { kind: "database", code: cards.error.code ?? null };
+  if (banks.error) return { kind: "database", code: banks.error.code ?? null };
+  const rows = (cards.data ?? []) as Pick<CardRow, "id" | "card_id" | "card_name">[];
+  if (rows.length !== 1 || rows[0].id !== applicationId) return { kind: "skipped", reason: "not_one_card" };
+  const matching = ((banks.data ?? []) as { id: string; institution_name: string | null; status: string }[]).filter(
+    (bank) => bank.institution_name && sameBank(bank.institution_name, rows[0]),
+  );
+  if (matching.length === 0) return { kind: "skipped", reason: "different_bank" };
+  if (matching.length > 1) return { kind: "skipped", reason: "several_banks" };
+  // The bank wants a new sign-in or a new link: Plaid would only refuse.
+  if (matching[0].status !== "active") return { kind: "skipped", reason: "bank_not_ready" };
+
+  const tokens = await readAccessTokens(student, config);
+  if (!tokens.ok) return { kind: "database", code: tokens.error.code ?? null };
+  const item = tokens.value.find((entry) => entry.bankId === matching[0].id);
+  if (!item || item.kind !== "token") return { kind: "skipped", reason: "token_unreadable" };
+
+  const read = await getLiabilities(config, item.accessToken, withLimit);
+  if (!read.ok) {
+    if (read.kind === "plaid" && NO_LIABILITIES.includes(read.code)) return { kind: "skipped", reason: "no_liabilities" };
+    return { kind: "plaid", code: read.kind === "plaid" ? read.code : null };
+  }
+  const details = cardDetailsFrom(withLimit ? read.data : { liabilities: read.data.liabilities });
+  if (details === "not_one") return { kind: "skipped", reason: "not_one_bank_card" };
+  if (details === null) return { kind: "skipped", reason: "no_dates" };
+  return { kind: "found", details };
+}
+
+// How long the screen waits for the bank before opening without it.
+const SCREEN_WAIT_MS = 2500;
+
+// For the payment reminder screen: the bank's answer, or null when there is
+// none, Plaid is off, or the bank is slow. Best effort: it never fails the
+// screen, which then opens as it always has. A failure logs its kind and code
+// only, never a day, a limit or an account.
+export async function loadCardBankDetails(student: Student, applicationId: string, config: PlaidConfig | null = plaidConfig()): Promise<BankCardDetails | null> {
+  if (!config) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const outcome = await Promise.race([
+      readCardBankDetails(student, config, applicationId),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), SCREEN_WAIT_MS);
+      }),
+    ]);
+    if (outcome === null) return null;
+    if (outcome.kind === "plaid" || outcome.kind === "database") {
+      console.error(JSON.stringify({ event: "plaid_card_details_failed", kind: outcome.kind, code: outcome.code }));
+    }
+    return outcome.kind === "found" ? outcome.details : null;
+  } catch {
+    console.error(JSON.stringify({ event: "plaid_card_details_failed", kind: "unexpected", code: null }));
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }

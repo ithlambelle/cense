@@ -54,3 +54,19 @@ export async function loadCardSetup(student: Student, applicationId: string): Pr
     }),
   };
 }
+
+// Whether the student has saved this card's payment reminders (the first
+// month's "payment_reminder" step). Until then, days the bank filled in were
+// never checked by the student, so the reminder screen opens on "Check your
+// card's dates" (lib/setup/bank-card-details.ts).
+export async function reminderStepSaved(student: Student, applicationId: string): Promise<boolean> {
+  const { data, error } = await student.supabase
+    .from("plan_steps")
+    .select("step")
+    .eq("card_application_id", applicationId)
+    .eq("student_id", student.studentId)
+    .eq("plan", "first_month")
+    .eq("step", "payment_reminder");
+  if (error) throw new Error("Could not read the student's plan.");
+  return (data ?? []).length > 0;
+}
