@@ -13,7 +13,7 @@ const GROUPS: { title: string; entries: Entry[] }[] = [
   {
     title: "Start",
     entries: [
-      { label: "S1 Welcome", href: "/", note: "Signed-in visitors are sent on to /start" },
+      { label: "S1 Welcome", href: "/", note: "Signed-in visitors go straight to where /start would send them" },
       { label: "S2 Sign up", href: "/sign-up" },
       { label: "S2 Sign in", href: "/sign-in" },
       { label: "S13 Card list", href: "/cards" },
