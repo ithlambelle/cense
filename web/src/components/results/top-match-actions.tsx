@@ -6,15 +6,16 @@
 // button) and "Apply at {issuer}" (Secondary, 371:2821), preapproval first as
 // on the card page. Ben, on the frame's change card: Apply belongs here, and a
 // card with no preapproval check (13 of 53, such as Chime) shows Apply alone,
-// as the primary. Either tap goes straight to the issuer in a new tab (the
-// frame's flow: "Taps either button", then the issuer's page opens and Cense
-// logs the click); the card page's explaining sheet is not on this screen.
-// The click is saved and copied to analytics exactly as on the card page
+// as the primary. Either tap opens the same sheet as on the card page, which
+// says what happens next before the issuer opens in a new tab (Ben, Dec 10:
+// the frame's straight-to-the-issuer tap skipped it on the one card most
+// students tap, while every other card's page showed it). The click is saved and copied to analytics exactly as on the card page
 // (issuer-hand-off.tsx), with source "results". The card page's lines under
 // its buttons, and the referral disclosure under both buttons, are kept here
 // too: the frame does not draw them (left for Ben and design to confirm).
 
-import { BlockedTabLink, DidYouApply, HandOffDone, useIssuerHandOff } from "@/components/cards/issuer-hand-off";
+import { IssuerSheets } from "@/components/cards/issuer-actions";
+import { BlockedTabLink, DidYouApply, HandOffDone, type IssuerKind, useIssuerHandOff } from "@/components/cards/issuer-hand-off";
 import { SeeDetailsLink } from "@/components/results/see-details-link";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
@@ -34,9 +35,6 @@ const PRIMARY = cn(WRAPS, "text-left");
 // centered, 20/18 insets; pressed is the 15% Amethyst tint (371:2843).
 const SECONDARY = cn(WRAPS, "pr-4.5 pl-5 text-center text-button text-violet active:bg-violet/15");
 
-// Either button opens the issuer in a new tab straight away, so its name says so.
-const NEW_TAB = "opens in a new tab";
-
 type TopMatchActionsProps = {
   // Only the fields this client component reads.
   card: { id: string; brand: string; name: string; referralDisclosure: string | null };
@@ -52,7 +50,7 @@ type TopMatchActionsProps = {
 
 export function TopMatchActions({ card, hasPreapproval, tracked, detailsHref }: TopMatchActionsProps) {
   const handOff = useIssuerHandOff(card, ROUTES.results, "results");
-  const { stage, error, openIssuer } = handOff;
+  const { stage, setStage, error, setError } = handOff;
   const name = cardDisplayName(card);
 
   // Raised over the card's stretched link (z-1) so a tap here never opens the card page.
@@ -67,7 +65,11 @@ export function TopMatchActions({ card, hasPreapproval, tracked, detailsHref }: 
 
   if (tracked) return <SeeDetailsLink href={detailsHref} cardName={name} />;
 
-  const opening = stage.name === "opening" ? stage.kind : null;
+  // Each button opens its sheet; the sheet's own button opens the issuer.
+  function start(kind: IssuerKind) {
+    setError(null);
+    setStage({ name: "sheet", kind });
+  }
   // -mt-1.5: the frame puts the buttons 10px under the row above, where the
   // card's own gap is 16px.
   return (
@@ -75,11 +77,9 @@ export function TopMatchActions({ card, hasPreapproval, tracked, detailsHref }: 
       {hasPreapproval ? (
         <>
           <Button
-            aria-label={`${PREAPPROVAL_LABEL}: ${name}, ${NEW_TAB}`}
+            aria-label={`${PREAPPROVAL_LABEL}: ${name}`}
             className={PRIMARY}
-            pending={opening === "preapproval"}
-            disabled={opening === "apply"}
-            onClick={() => openIssuer("preapproval")}
+            onClick={() => start("preapproval")}
           >
             {PREAPPROVAL_LABEL}
           </Button>
@@ -87,12 +87,10 @@ export function TopMatchActions({ card, hasPreapproval, tracked, detailsHref }: 
         </>
       ) : null}
       <Button
-        aria-label={`${applyAtLabel(card.brand)}: ${name}, ${NEW_TAB}`}
+        aria-label={`${applyAtLabel(card.brand)}: ${name}`}
         variant={hasPreapproval ? "outline" : "default"}
         className={hasPreapproval ? SECONDARY : PRIMARY}
-        pending={opening === "apply"}
-        disabled={opening === "preapproval"}
-        onClick={() => openIssuer("apply")}
+        onClick={() => start("apply")}
       >
         {applyAtLabel(card.brand)}
       </Button>
@@ -101,6 +99,7 @@ export function TopMatchActions({ card, hasPreapproval, tracked, detailsHref }: 
       {/* Next to both buttons, as on the card page. */}
       <NoteLine>{referralDisclosure(card)}</NoteLine>
       <NoteLine>{HAND_OFF_LINE}</NoteLine>
+      <IssuerSheets handOff={handOff} card={card} />
     </div>
   );
 }
