@@ -149,15 +149,14 @@ test("two cards: pick one from the catalog, type one, refuse a $0 limit, then re
   expect((await cards(page)).map((card) => card.id)).toEqual([campus.id]);
 
   // 7. The hand-typed card has no catalog page. With a newer card leading
-  // Home, it is under "Your other cards", and tapping it opens its setup list,
+  // Home, it keeps its own module, and tapping it opens its setup list,
   // where it is removed.
   const chrome = await page.request.post("/api/v1/applications", {
     data: { cardId: "discover-it-student-chrome", cardName: "Discover it Student Chrome", status: "applied", creditLimitCents: null },
   });
   expect(chrome.status()).toBe(201);
   await page.goto("/home");
-  const others = page.getByRole("region", { name: "Your other cards" });
-  await others.getByRole("link", { name: /Campus Credit Union Visa/ }).click();
+  await page.getByRole("region", { name: "Campus Credit Union Visa" }).getByRole("link", { name: "Set up your card" }).click();
   await expect(page).toHaveURL(new RegExp(`/applications/${campus.id}/setup$`));
   await page.getByRole("button", { name: "Remove this card" }).click();
   await page.getByRole("dialog", { name: "Remove this card?" }).getByRole("button", { name: "Remove card" }).click();

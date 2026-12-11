@@ -106,7 +106,7 @@ test("the retired first-month plan: a listed card opens its setup list, and an o
   const older = await track(page, { cardId: null, cardName: "Older Credit Union Card" }, "approved");
   await track(page, { cardId: null, cardName: "Newer Store Card" }, "approved");
   await page.goto("/home");
-  await page.getByRole("link", { name: /Older Credit Union Card/ }).click();
+  await page.getByRole("region", { name: "Older Credit Union Card" }).getByRole("link", { name: "Set up your card" }).click();
   await expect(page).toHaveURL(new RegExp(`/applications/${older}/setup$`));
   await expect(page.getByRole("heading", { level: 1, name: /^Your first month: \d of 3$/ })).toBeVisible();
   await expect(page.getByText("Older Credit Union Card")).toBeVisible();

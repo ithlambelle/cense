@@ -96,9 +96,10 @@ test("a second approved card on Home opens its setup list, with its card page (i
   await track(page, DISCOVER, "approved", 50000);
   await track(page, CHIME, "approved", 30000);
   await page.goto("/home");
-  // Home leads with the most recently changed card; the other one is listed
-  // below and opens its own setup list, as Home's own card does.
-  const other = page.getByRole("region", { name: "Your other cards" }).getByRole("link").first();
+  // Home leads with the most recently changed card; the other keeps its full
+  // module below (Ben, Dec 10) and opens its own setup list.
+  await expect(page.getByRole("heading", { name: "Your other cards" })).toHaveCount(0);
+  const other = page.getByRole("region", { name: DISCOVER.name }).getByRole("link", { name: "Set up your card" });
   await expect(other).toHaveAttribute("href", /^\/applications\/[0-9a-f-]{36}\/setup$/);
   await other.click();
   await expect(page).toHaveURL(/\/applications\/[0-9a-f-]{36}\/setup$/);
