@@ -1,11 +1,14 @@
 // Created with Claude Code (2026-11-19).
 import { describe, expect, it } from "vitest";
 
+import { PURCHASE_APR } from "../cards/apr";
 import { findCard, listCards } from "../cards/catalog";
 import { CARD_REWARDS, cardRewards, type CardRewards } from "../cards/rewards";
 import { estimateYearOne } from "../results/value";
 import type { CardFit } from "../rules/fit-tier";
 import {
+  aprAsOfLine,
+  aprLine,
   autopayLines,
   autopaySummary,
   dateLines,
@@ -88,7 +91,12 @@ describe("feesSummary and feeLines", () => {
   it("says the annual and foreign fees in one line, as the frames do", () => {
     const card = findCard("discover-it-student-cash-back")!;
     expect(feesSummary(card)).toBe("$0 annual fee · 0% foreign fee");
-    expect(feeLines(card)).toEqual(["Annual fee · $0", "Foreign fee · 0%", "Credit check · Yes"]);
+    expect(feeLines(card)).toEqual([
+      "Annual fee · $0",
+      "Foreign fee · 0%",
+      "Purchase APR · 0% for 6 months, then 16.74% to 25.74% (variable)",
+      "Credit check · Yes",
+    ]);
   });
 
   it("adds the deposit for a secured card, closed and open", () => {
@@ -112,6 +120,62 @@ describe("feesSummary and feeLines", () => {
     const chime = findCard("chime-card")!;
     expect(chime.secured && chime.depositMinCents === 0).toBe(true);
     expect(feesSummary(chime)).not.toContain("deposit");
+  });
+});
+
+describe("aprLine and aprAsOfLine", () => {
+  const line = (id: string) => aprLine(findCard(id)!);
+  const asOf = (id: string) => aprAsOfLine(findCard(id)!);
+
+  it("says one rate, a range, and an intro rate first", () => {
+    expect(line("capital-one-platinum")).toBe("Purchase APR · 29.24% (variable)");
+    expect(line("capital-one-savor-students")).toBe("Purchase APR · 18.74% to 28.74% (variable)");
+    expect(line("capital-one-quicksilver")).toBe("Purchase APR · 0% for 15 months, then 18.74% to 28.74% (variable)");
+  });
+
+  // Amex's page: the intro can be shorter, and some applicants get none.
+  it("says “up to” where the issuer does", () => {
+    expect(line("amex-blue-cash-everyday")).toBe("Purchase APR · 0% for up to 18 months, then 19.74% to 28.74% (variable)");
+  });
+
+  // "0% APR" reads as a promotion that ends. The Chime Card charges none at all.
+  it("says “No interest” for a card that charges none, never 0%", () => {
+    expect(line("chime-card")).toBe("Purchase APR · No interest");
+    expect(asOf("chime-card")).toBe("As of Dec 9, 2026. See Chime’s page for its current terms.");
+  });
+
+  it("shows no number where no rate was read, and points to the issuer", () => {
+    for (const id of ["citi-strata", "citi-double-cash", "citi-simplicity", "citi-diamond-preferred", "citi-secured"]) {
+      expect(line(id), id).toBe("Purchase APR · See Citi’s page");
+      expect(asOf(id), id).toBeNull();
+    }
+    expect(line("chase-slate-edge")).toBe("Purchase APR · See Chase’s page");
+    expect(asOf("chase-slate-edge")).toBeNull();
+  });
+
+  it("says the day the rate was read and that it can change", () => {
+    expect(asOf("discover-it-student-cash-back")).toBe("APR as of Dec 9, 2026. It can change; see Discover’s page for the current rate.");
+  });
+
+  it("has a line for every card: a percent with two decimals exactly where a rate was read", () => {
+    for (const card of listCards()) {
+      const text = aprLine(card);
+      const read = PURCHASE_APR[card.id].status === "verified";
+      expect(text, card.id).toMatch(/^Purchase APR · /);
+      expect(/\d/.test(text!), card.id).toBe(read);
+      if (read) expect(text, card.id).toMatch(/\d{2}\.\d{2}%( to \d{2}\.\d{2}%)? \(variable\)$/);
+      expect(aprAsOfLine(card) !== null, card.id).toBe(read || card.id === "chime-card");
+      expect(feeLines(card), card.id).toContain(text);
+      // The copy rules: no "~", no em dash, no "you should", no "0% APR".
+      for (const words of [text!, aprAsOfLine(card) ?? ""]) expect(words, card.id).not.toMatch(/[~—]|you should|0% APR/i);
+    }
+  });
+
+  it("says nothing for a card with no entry", () => {
+    expect(aprLine({ id: "not-a-card", brand: "Nobody" })).toBeNull();
+    expect(aprAsOfLine({ id: "not-a-card", brand: "Nobody" })).toBeNull();
+    const card = { ...findCard("discover-it-student-cash-back")!, id: "not-a-card" };
+    expect(feeLines(card)).toEqual(["Annual fee · $0", "Foreign fee · 0%", "Credit check · Yes"]);
   });
 });
 

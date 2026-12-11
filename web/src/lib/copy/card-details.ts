@@ -4,8 +4,10 @@
 // lines inside. Summaries are built from data the app already keeps; the
 // frames' sample values (Discover, day 18, $150) are only examples.
 import type { ApplicationDetail } from "../api/application";
+import { purchaseApr } from "../cards/apr";
 import type { Card } from "../cards/catalog";
 import type { CardRewards, RewardRate } from "../cards/rewards";
+import { formatIsoDate } from "../dates";
 import type { ReminderStatus } from "../home/state";
 import { moneyAmount } from "../money";
 import type { YearOneEstimate } from "../results/value";
@@ -89,13 +91,53 @@ export function feesSummary(card: Pick<Card, "annualFeeCents" | "foreignTransact
   return hasDeposit(card) ? `${fees} · ${moneyAmount(card.depositMinCents)} deposit` : fees;
 }
 
-// "Fees and rates", open: the facts the card page always showed, one a line.
+// A rate in basis points as the issuer prints it: 2924 is "29.24%", 0 is "0%".
+// Whole-number steps only, so no rounding can change a figure.
+function percentOf(bps: number): string {
+  const hundredths = bps % 100;
+  const whole = (bps - hundredths) / 100;
+  return hundredths === 0 ? `${whole}%` : `${whole}.${String(hundredths).padStart(2, "0")}%`;
+}
+
+// The interest a card charges on purchases (lib/cards/apr.ts), in one line:
+// "Purchase APR · 29.24% (variable)", a range as "18.74% to 28.74%", and an
+// intro rate first: "0% for 15 months, then ...". A card that charges none
+// says "No interest", never "0% APR". Where no rate could be read there is no
+// number, only where to find it. Null for a card with no entry.
+export function aprLine(card: Pick<Card, "id" | "brand">): string | null {
+  const apr = purchaseApr(card.id);
+  if (!apr) return null;
+  if (apr.status === "no_interest") return "Purchase APR · No interest";
+  if (apr.status !== "verified") return `Purchase APR · See ${card.brand}’s page`;
+  const rate = apr.minBps === apr.maxBps ? percentOf(apr.minBps) : `${percentOf(apr.minBps)} to ${percentOf(apr.maxBps)}`;
+  const months = apr.intro?.months === 1 ? "month" : "months";
+  const intro = apr.intro ? `${percentOf(apr.intro.bps)} for ${apr.intro.upTo ? "up to " : ""}${apr.intro.months} ${months}, then ` : "";
+  return `Purchase APR · ${intro}${rate}${apr.variable ? " (variable)" : ""}`;
+}
+
+// When the rate above was read, once under the lines: "APR as of Dec 9, 2026.
+// It can change; see Discover’s page for the current rate." Null where the
+// page shows no rate (the line above already points to the issuer).
+export function aprAsOfLine(card: Pick<Card, "id" | "brand">): string | null {
+  const apr = purchaseApr(card.id);
+  if (!apr || (apr.status !== "verified" && apr.status !== "no_interest")) return null;
+  const day = formatIsoDate(apr.verifiedAt, "short");
+  if (!day) return null;
+  return apr.status === "verified"
+    ? `APR as of ${day}. It can change; see ${card.brand}’s page for the current rate.`
+    : `As of ${day}. See ${card.brand}’s page for its current terms.`;
+}
+
+// "Fees and rates", open: the facts the card page always showed, one a line,
+// and the purchase APR after the fees.
 export function feeLines(
-  card: Pick<Card, "annualFeeCents" | "foreignTransactionFeePercent" | "secured" | "depositMinCents" | "runsCreditCheck">,
+  card: Pick<Card, "id" | "brand" | "annualFeeCents" | "foreignTransactionFeePercent" | "secured" | "depositMinCents" | "runsCreditCheck">,
 ): string[] {
+  const apr = aprLine(card);
   return [
     `Annual fee · ${moneyAmount(card.annualFeeCents)}`,
     `Foreign fee · ${card.foreignTransactionFeePercent}%`,
+    ...(apr ? [apr] : []),
     ...(hasDeposit(card) ? [`Deposit · From ${moneyAmount(card.depositMinCents)}`] : []),
     `Credit check · ${card.runsCreditCheck ? "Yes" : "No"}`,
   ];

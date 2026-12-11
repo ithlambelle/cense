@@ -10,6 +10,7 @@ import { Accordion, AccordionSection } from "@/components/ui/accordion";
 import { AppHeader } from "@/components/ui/app-header";
 import { BottomNav, NAV_LAYER } from "@/components/ui/bottom-nav";
 import { FitSignal } from "@/components/ui/fit-signal";
+import { NoteLine } from "@/components/ui/note";
 import { StatusPill } from "@/components/ui/status-pill";
 import { SENSITIVE } from "@/lib/analytics";
 import type { Application, ApplicationDetail } from "@/lib/api/application";
@@ -17,6 +18,7 @@ import type { Card } from "@/lib/cards/catalog";
 import type { CardRewards } from "@/lib/cards/rewards";
 import { depositLine } from "@/lib/cards/deposit";
 import {
+  aprAsOfLine,
   autopayLines,
   autopaySummary,
   dateLines,
@@ -377,15 +379,19 @@ function rewardsSection(rewards: CardRewards | null, estimate: YearOneEstimate |
   };
 }
 
-// Fees and rates: the facts the page showed as chips, and what the deposit is.
+// Fees and rates: the facts the page showed as chips, the purchase APR, what
+// the deposit is, and the day the APR was read (a Note line, sized as the
+// deposit's).
 function feesSection(card: Card): Section {
   const deposit = depositLine(card);
+  const aprAsOf = aprAsOfLine(card);
   return {
     value: "fees",
     node: (
       <AccordionSection key="fees" value="fees" title={SECTION_TITLES.fees} summary={feesSummary(card)}>
         <Lines lines={feeLines(card)} />
         {deposit ? <p className="mt-2 text-[13px] leading-5 text-indigo-black/70">{deposit}</p> : null}
+        {aprAsOf ? <NoteLine className="mt-2 text-[13px] leading-5 text-indigo-black/70">{aprAsOf}</NoteLine> : null}
       </AccordionSection>
     ),
   };
