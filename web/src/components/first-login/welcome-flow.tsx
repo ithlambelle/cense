@@ -16,8 +16,9 @@ import styles from "./welcome.module.css";
 // Created with Claude Code (2026-11-19). The first sign-in welcome (Flow 1,
 // Figma 821:8408), shown once to a new student by /start.
 // W1 (821:8422): Penny floats in while the stars light one by one, then
-// "We're so glad you're here!". About 1.5 seconds later it moves on to W2 by
-// itself, and a tap anywhere moves on sooner.
+// "We're so glad you're here!" and a "Continue" button. W1 waits for the
+// student, as W2 does (Ben, Dec 9: it moved on by itself after 1.5 seconds,
+// too fast to take in). The frame draws no button: proposed to design.
 // W2 (821:8466): Penny's thumbs up, one line on what comes next, and "Let's
 // go". W2 never moves on by itself (Ben, on the W2 card): the student reads
 // at their own pace. "Let's go" saves that the welcome is done
@@ -25,13 +26,12 @@ import styles from "./welcome.module.css";
 // opens Link your bank (E1), or Your next step where the student cannot link
 // a bank, and W2's line says which.
 
-export const ADVANCE_MS = 1500;
-
 export const WELCOME_COPY = {
   helloTitle: "We’re so glad you’re here!",
   // The frame says "Hi Maya, I'm Penny." Cense never asks for a name (sign-up
   // takes only an email), so Penny says hi without one.
   helloLine: "Hi, I’m Penny.",
+  helloAction: "Continue",
   goTitle: "Let’s make money make Cense!",
   goLine: "First, link your bank so I can find your next step.",
   // When "Let's go" leads to Your next step instead (no bank to link: safe to
@@ -49,12 +49,6 @@ export function WelcomeFlow({ next }: { next: string }) {
 
   // W2's art loads while W1 plays, so Penny's thumbs up is ready on time.
   preload(GO_ART.src, { as: "image", imageSrcSet: GO_ART.srcSet, fetchPriority: "low" });
-
-  useEffect(() => {
-    if (stage !== "hello") return;
-    const timer = setTimeout(() => setStage("go"), ADVANCE_MS);
-    return () => clearTimeout(timer);
-  }, [stage]);
 
   return (
     <div className="flex min-h-dvh justify-center bg-navy">
@@ -93,14 +87,13 @@ function Hello({ onSkip }: { onSkip: () => void }) {
         <p className="text-body-m leading-[normal] text-white/70">{WELCOME_COPY.helloLine}</p>
       </div>
       <div className="flex-1" />
-      {/* A tap anywhere moves on (the W1 card). The whole screen is this one
-          button, so it also works from a keyboard. */}
-      <button
-        type="button"
-        aria-label="Continue"
-        onClick={onSkip}
-        className="absolute inset-0 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-light-blue"
-      />
+      {/* Where W2's "Let's go" sits, so the two screens read as one step
+          after the other. It comes in after the words. */}
+      <div className={`flex w-full flex-col ${styles.goIn}`} style={{ "--go-delay": "700ms" } as CSSProperties}>
+        <Button type="button" variant="onDark" onClick={onSkip}>
+          {WELCOME_COPY.helloAction}
+        </Button>
+      </div>
     </main>
   );
 }
