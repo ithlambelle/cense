@@ -87,6 +87,11 @@ const b = (value: string) => `<strong>${escapeHtml(value)}</strong>`;
 
 type Content = { subject: string; preview: string; parts: Part[] };
 
+// The same parts for an email that is not about a card (the next step
+// email, next-step-email.ts), so it is built and laid out exactly as these.
+export type EmailContent = Content;
+export { b as emailBold, button as openCenseButton, p as emailParagraph };
+
 function content(input: ReminderEmailInput): Content {
   const catalogCard = input.cardId ? findCard(input.cardId) : undefined;
   const card = input.cardName ?? catalogCard?.name ?? "card";
@@ -212,14 +217,25 @@ const STYLE = {
 };
 
 export function buildReminderEmail(input: ReminderEmailInput, links: ReminderEmailLinks): ReminderEmail {
-  const { subject, preview, parts } = content(input);
-  const appLink = `${links.appUrl}${reminderArrivalPath(input.kind)}`;
+  return layoutEmail(content(input), { kind: input.kind, why: WHY[input.kind], buttonPath: reminderArrivalPath(input.kind) }, links);
+}
+
+// The one layout every email from the daily job has: the parts, the sign-off,
+// then why the student is getting it with the Reminder settings and
+// Unsubscribe links. `buttonPath` is where "Open Cense" goes, inside the app;
+// `kind` marks the other buttons' links so the visit is counted.
+export function layoutEmail(
+  { subject, preview, parts }: EmailContent,
+  { kind, why, buttonPath }: { kind: string; why: string; buttonPath: string },
+  links: ReminderEmailLinks,
+): ReminderEmail {
+  const appLink = `${links.appUrl}${buttonPath}`;
   const settingsLink = `${links.appUrl}${ROUTES.reminderSettings}`;
-  const footerText = `You're getting this because ${WHY[input.kind]}.`;
+  const footerText = `You're getting this because ${why}.`;
 
   // A button to one of the app's screens, marked with the email's kind so
   // the visit is counted (ReminderArrival) and the mark then dropped.
-  const markedLink = (path: string) => `${links.appUrl}${path}${path.includes("?") ? "&" : "?"}${REMINDER_PARAM}=${input.kind}`;
+  const markedLink = (path: string) => `${links.appUrl}${path}${path.includes("?") ? "&" : "?"}${REMINDER_PARAM}=${kind}`;
 
   const textParts = parts.map((part) => {
     if (part.type === "p") return part.text;

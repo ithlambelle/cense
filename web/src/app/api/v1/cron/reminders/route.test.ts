@@ -422,4 +422,93 @@ describe("GET /cron/reminders", () => {
       expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("hc-ping.com");
     });
   });
+
+  // The next step email (lib/reminders/next-step-job.ts), last in the run.
+  describe("next step emails", () => {
+    const nextStep = (n: number) => ({
+      email_id: `00000000-0000-4000-8000-0000000000e${n}`, student_id: STUDENT, step: "your_goals", email: `next${n}@example.test`,
+    });
+    const names = (calls: { name: string }[]) => calls.map((call) => call.name);
+
+    it("switched off (the default): the run asks for none, sends none and answers as it always did", async () => {
+      const calls = database({ claim_due_reminders: [{ data: [], error: null }], claim_next_step_emails: [{ data: [nextStep(1)], error: null }] });
+      const fetchMock = resend();
+      const body = await (await cron()).json();
+      expect(names(calls)).toEqual(["purge_old_quota_rows", "raise_reminder_follow_ups", "refresh_all_reminders", "claim_due_reminders"]);
+      expect(fetchMock.emails()).toHaveLength(0);
+      expect(body).not.toHaveProperty("nextSteps");
+    });
+
+    it("switched on: card reminders are claimed and sent first, then the next step emails", async () => {
+      vi.stubEnv("NEXT_STEP_EMAILS", "on");
+      const calls = database({
+        claim_due_reminders: [{ data: [claimed()], error: null }],
+        claim_next_step_emails: [{ data: [nextStep(1)], error: null }],
+        mark_next_step_email_sent: [{ data: true, error: null }],
+      });
+      const fetchMock = resend();
+      const response = await cron();
+      expect(response.status).toBe(200);
+      expect(names(calls)).toEqual([
+        "purge_old_quota_rows",
+        "raise_reminder_follow_ups",
+        "refresh_all_reminders",
+        "claim_due_reminders",
+        "mark_reminder_sent",
+        "claim_next_step_emails",
+        "mark_next_step_email_sent",
+      ]);
+      expect(calls[5].args).toEqual({ p_limit: 10, p_steps: ["link_bank", "check_budget", "turn_on_autopay", "start_emergency_fund", "find_a_card", "your_goals"] });
+      const subjects = fetchMock.emails().map(([, init]) => JSON.parse((init as RequestInit).body as string).subject);
+      expect(subjects).toEqual(["Your statement closes Thu. Quick move?", "Your next step: Your goals"]);
+      const body = await response.json();
+      expect(body).toMatchObject({ claimed: 1, sent: 1, nextSteps: { on: true, claimed: 1, sent: 1, failed: 0 } });
+      // counts only: no address or student id
+      expect(JSON.stringify(body)).not.toContain("example.test");
+    });
+
+    it("a full run of card reminders leaves no room: none is claimed", async () => {
+      vi.stubEnv("NEXT_STEP_EMAILS", "on");
+      const fifty = Array.from({ length: 50 }, (_, i) => claimed({ reminder_id: `00000000-0000-4000-8000-0000000001${String(i).padStart(2, "0")}` }));
+      const calls = database({ claim_due_reminders: [{ data: fifty, error: null }], claim_next_step_emails: [{ data: [nextStep(1)], error: null }] });
+      // the clock stands still, so the 50 are all sent inside the budget
+      const now = vi.spyOn(Date, "now").mockReturnValue(0);
+      vi.useFakeTimers();
+      const fetchMock = resend();
+      const pending = cron();
+      await vi.runAllTimersAsync();
+      const body = await (await pending).json();
+      vi.useRealTimers();
+      now.mockRestore();
+      expect(body).toMatchObject({ claimed: 50, sent: 50, nextSteps: { on: true, claimed: 0, sent: 0 } });
+      expect(names(calls)).not.toContain("claim_next_step_emails");
+      expect(fetchMock.emails()).toHaveLength(50);
+    });
+
+    it("a failed next step email makes the heartbeat say fail and never undoes the reminders", async () => {
+      vi.stubEnv("NEXT_STEP_EMAILS", "on");
+      vi.stubEnv("REMINDER_HEARTBEAT_URL", "https://hc-ping.com/00000000-0000-4000-8000-000000000001");
+      const calls = database({ claim_due_reminders: [{ data: [claimed()], error: null }], claim_next_step_emails: [{ data: [nextStep(1)], error: null }] });
+      resend(Response.json({ id: "ok" }), new Response("{}", { status: 500 }));
+      const response = await cron();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ sent: 1, failed: 0, nextSteps: { sent: 0, failed: 1 } });
+      expect(names(calls)).toContain("mark_reminder_sent");
+      expect(names(calls).at(-1)).toBe("release_next_step_email");
+      expect(others.map((call) => call.url).at(-1)).toBe("https://hc-ping.com/00000000-0000-4000-8000-000000000001/fail");
+    });
+
+    it("a claim that fails (the migration not applied) still answers 200 with the reminders sent", async () => {
+      vi.stubEnv("NEXT_STEP_EMAILS", "on");
+      database({
+        claim_due_reminders: [{ data: [claimed()], error: null }],
+        claim_next_step_emails: [{ data: null, error: { code: "PGRST202", message: "missing" } }],
+      });
+      const fetchMock = resend();
+      const response = await cron();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ sent: 1, nextSteps: { on: true, claimed: 0, claimFailed: true } });
+      expect(fetchMock.emails()).toHaveLength(1);
+    });
+  });
 });

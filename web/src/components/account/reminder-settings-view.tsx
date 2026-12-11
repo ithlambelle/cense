@@ -16,17 +16,20 @@ import { saveReminderSetting, type ReminderSettings } from "@/lib/api-client/rem
 import { ROUTES, signInPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
-type Kind = "statementClosing" | "paymentDue" | "checkAutopay" | "applicationUpdates";
+type Kind = "statementClosing" | "paymentDue" | "checkAutopay" | "applicationUpdates" | "nextSteps";
 
 // The three emails, in the frame's order and words (Figma 222:2344), then
 // Application updates, which the frame does not have: the check-ins while a
 // student waits on an issuer ("Heard back yet?", "Has your letter come?"),
 // in the same row style. The first detail says what the frame's "pay-down
 // target" is, which a student could not tell (comprehension check,
-// 2026-11-25): schedule.ts sets it at 30%.
+// 2026-11-25): schedule.ts sets it at 30%. Last, Your next step (not in the
+// frame either, same row): the one email about the step waiting on Home,
+// named as Home's card names it. Its row is shown only when the settings
+// carry it, which is only while that email is switched on (NEXT_STEP_EMAILS).
 const KINDS: {
   key: Kind;
-  setting: "statement_closing" | "payment_due" | "check_autopay" | "application_updates";
+  setting: "statement_closing" | "payment_due" | "check_autopay" | "application_updates" | "next_steps";
   title: string;
   detail: string;
 }[] = [
@@ -34,6 +37,7 @@ const KINDS: {
   { key: "paymentDue", setting: "payment_due", title: "Payment due", detail: "Before it’s due" },
   { key: "checkAutopay", setting: "check_autopay", title: "Check autopay", detail: "Once, after your first statement" },
   { key: "applicationUpdates", setting: "application_updates", title: "Application updates", detail: "While you wait to hear from an issuer" },
+  { key: "nextSteps", setting: "next_steps", title: "Your next step", detail: "Once, if it waits a few days" },
 ];
 
 // "Payment due" says which cards it skips: no due-date email goes out for a
@@ -121,12 +125,12 @@ export function ReminderSettingsView({ settings: initial, email, cards = [], sav
             <>
               {/* Reminders (222:2347): white, 1.5px off-white edge, 22px corners, 20px sides. */}
               <ul aria-label="Reminder emails" className="flex flex-col rounded-card border-[1.5px] border-off-white bg-white px-5 py-1">
-                {KINDS.map((kind, index) => (
+                {KINDS.filter((kind) => settings[kind.key] !== undefined).map((kind, index) => (
                   <li key={kind.key} className={index > 0 ? "border-t-[1.5px] border-off-white" : undefined}>
                     <ToggleRow
                       title={kind.title}
                       detail={kind.key === "paymentDue" ? paymentDueDetail(cards) : kind.detail}
-                      checked={settings[kind.key]}
+                      checked={settings[kind.key] === true}
                       disabled={saving.has(kind.key) || saving.has("emailsOn")}
                       onChange={(value) => change(kind.key, value, true)}
                     />

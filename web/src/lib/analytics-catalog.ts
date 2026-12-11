@@ -41,6 +41,10 @@ const cushionInfoPlace = z.enum(["home", "your_money", "how_it_adds_up"]);
 export type CushionInfoPlace = z.infer<typeof cushionInfoPlace>;
 const payrollCue = z.enum(["bank_line", "category", "both"]);
 const reminderKind = z.enum(["statement_closing", "payment_due", "check_autopay", "reapply", "heard_back", "letter_check"]);
+// The kinds of email the daily job sends: the reminders, and (plan 10) the
+// next step email, which is not a reminders row (next_step_emails) and so is
+// never snoozed, dismissed or marked paid.
+const emailKind = z.enum([...reminderKind.options, "next_step"]);
 
 // The answer fields the quiz asks about, in order (a test keeps this in step
 // with lib/quiz/questions.ts).
@@ -177,16 +181,16 @@ export const EVENTS = {
     question: "MVP2's headline: how many reminder emails go out, and of which kind? Sent by the daily job once an email is marked sent.",
     owner: "Ben",
     addedIn: 3,
-    ledger: "reminders (sent_at; the event uuid is the row id)",
+    ledger: "reminders, or next_step_emails for next_step (sent_at; the event uuid is the row id)",
     sentFrom: "server",
-    properties: z.strictObject({ kind: reminderKind }),
+    properties: z.strictObject({ kind: emailKind }),
   },
   reminder_email_clicked: {
     question:
       "Do reminder emails bring students back? Counted when a signed-in student lands on Updates (Home for emails sent before Updates) from an email's Open Cense button. Email opens are not tracked.",
     owner: "Ben",
     addedIn: 3,
-    properties: z.strictObject({ kind: reminderKind }),
+    properties: z.strictObject({ kind: emailKind }),
   },
   reminder_payment_reported: {
     question: "US-08: do in-app reminders get acted on? Counted when a student taps I paid it (down) on a reminder card in Updates or on the follow-up screen.",
@@ -216,7 +220,7 @@ export const EVENTS = {
     ledger: "profiles (the settings)",
     sentFrom: "browser and server",
     properties: z.strictObject({
-      setting: z.enum(["emails", "statement_closing", "payment_due", "check_autopay", "application_updates"]),
+      setting: z.enum(["emails", "statement_closing", "payment_due", "check_autopay", "application_updates", "next_steps"]),
       on: z.boolean(),
       source: z.enum(["settings", "email_link"]),
     }),

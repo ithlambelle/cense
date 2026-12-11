@@ -10,11 +10,11 @@ import { ErrorMessage } from "@/components/ui/error-message";
 import { Sheet } from "@/components/ui/sheet";
 import { track } from "@/lib/analytics";
 import { dismiss, snooze, type SnoozeChoice } from "@/lib/api-client/updates";
-import { ROUTES, signInPath, updateSnoozedPath, type ReminderKind } from "@/lib/routes";
+import { ROUTES, signInPath, updateSnoozedPath, type CardReminderKind } from "@/lib/routes";
 
 export type SnoozeTarget = {
   id: string;
-  kind: ReminderKind;
+  kind: CardReminderKind;
   choices: { choice: SnoozeChoice; label: string }[];
 };
 

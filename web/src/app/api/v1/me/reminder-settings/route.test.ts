@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
 const auth = vi.hoisted(() => ({ authenticatedStudent: vi.fn() }));
 vi.mock("@/lib/api/auth", () => auth);
 
@@ -10,17 +11,21 @@ const ROW = { reminders_unsubscribed_at: null, remind_statement_closing: true, r
 
 // The profile read answers `current`; an update records its columns and
 // answers the row with them applied.
+// Every column list asked for, in order (cleared by each student()).
+const selects: string[] = [];
 function student(current: Result) {
   const writes: Record<string, unknown>[] = [];
+  selects.length = 0;
   const chain = (answer: () => Result) => {
     const query: Record<string, unknown> = {};
-    for (const name of ["select", "eq"]) query[name] = () => query;
+    query.eq = () => query;
+    query.select = (fields: string) => (selects.push(fields), query);
     query.maybeSingle = async () => answer();
     return query;
   };
   const supabase = {
     from: () => ({
-      select: () => chain(() => current),
+      select: (fields: string) => (selects.push(fields), chain(() => current)),
       update: (value: Record<string, unknown>) => {
         writes.push(value);
         return chain(() => ({ data: current.data ? { ...(current.data as object), ...value } : null, error: current.error }));
@@ -35,6 +40,7 @@ const patch = (body: unknown) => PATCH(new Request("http://test", { method: "PAT
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   auth.authenticatedStudent.mockReset();
 });
 
@@ -93,5 +99,47 @@ describe("PATCH /me/reminder-settings", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     student({ data: null, error: { code: "PGRST000", message: "down" } });
     expect((await GET()).status).toBe(503);
+  });
+});
+
+// "Your next step" (the next step email): a setting only while that email is
+// switched on, so its column is never read or written before it exists.
+describe("the next step setting", () => {
+  const WITH = { ...ROW, remind_next_steps: true };
+
+  it("switched off: its column is never asked for, and a change to it is refused without a write", async () => {
+    const writes = student({ data: ROW, error: null });
+    expect(await (await GET()).json()).toEqual({ emailsOn: true, statementClosing: true, paymentDue: true, checkAutopay: true, applicationUpdates: true });
+    await patch({ paymentDue: false });
+    expect(selects.length).toBeGreaterThan(1);
+    for (const fields of selects) expect(fields).not.toContain("remind_next_steps");
+    writes.length = 0;
+    selects.length = 0;
+
+    const response = await patch({ nextSteps: false });
+    expect(response.status).toBe(400);
+    // nor with another setting beside it
+    expect((await patch({ paymentDue: false, nextSteps: false })).status).toBe(400);
+    expect(writes).toEqual([]);
+    expect(selects).toEqual([]);
+  });
+
+  it("switched on: read with the others and turned off and on", async () => {
+    vi.stubEnv("NEXT_STEP_EMAILS", "on");
+    const writes = student({ data: WITH, error: null });
+    expect(await (await GET()).json()).toEqual({ emailsOn: true, statementClosing: true, paymentDue: true, checkAutopay: true, applicationUpdates: true, nextSteps: true });
+    const off = await patch({ nextSteps: false });
+    expect(off.status).toBe(200);
+    expect((await off.json()).nextSteps).toBe(false);
+    await patch({ nextSteps: true });
+    expect(writes).toEqual([{ remind_next_steps: false }, { remind_next_steps: true }]);
+    for (const fields of selects) expect(fields).toContain("remind_next_steps");
+  });
+
+  it("switched on, it is not a boolean: refused", async () => {
+    vi.stubEnv("NEXT_STEP_EMAILS", "on");
+    const writes = student({ data: WITH, error: null });
+    expect((await patch({ nextSteps: "no" })).status).toBe(400);
+    expect(writes).toEqual([]);
   });
 });

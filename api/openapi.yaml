@@ -594,6 +594,8 @@ components:
           type: boolean
         applicationUpdates:
           type: boolean
+        nextSteps:
+          type: boolean
       required:
         - emailsOn
         - statementClosing
@@ -3992,6 +3994,8 @@ paths:
                 checkAutopay:
                   type: boolean
                 applicationUpdates:
+                  type: boolean
+                nextSteps:
                   type: boolean
               additionalProperties: false
       responses:
