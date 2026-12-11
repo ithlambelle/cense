@@ -249,24 +249,6 @@ Error tracking uses the same PostHog project and the same token, so it is off wh
 
 A student can turn analytics and session recordings off with the Analytics switch on Security and privacy (`/settings/privacy`). It is saved to their profile (`profiles.analytics_opted_out_at`), so it follows them to every device, and applied with PostHog's own opt-out; a browser that sends Global Privacy Control or Do Not Track is opted out whatever the switch says (`respect_dnt`).
 
-## Google sign-in that names Cense
-
-Not turned on yet: today Google's chooser still names Supabase. The code is ready; these are the steps.
-
-With Supabase's own Google flow, Google's account chooser says "to continue to `<project>.supabase.co`", because Google hands the student back to Supabase. When `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are set, Google hands them back to `/api/v1/auth/google/callback` on our own address instead (`web/src/lib/auth/google.ts`), and the chooser says "to continue to censefinance.com". The callback signs in with `signInWithIdToken`, so it is the same Supabase account and session as before. This runs only on `www.censefinance.com` and `censefinance.com`, the addresses registered with Google. Anywhere else (previews, the `vercel.app` alias), and whenever the two variables are unset, the app keeps Supabase's flow.
-
-To turn it on (Ben, about 10 minutes, no cost):
-
-1. Supabase dashboard, Authentication, Sign In / Providers, Google: note the Client ID there.
-2. Google Cloud console, Google Auth Platform, Branding: under Authorized domains, add `censefinance.com` if it is not there (Google will not save a redirect URI on a domain missing from this list).
-3. Google Cloud console, APIs & Services, Credentials, the OAuth 2.0 client with that Client ID: under Authorized redirect URIs, add `https://www.censefinance.com/api/v1/auth/google/callback` and `https://censefinance.com/api/v1/auth/google/callback`. Keep the `supabase.co` one. Then Add secret and copy the new client secret (Google shows it once). The secret Supabase already has keeps working.
-4. Vercel, Project Settings, Environment Variables, Production only: `GOOGLE_OAUTH_CLIENT_ID` (that Client ID) and `GOOGLE_OAUTH_CLIENT_SECRET` (the new secret, marked Sensitive). Redeploy.
-5. Sign in with Google on the live site: the chooser should say censefinance.com, and you should land signed in to your usual account.
-
-To show the name "Cense" and its logo instead of the domain: Google Auth Platform, Branding: app name Cense, the logo, home page and privacy policy links, with `censefinance.com` verified in Google Search Console. Then submit it for brand verification, which Google says takes a few business days.
-
-If the Google client in step 3 is not the one Supabase uses, add its Client ID to the Supabase Google provider's Client IDs (comma-separated) first, or Supabase refuses its tokens. To turn it off, delete the two variables and redeploy.
-
 ## Deleting an account
 
 Delete my account on Security and privacy deletes, at once: the student's PostHog person with its events and recordings (`DELETE_ANALYTICS_HISTORY` in `web/src/lib/account-deletion.ts`, decision S28; PostHog removes the person, usually within minutes, and the events later, in a batch it runs at quiet times, weekends on PostHog Cloud: https://posthog.com/docs/privacy/data-deletion), then their sign-in record, which deletes every row tied to them through `on delete cascade`, then their session. Three things outlive the account:
@@ -481,7 +463,7 @@ Who holds each account. Key values are never stored in this repo or sent over Sl
 | PostHog | Ben | Active (US region) |
 | Anthropic API (Ask Penny) | Ben | Active, with spend limits; a separate low-limit key for staging |
 | Domain and DNS (`censefinance.com`, Cloudflare) | Ben | Active |
-| Google OAuth client | Ben, with Mabelle | Supabase's flow active; our own client not turned on yet (see Google sign-in) |
+| Google OAuth client | Ben, with Mabelle | Active |
 
 ## Known gaps
 
@@ -490,7 +472,6 @@ What we know is not done, so nobody has to find it:
 - **iOS:** `ios/` is a 32-line SwiftUI placeholder that CI builds. Students use the mobile web app, installable to the Home Screen. A native app is planned after Demo Day.
 - **Large screens:** a few components have grown past 450 lines (`home-view.tsx`, `approved-card.tsx`, `card-detail-view.tsx`, `penny-chat.tsx`, `sign-in-flow.tsx`). Splitting them is the first refactor after the code freeze.
 - **Banks with their own sign-in page** (Chase, Bank of America, Wells Fargo) are supported in code but not yet tested with a pilot student.
-- **Google's chooser** still names Supabase rather than Cense until our own Google client is turned on.
 - **`supabase/config.toml`** names a `seed.sql` that does not exist; seeding is `npm run seed:local`, through the app.
 
 ## How we work
