@@ -9,5 +9,5 @@ export const metadata: Metadata = { title: "Learn | CENSE" };
 
 export default async function LearnPage() {
   await requireStudent(ROUTES.learn);
-  return <LearnHub canType={pennyConfigured()} />;
+  return <LearnHub animatedPenny={process.env.CENSE_PENNY_ANIMATIONS === "true"} canType={pennyConfigured()} />;
 }

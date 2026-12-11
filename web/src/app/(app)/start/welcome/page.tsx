@@ -20,5 +20,5 @@ export default async function StartWelcomePage() {
   const student = await requireStudent(ROUTES.start);
   if (!(await needsWelcome(student))) redirect(ROUTES.start);
   const offer = await bankOffer(student);
-  return <WelcomeFlow next={offer?.canLink ? ROUTES.startLinkBank : ROUTES.startNextStep} />;
+  return <WelcomeFlow animatedPenny={process.env.CENSE_PENNY_ANIMATIONS === "true"} next={offer?.canLink ? ROUTES.startLinkBank : ROUTES.startNextStep} />;
 }
