@@ -229,6 +229,7 @@ function OptionCard({ option, top = false, tracked = false }: { option: ResultOp
           hasPreapproval={card.preapprovalUrl !== null}
           tracked={tracked}
           detailsHref={href}
+          pennyFrom={PENNY_FROM_RESULTS}
         />
       ) : (
         <SeeDetailsLink href={href} cardName={name} />

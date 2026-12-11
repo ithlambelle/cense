@@ -15,11 +15,12 @@
 // too: the frame does not draw them (left for Ben and design to confirm).
 
 import { BlockedTabLink, DidYouApply, HandOffDone, useIssuerHandOff } from "@/components/cards/issuer-hand-off";
+import { SoftCheckNote } from "@/components/cards/soft-check-note";
 import { SeeDetailsLink } from "@/components/results/see-details-link";
 import { Button } from "@/components/ui/button";
 import { ErrorMessage } from "@/components/ui/error-message";
 import { NoteLine } from "@/components/ui/note";
-import { applyAtLabel, HAND_OFF_LINE, PREAPPROVAL_LABEL, PREAPPROVAL_LINE, referralDisclosure } from "@/lib/copy/issuer";
+import { applyAtLabel, HAND_OFF_LINE, PREAPPROVAL_LABEL, referralDisclosure } from "@/lib/copy/issuer";
 import { cardDisplayName } from "@/lib/copy/results";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -48,9 +49,12 @@ type TopMatchActionsProps = {
   tracked: boolean;
   // The card page, opened from Your match.
   detailsHref: string;
+  // Where Ask Penny's back arrow returns from "See why" under the preapproval
+  // button (lib/penny/navigation.ts). Null leaves the link out.
+  pennyFrom?: string | null;
 };
 
-export function TopMatchActions({ card, hasPreapproval, tracked, detailsHref }: TopMatchActionsProps) {
+export function TopMatchActions({ card, hasPreapproval, tracked, detailsHref, pennyFrom = null }: TopMatchActionsProps) {
   const handOff = useIssuerHandOff(card, ROUTES.results, "results");
   const { stage, error, openIssuer } = handOff;
   const name = cardDisplayName(card);
@@ -83,7 +87,7 @@ export function TopMatchActions({ card, hasPreapproval, tracked, detailsHref }: 
           >
             {PREAPPROVAL_LABEL}
           </Button>
-          <NoteLine className="text-center">{PREAPPROVAL_LINE}</NoteLine>
+          <SoftCheckNote from={pennyFrom} />
         </>
       ) : null}
       <Button

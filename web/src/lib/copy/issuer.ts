@@ -3,6 +3,9 @@
 // fit tier rules, so they are never repeated here.
 export const PREAPPROVAL_LABEL = "Check if you’re preapproved";
 export const PREAPPROVAL_LINE = "This check won’t affect your credit score.";
+// "See why" after the line opens Penny's checked answer, which names its
+// source. context finishes the link's name for a screen reader (aria-label).
+export const PREAPPROVAL_LINK = { answerId: "preapproval-vs-applying", label: "See why", context: "this check won’t affect your credit score" } as const;
 export const HAND_OFF_LINE =
   "Cense doesn’t submit applications or see your credit report. Preapproval is not a guarantee of approval.";
 export const DID_YOU_APPLY = "Did you finish applying?";
