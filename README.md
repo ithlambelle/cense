@@ -32,14 +32,14 @@ Screenshots: staging, the judge account, iPhone size, Dec 9, 2026.
 
 Around that path: a first-card quiz with matches from 53 cards (fit rules v1.5), reminders before a statement closes and before a payment is due, a plan after a denial, Learn and Ask Penny, a calendar, and Delete my account.
 
-## Status (Dec 9, 2026)
+## Status (Dec 11, 2026)
 
 | | |
 | --- | --- |
 | Production | [censefinance.com](https://censefinance.com), deployed from `main` on every merge. Real-bank pilot on Plaid Production (Trial plan). |
 | Staging | `staging.censefinance.com`, on Plaid's sandbox and its own database, fast-forwarded to `main` on every merge (`.github/workflows/sync-staging.yml`). |
-| Tests | 3,245 unit and integration tests in 253 files (Vitest), 39 journey test files (Playwright, run against a local stack), 33 database test files (pgTAP), all run in CI on every pull request. |
-| Pull requests | 182 merged since Oct 4, 2026, each through CI. |
+| Tests | 3,247 unit and integration tests in 253 files (Vitest), 39 journey test files (Playwright, run against a local stack), 33 database test files (pgTAP), all run in CI on every pull request. |
+| Pull requests | 188 merged since Oct 4, 2026, each through CI. |
 | Safe to spend | The income-based model (v2.1) is on in Production and staging (`SAFE_TO_SPEND_MODEL=v2`). |
 | iOS | `ios/` is a placeholder shell that CI builds; the app students use is the mobile web app. See Known gaps. |
 
@@ -151,7 +151,7 @@ flowchart TB
 | PostHog | Product analytics, session replay (masked) and error tracking. |
 | Cloudflare | DNS for `censefinance.com`. |
 | Healthchecks.io | Optional alert when the daily job fails or stops. |
-| Google OAuth | "Continue with Google" through Supabase Auth. |
+| Google OAuth | "Continue with Google": our own Google client on `censefinance.com`, so Google's chooser names Cense; Supabase Auth's client elsewhere. |
 | Card issuer websites | Links out to each issuer's own preapproval check and application. No API; Cense never submits an application. |
 | GitHub Actions | CI, the weekly card data check, the Penny eval, and the staging sync. |
 
@@ -239,37 +239,19 @@ Set the two `ANTHROPIC_` variables on the command line as above. They also work 
 - **Privacy policy:** public at [censefinance.com/privacy](https://censefinance.com/privacy), reviewed with the BU Law Clinic, and linked from sign-up and Link your bank.
 - **Student data:** row level security on every table that holds it, proven by the cross-student journey test; bank data in a private `plaid` schema; Plaid tokens encrypted in the app (see Safe to spend).
 - **Reads of bank data:** a read-only `cense_analytics` role sees only counts, never rows, and leaves out students who opted out of analytics; pgaudit logs every read of the bank tables by an administrator or that role (`supabase/migrations/20261206120000_analytics_readonly_role.sql`, `20261206120100_pgaudit_plaid_reads.sql`).
-- **Sign-in limits:** five wrong guesses end a code, with per-email and per-IP limits keyed by an HMAC so the database holds no email or IP (see Reminder emails, Sign-in limit key).
+- **Sign-in limits:** five wrong guesses end a code, with per-email and per-IP limits keyed by an HMAC so the database holds no email or IP (setup in [docs/operations.md](docs/operations.md)).
 
 Product analytics (PostHog) is off unless `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set, so local runs, tests and CI send nothing. With it set, the browser sends events to `/rx` on the app's own origin, which `web/next.config.ts` forwards to PostHog (US region); `web/src/proxy.ts` passes on only an allowlist of headers, so session cookies never leave. Every event is defined in `web/src/lib/analytics-catalog.ts` and sent with `track()` from `web/src/lib/analytics.ts`, which rejects anything not in the catalog; the readable tracking plan is [docs/analytics-events.md](docs/analytics-events.md), generated with `npm run analytics:docs`. Addresses lose everything after "?" before sending, and text that restates a student's answers or card status carries the `ph-sensitive` class, which masks it in session replay and keeps it out of autocapture. Team accounts listed in `INTERNAL_STUDENT_IDS` are marked `is_internal`.
 
-Every page has a Content Security Policy with a fresh nonce per response (`web/src/lib/security/csp.ts`, set in `web/src/proxy.ts`): only the scripts Next.js sends with that nonce, and the scripts they load (Plaid Link, PostHog's replay and error scripts), can run, so an injected script cannot. This makes every page render per request (the root layout calls `connection()`). In production and locally the script rule, plugins, `<base>`, form targets and framing are enforced; the allowlists for requests, frames, images, fonts and styles (the app itself, `cdn.plaid.com`, Plaid's API hosts) are report-only. On Vercel previews (`VERCEL_ENV=preview`) the script rule is report-only too, so Vercel's toolbar still loads. API routes get no page policy (the unsubscribe page sets its own); images and `/_next/static` get `frame-ancestors 'none'` from `web/next.config.ts`. Browsers send breaches to `POST /api/v1/csp-report`, which logs one `csp_violation` line with the rule, the blocked origin and the page path (never a query string). To check a preview: `curl -sI <preview URL>/sign-in` shows a `content-security-policy-report-only` header with `script-src 'nonce-...'` and a `content-security-policy` header without `script-src`; then walk Safe to spend's connect step (real Plaid sandbox Link) and a few screens with analytics on, with the browser console open. Any `[Report Only]` line not about vercel.live or vercel.com is a gap, and also shows as `csp_violation` in the deployment's logs. With none, set `ENFORCE_FULL_POLICY` to true. A new third-party script, frame or API host must be added in `csp.ts`; `web/e2e/content-security-policy.spec.ts` fails on any breach. Zod runs jitless in the browser (`web/src/lib/zod-jitless.ts`) because the policy allows no eval.
+Every page has a Content Security Policy with a fresh nonce per response (`web/src/lib/security/csp.ts`, set in `web/src/proxy.ts`): only the scripts Next.js sends with that nonce, and the scripts they load (Plaid Link, PostHog), can run, so an injected script cannot. Browsers report breaches to `POST /api/v1/csp-report`, and `web/e2e/content-security-policy.spec.ts` fails on any. How the policy is rolled out and checked: [docs/operations.md](docs/operations.md).
 
-Error tracking uses the same PostHog project and the same token, so it is off wherever analytics is. In the browser it catches errors nothing handled and errors a screen catches through `reportError()` (`web/src/lib/report-error.ts`); on the server, `web/src/instrumentation.ts` sends any route or page that throws, with the route's file path and method only, never its address, headers or a student id. Alerts for new issues are set in PostHog (S51).
+Error tracking uses the same PostHog project and the same token, so it is off wherever analytics is. In the browser it catches errors nothing handled and errors a screen catches through `reportError()` (`web/src/lib/report-error.ts`); on the server, `web/src/instrumentation.ts` sends any route or page that throws, with the route's file path and method only, never its address, headers or a student id. Alerts for new issues are set in PostHog.
 
 A student can turn analytics and session recordings off with the Analytics switch on Security and privacy (`/settings/privacy`). It is saved to their profile (`profiles.analytics_opted_out_at`), so it follows them to every device, and applied with PostHog's own opt-out; a browser that sends Global Privacy Control or Do Not Track is opted out whatever the switch says (`respect_dnt`).
 
-## Google sign-in that names Cense
-
-Not turned on yet: today Google's chooser still names Supabase. The code is ready; these are the steps.
-
-With Supabase's own Google flow, Google's account chooser says "to continue to `<project>.supabase.co`", because Google hands the student back to Supabase. When `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are set, Google hands them back to `/api/v1/auth/google/callback` on our own address instead (`web/src/lib/auth/google.ts`), and the chooser says "to continue to censefinance.com". The callback signs in with `signInWithIdToken`, so it is the same Supabase account and session as before. This runs only on `www.censefinance.com` and `censefinance.com`, the addresses registered with Google. Anywhere else (previews, the `vercel.app` alias), and whenever the two variables are unset, the app keeps Supabase's flow.
-
-To turn it on (Ben, about 10 minutes, no cost):
-
-1. Supabase dashboard, Authentication, Sign In / Providers, Google: note the Client ID there.
-2. Google Cloud console, Google Auth Platform, Branding: under Authorized domains, add `censefinance.com` if it is not there (Google will not save a redirect URI on a domain missing from this list).
-3. Google Cloud console, APIs & Services, Credentials, the OAuth 2.0 client with that Client ID: under Authorized redirect URIs, add `https://www.censefinance.com/api/v1/auth/google/callback` and `https://censefinance.com/api/v1/auth/google/callback`. Keep the `supabase.co` one. Then Add secret and copy the new client secret (Google shows it once). The secret Supabase already has keeps working.
-4. Vercel, Project Settings, Environment Variables, Production only: `GOOGLE_OAUTH_CLIENT_ID` (that Client ID) and `GOOGLE_OAUTH_CLIENT_SECRET` (the new secret, marked Sensitive). Redeploy.
-5. Sign in with Google on the live site: the chooser should say censefinance.com, and you should land signed in to your usual account.
-
-To show the name "Cense" and its logo instead of the domain: Google Auth Platform, Branding: app name Cense, the logo, home page and privacy policy links, with `censefinance.com` verified in Google Search Console. Then submit it for brand verification, which Google says takes a few business days.
-
-If the Google client in step 3 is not the one Supabase uses, add its Client ID to the Supabase Google provider's Client IDs (comma-separated) first, or Supabase refuses its tokens. To turn it off, delete the two variables and redeploy.
-
 ## Deleting an account
 
-Delete my account on Security and privacy deletes, at once: the student's PostHog person with its events and recordings (`DELETE_ANALYTICS_HISTORY` in `web/src/lib/account-deletion.ts`, decision S28; PostHog removes the person, usually within minutes, and the events later, in a batch it runs at quiet times, weekends on PostHog Cloud: https://posthog.com/docs/privacy/data-deletion), then their sign-in record, which deletes every row tied to them through `on delete cascade`, then their session. Three things outlive the account:
+Delete my account on Security and privacy deletes, at once: the student's PostHog person with its events and recordings (`DELETE_ANALYTICS_HISTORY` in `web/src/lib/account-deletion.ts`; PostHog removes the person, usually within minutes, and the events later, in a batch it runs at quiet times, weekends on PostHog Cloud: https://posthog.com/docs/privacy/data-deletion), then their sign-in record, which deletes every row tied to them through `on delete cascade`, then their session. Three things outlive the account:
 
 - **Daily limit counts** for typed Penny questions and confirmation emails (`penny_asks`, `confirmation_email_sends`) keep only the student's id and a time, so deleting an account cannot reset a limit. A count is deleted once it is two days old, by the next claim or by the daily reminders job (`purge_old_quota_rows()`, `20261117110000_security_quotas.sql`), even when nobody asks or saves.
 - **Sign-in attempt records** (`auth_throttle_events`, for the sign-in limits) hold no student id: only an HMAC-SHA256, keyed with `AUTH_THROTTLE_KEY` (which the database never holds), of the email, of the email and IP, or of the IP, with the time. The same daily job deletes them once they are a day old (`20261119090000_purge_auth_attempts.sql`).
@@ -277,81 +259,19 @@ Delete my account on Security and privacy deletes, at once: the student's PostHo
 
 The daily job runs once a day in the 13:00 UTC hour, at any point in that hour, so two runs can be up to 25 hours apart. On days it runs, a limit count is gone within 3 days and 1 hour (2 days plus up to 25 hours) and a sign-in attempt record within 2 days and 1 hour (1 day plus up to 25 hours).
 
-If a setting is missing, the cleanup migration is not applied (the route answers 503), or a step fails, nothing of the account is deleted and the student can try again. On Vercel Production it needs `SUPABASE_SERVICE_ROLE_KEY`, `POSTHOG_PERSONAL_API_KEY` (only the `person:write` scope) and `POSTHOG_PROJECT_ID` (see `web/.env.example`); the cleanup uses the Plaid settings and `PLAID_TOKEN_KEY` already set for safe to spend.
-
-- Before rolling back the cleanup queue, run `supabase/rollbacks/20261118200000_disconnect_never_blocked.down.sql` first, so Disconnect stops queueing.
-- To roll back, first revert the app to synchronous unlink, then run `supabase/rollbacks/20261109160000_plaid_account_cleanup.down.sql`. It locks account deletion and refuses to remove anything while the cleanup queue contains a token. Drain it first; never discard queued tokens.
-- `supabase/migrations/20261109160000_plaid_account_cleanup.sql` was applied by hand in the Supabase SQL editor: production got it on 2026-11-09, before the code that calls it, and cense-preview on 2026-11-18. Merged without it, Delete my account answers 503.
-
 ## Reminder emails
 
-Reminders go out 3 days before a statement closes and 3 days before a payment is due, plus a check on autopay the day after the first statement closes (`web/src/lib/reminders/schedule.ts`). Vercel Cron calls `GET /api/v1/cron/reminders` once a day at 13:00 UTC (`web/vercel.json`; the Hobby plan runs it at some point in that hour, so 8:00 to 10:00 Eastern). The job schedules every card's next reminders, claims the ones due today, at most one per student, sends each through Resend's API and marks it sent. A failed send is tried again the next day, 3 times at most. Each email has one button, Open Cense, which opens Updates (`/updates`), where every sent reminder is also a card the student can act on, snooze or dismiss for the billing cycle; the same run raises the one in-app follow-up 2 days after a statement closes if it was not marked paid. Every email links to Reminder settings (`/settings/reminders`) and has an unsubscribe link and the one-click `List-Unsubscribe` headers. Rules and functions: [api/data-contract.md](api/data-contract.md).
-
-Setup (done for production; kept here for a new environment):
-
-- Apply `supabase/migrations/20261024220000_reminder_sender.sql` by hand in the Supabase SQL editor, after the reminders migration, then `20261025200000_reminder_fixes.sql`. To undo the last one, run `supabase/rollbacks/20261025200000_reminder_fixes.down.sql` the same way (`supabase/rollbacks` is never run on its own).
-- Add these on Vercel (Project Settings, Environment Variables, Production), then redeploy:
-
-| Variable | Where it comes from |
-| --- | --- |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase dashboard, Project Settings, API keys, service_role. Ben or Yunho pastes it in; never in Slack. Also turns on the sign-in limits (`claim_auth_attempt_hashed`, with `AUTH_THROTTLE_KEY`): without it, Production refuses code and password sign-ins. Add it to Preview too, with the preview project's key, so the limits apply there. |
-| `AUTH_THROTTLE_KEY` | `openssl rand -hex 32`, a different value for Production and Preview, marked Sensitive. Keys the sign-in limit records (HMAC-SHA256), so the database holds no email, IP or matchable hash (`claim_auth_attempt_hashed`). Production and Preview (unlike the rows above). Set it before the code that needs it deploys: without it, Production refuses code and password sign-ins and logs `auth_throttle_not_configured`. Rotating it restarts the counts and needs a redeploy, like any variable. Order: Sign-in limit key, below. |
-| `CRON_SECRET` | Any long random string (`openssl rand -hex 32`). Vercel sends it with each cron call. |
-| `RESEND_API_KEY` | Resend dashboard (Ben), API Keys, sending access for `send.censefinance.com`. |
-| `REMINDER_FROM_EMAIL` | `Cense <reminders@send.censefinance.com>` |
-| `REMINDER_UNSUBSCRIBE_SECRET` | Any long random string. Changing it breaks the unsubscribe links already sent. |
-| `APP_BASE_URL` | The app's public address, for the links in the emails (reminders, and the password reset and sign-in emails): `https://censefinance.com`. On Production, without it no reset email is sent. |
-| `REMINDER_HEARTBEAT_URL` | Optional, the alert (below). The check's ping URL, `https://hc-ping.com/<uuid>`. |
-| `PLAID_CLEANUP_HEARTBEAT_URL` | Optional separate Healthchecks.io ping URL for Plaid cleanup. Create a daily check with grace time like the reminder check. Cleanup failures and a queue not drained within its request budget fail this check only; unset, no cleanup alert is sent. |
-
-### Sign-in limit key, in order
-
-1. Paste `supabase/migrations/20261121210000_keyed_auth_throttle.sql` and `supabase/migrations/20261126150100_sign_in_code_checks.sql` (cense-preview, then production). Harmless on their own: the deployed code does not call them yet. Code that calls `auth_code_check` refuses every code check (503) until the second one is in.
-2. Set `AUTH_THROTTLE_KEY` on Production and Preview, then deploy the code that calls `claim_auth_attempt_hashed`.
-3. Once that deploy is live, paste `supabase/migrations/20261121210100_retire_unkeyed_auth_throttle.sql`. On cense-preview, first rebase or merge every open branch onto this change: a preview still on the old code refuses code and password sign-ins once the retire step is in.
-
-Rolling back after step 3: run `supabase/rollbacks/20261121210100_retire_unkeyed_auth_throttle.down.sql` first, then roll back the app (Vercel Instant Rollback included), then `supabase/rollbacks/20261121210000_keyed_auth_throttle.down.sql` and `supabase/rollbacks/20261126150100_sign_in_code_checks.down.sql`.
-
-### Supabase Auth settings (Ben, in the Supabase dashboard)
-
-The app's code limits (`auth_code_check`) cover only the app's own routes. Anyone can call Supabase Auth's `/auth/v1/verify` directly with the public key. The guards there are a longer code and a short expiry (steps 1 and 3), not a tighter rate limit (step 2). These settings are not in this repo; `supabase/config.toml` holds only the local values.
-
-1. Authentication > Sign In / Providers > Email > **Email OTP expiration**: `600` seconds (hosted default 3600). Local key: `[auth.email] otp_expiry = 600`. It also sets how long reset links last, which the reset screen already assumes is 10 minutes.
-2. Authentication > Rate Limits > **Verification requests** (`/auth/v1/verify`, per IP, per 5 minutes; hosted default 30): keep 30, or raise it. Never lower it. The app checks codes from its server with the publishable key, so Supabase sees Vercel's addresses, shared by every student, and a low number would lock students out in a busy moment. When it does refuse, the app answers "Too many sign-ins right now. Try again in a minute." and the check costs the student none of their 5 tries. Local key: `[auth.rate_limit] token_verifications`; Management API `rate_limit_verify`. A later improvement, not a step now: Supabase can count the student's own address if the server sends it in `Sb-Forwarded-For`, which needs a secret key on those calls and `security_sb_forwarded_for_enabled` on the project.
-3. **Email OTP length** `8` (local key `[auth.email] otp_length`, the same Email panel), any time after this code is deployed: the code box and both verify routes take 6 or 8 digits (`web/src/lib/auth/email-code.ts`), and no screen says how many. Before deploying it, the hosted 6-digit length must stay. If the hosted email templates were edited in the dashboard, check they do not say "6-digit" (the repo's `supabase/templates/code.html` shows only the code).
-
-To run it by hand: `curl -H "Authorization: Bearer $CRON_SECRET" https://<app>/api/v1/cron/reminders`. It answers with counts only: `claimed`, `sent`, `failed`, `unconfirmed` (sent but not marked), `deferred` (out of time, sent next run) and `abandoned` (failed for the third time, never tried again). Running it again the same day does not retry a failed send; that waits for the next day.
-
-### Alert when the job fails or stops
-
-Every run the job accepts pings `REMINDER_HEARTBEAT_URL`: `/start` as it begins, the URL itself when nothing failed, `/fail` when a send failed, an email was sent but not marked, or the job could not run (a missing variable, the database). The ping's body is the run's counts or the error's name, never anything about a student. A run refused for a wrong `CRON_SECRET` pings nothing, so a missing secret shows up as a missed run.
-
-Healthchecks.io is the default (its free Hobbyist plan monitors 20 jobs). To set it up (Ben, about 5 minutes):
-
-1. Sign up at healthchecks.io with the team's shared account, not a BU address.
-2. Add a check named `cense reminders`. Schedule: Simple, Period 1 day, Grace 2 hours (Vercel Hobby fires the cron at any point in the 13:00 UTC hour, so two runs can be up to 25 hours apart).
-3. Integrations: email, to the people who should hear about it.
-4. Copy the check's ping URL into `REMINDER_HEARTBEAT_URL` on Vercel (Production only), then redeploy.
-5. Run the job by hand once (above) and check the check turns green.
-
-Another service that takes a ping URL with `/start` and `/fail` works the same way. With the variable unset, nothing is pinged and nothing alerts.
+Reminders go out 3 days before a statement closes and 3 days before a payment is due, plus a check on autopay the day after the first statement closes (`web/src/lib/reminders/schedule.ts`). Vercel Cron calls `GET /api/v1/cron/reminders` once a day at 13:00 UTC (`web/vercel.json`; the Hobby plan runs it at some point in that hour, so 8:00 to 10:00 Eastern). The job schedules every card's next reminders, claims the ones due today, at most one per student, sends each through Resend's API and marks it sent. A failed send is tried again the next day, 3 times at most. Each email has one button, Open Cense, which opens Updates (`/updates`), where every sent reminder is also a card the student can act on, snooze or dismiss for the billing cycle; the same run raises the one in-app follow-up 2 days after a statement closes if it was not marked paid. Every email links to Reminder settings (`/settings/reminders`) and has an unsubscribe link and the one-click `List-Unsubscribe` headers. Rules and functions: [api/data-contract.md](api/data-contract.md). Each run can ping a Healthchecks.io check, which emails the team when a send fails or a day passes with no run. Setup, variables and running the job by hand: [docs/operations.md](docs/operations.md).
 
 ## Ask Penny
 
-Learn (`/learn`) has Penny's starter questions, four topic pages and Ask Penny (`/learn/penny`). Decisions: S34 in the decision log, Ben's build choices of Oct 25.
+Learn (`/learn`) has Penny's starter questions, four topic pages and Ask Penny (`/learn/penny`).
 
 - **Tapped questions** (starters, topic pages, Penny's suggestions) show a checked answer exactly as written in `web/src/lib/penny/answers.ts`. No model call: instant, free, no limit. Each answer was read against the official page it cites; change one only after re-reading its source.
-- **Typed questions** go to `POST /api/v1/penny`. Emails, phone, card and account numbers and SSNs are removed first, then Claude Sonnet 5.5 (low effort) picks the checked answer that fits, or declines: advice (the frame's fixed reply), off topic, or no checked answer yet, each with two questions Penny can answer. A crisis gets the 988 line, with Call 988 and Text 988 links: the phone checks for one before anything is sent (so it also works offline, signed out or at the limit), and the server checks again before any limit or model call (`web/src/lib/penny/crisis.ts`). The source shown is always the checked answer's. What the student reads is Ben's call (D8, `TYPED_ANSWERS` in `web/src/lib/penny/ask.ts`, set to `"checked"` for MVP2 on Oct 27): the student reads the picked answer word for word, as for a tapped question. With `"rephrased"` the model would say it in the student's terms, and the reply would fall back to the answer as written when it adds a number (digits or words), a link, a card name, "should", "approved", "guarantee", an investment word, or a sentence the answer does not back (`web/src/lib/penny/guards.ts`). `npm run penny:eval` prints every rephrased reply to read before that is turned on.
+- **Typed questions** go to `POST /api/v1/penny`. Emails, phone, card and account numbers and SSNs are removed first, then Claude Sonnet 5.5 (low effort) picks the checked answer that fits, or declines: advice (the frame's fixed reply), off topic, or no checked answer yet, each with two questions Penny can answer. A crisis gets the 988 line, with Call 988 and Text 988 links: the phone checks for one before anything is sent (so it also works offline, signed out or at the limit), and the server checks again before any limit or model call (`web/src/lib/penny/crisis.ts`). The source shown is always the checked answer's. What the student reads is set by `TYPED_ANSWERS` in `web/src/lib/penny/ask.ts`, now `"checked"`: the student reads the picked answer word for word, as for a tapped question. With `"rephrased"` the model would say it in the student's terms, and the reply would fall back to the answer as written when it adds a number (digits or words), a link, a card name, "should", "approved", "guarantee", an investment word, or a sentence the answer does not back (`web/src/lib/penny/guards.ts`). `npm run penny:eval` prints every rephrased reply to read before that is turned on.
 - **Questions about the student's own number** ("why is my safe to spend $0?", "why did my number go down?") are caught on the server before any model call and answered from the student's own plan, in fixed words (`web/src/lib/penny/safe-to-spend.ts`). They do not count toward the daily limit. Questions Penny has no checked answer for are counted, never stored, so we can see which answers to write next.
 - **Nothing about a question is stored.** `penny_asks` (migration `20261025160000_penny_asks.sql`) keeps who and when, for the limits: 20 typed questions per student and 300 across all students in any 24 hours, checked by `claim_penny_ask()`, which only the server can call (with the service role, for the student in the session; `SUPABASE_SERVICE_ROLE_KEY` must be set wherever typed questions should work). A row is deleted once it is two days old, by the next claim or by the daily reminders job, so none stays more than 3 days and 1 hour on days the job runs (see Deleting an account).
-- **Test set:** 165 questions in `web/src/lib/penny/test-set.ts`. The parts that need no model run in `npm run check`; `npm run penny:eval` asks the real model all of them (about 50 cents a run), and the `Penny eval` workflow runs it when Penny's files change, after a reviewer approves the run (below).
-
-Setup (done for production; kept here for a new environment):
-
-- Apply `supabase/migrations/20261025160000_penny_asks.sql` in the Supabase SQL editor, then `20261117110000_security_quotas.sql`, which makes the claim service role only.
-- `SUPABASE_SERVICE_ROLE_KEY` is set on Vercel wherever typed questions should work (Production, and Preview with the preview project's key if pull request previews should answer them). Without it the server cannot claim a question and answers 503 `penny_unavailable`.
-- The repository owner sets up the `penny-eval` environment once, since that workflow runs a pull request's own code with a real key (Settings, Environments, New environment, name `penny-eval`): tick Required reviewers and add the owner (and Ben, so the owner's own pull requests can be approved by someone else), tick Prevent self-review, leave Allow administrators to bypass unticked, leave Deployment branches and tags at No restriction (pull request runs need it), and add the environment secret `ANTHROPIC_API_KEY`. Then delete any repository secret named `ANTHROPIC_API_KEY` (Settings, Secrets and variables, Actions): a repository secret can be read by any workflow on any branch, so it would undo the gate. Before approving a run, read the pull request's whole diff, `package.json` and workflow files included.
-- Add `ANTHROPIC_API_KEY` on Vercel (Project Settings, Environment Variables, Production, and Preview only if pull request previews should answer typed questions too), redeploy, and set a monthly spend limit for the key's workspace in the Anthropic Console. Until then Learn and Ask Penny show no field to type a question (it could only say Penny is unavailable); starters, topic pages and tapped answers work.
+- **Test set:** 165 questions in `web/src/lib/penny/test-set.ts`. The parts that need no model run in `npm run check`; `npm run penny:eval` asks the real model all of them (about 50 cents a run), and the `Penny eval` workflow runs it when Penny's files change, after a reviewer approves the run (setup in [docs/operations.md](docs/operations.md)).
 
 ## Safe to spend (Plaid)
 
@@ -360,30 +280,13 @@ A student links one or more banks through Plaid Link, Penny reads two years of t
 **Two models, one switch.** `SAFE_TO_SPEND_MODEL=v2` turns on the income-based model; unset, or any other value, keeps v1. Both are on Production and staging as v2 today; deleting the variable and redeploying is the off switch.
 
 - **v1:** (cash in counted accounts - card balances - bills the student covers in the next 30 days - set aside) / 30, never below $0 (`web/src/lib/safe-to-spend/compute.ts`).
-- **v2 (income drives the number, `web/src/lib/safe-to-spend/plan.ts`):** monthly income is the fewest paychecks any month has (twice a month and every two weeks both count 2) times a low recent paycheck, so it errs low. The daily amount is (income - bills - bills Penny found - the goal's set-aside) / 30.4, never below $0. A look ahead to the next payday can only lower it: extra cash never raises it (Your money says how much is beyond the bill cushion). A bill cushion is set aside each day for bills that land before payday, at most half the daily amount. Bills every 3, 6 or 12 months are held back in full. Money not spent rolls over across the days left. With no paycheck found, the number is $0 and the screen says so; for income with no schedule, the student's answer to the least they're sure to make in a month is used. Every number How it adds up shows is a field of the plan, so the screen and the math cannot disagree.
+- **v2 (income drives the number, `web/src/lib/safe-to-spend/plan.ts`):** monthly income is the fewest paychecks any month has (twice a month and every two weeks both count 2) times a low recent paycheck, so it errs low. The month's spending money is income - bills - bills Penny found - the goal's set-aside, shared to the cent over the days in this month (28 to 31), never below $0. A look ahead to the next payday can only lower it: extra cash never raises it (Your money says how much is beyond the bill cushion). A bill cushion is set aside each day for bills that land before payday, at most half the daily amount. Bills every 3, 6 or 12 months are held back in full. Money not spent rolls over across the days left. With no paycheck found, the number is $0 and the screen says so; for income with no schedule, the student's answer to the least they're sure to make in a month is used. Every number How it adds up shows is a field of the plan, so the screen and the math cannot disagree.
 
-What is kept: the access token, encrypted with AES-256-GCM in the app before it is stored (key in `PLAID_TOKEN_KEY`, never in the database), in the `plaid` schema the Data API does not serve; each account's name, last 4 digits and balance; the student's answers; and transactions for as long as the bank stays linked (Link asks Plaid for 730 days at link; id, account id, date, amount, pending, category, merchant name, the bank's description, the payment app, the other party's name, and the city and state, in the private `plaid` schema, read by students only as monthly totals; deleted with the bank link). Never account or routing numbers, street addresses or coordinates, or a Plaid response. The browser never receives the access token. Disconnecting asks Plaid to remove the Item (waiting up to Plaid's 10-second timeout), then deletes all of it at once, even when Plaid is down or never answers: an Item Plaid did not confirm removed is queued, with its encrypted token, in the same private `plaid.account_cleanup` queue account deletion uses, and the daily reminders job removes it at Plaid (Figma E3, Ben, Nov 18; `20261118200000_disconnect_never_blocked.sql`). So that queue is filled by Disconnect as well as by account deletion, and its retry and give-up rules (`plaid.account_cleanup` in `api/data-contract.md`) apply to both. A student with 3 rows already waiting there cannot queue another: that Disconnect changes nothing and asks them to try again tomorrow (429). Schema: `supabase/migrations/20261025210000_bank_link_safe_to_spend.sql`.
-
-Setup (done for production and `cense-preview`; kept here for a new environment):
-
-- Apply `supabase/migrations/20261025210000_bank_link_safe_to_spend.sql` by hand in the Supabase SQL editor, after the reminder sender migration. It is safe to run again.
-- For This month, `supabase/migrations/20261113120000_your_money_budget.sql` (after `20261113000000_plaid_transactions_item_binding.sql`), the same way. Until it is applied, This month fails to load; Today and Accounts work.
-- Then `supabase/migrations/20261114120000_income_counts_family_money.sql`, the same way. Until it is applied, This month loads but its Income leaves out money from family (D34).
-- Add these on Vercel (Project Settings, Environment Variables), then redeploy. Until all four are set, safe to spend is hidden and its API answers 503.
-- For production only, also apply `supabase/migrations/20261125120000_plaid_pilot.sql` the same way, before `PLAID_ENV` is set to `production`. Safe to run again; the sandbox never calls it.
-
-| Variable | Where it comes from |
-| --- | --- |
-| `PLAID_CLIENT_ID` | Plaid dashboard, Developers, Keys. |
-| `PLAID_SECRET` | The same page, the secret for the same environment as `PLAID_ENV`. Mark it Sensitive. |
-| `PLAID_ENV` | `sandbox`, or `production` for the pilot (below). One per deployment: the production deployment for the pilot, staging and previews on `sandbox`. |
-| `PLAID_TOKEN_KEY` | `openssl rand -base64 32`, a different one per environment. Mark it Sensitive and keep a copy in the team password manager: changing or losing it makes every stored token unreadable (students link again). |
+What is kept: the access token, encrypted with AES-256-GCM in the app before it is stored (key in `PLAID_TOKEN_KEY`, never in the database), in the `plaid` schema the Data API does not serve; each account's name, last 4 digits and balance; the student's answers; and transactions for as long as the bank stays linked (Link asks Plaid for 730 days at link; id, account id, date, amount, pending, category, merchant name, the bank's description, the payment app, the other party's name, and the city and state, in the private `plaid` schema, read by students only as monthly totals; deleted with the bank link). Never account or routing numbers, street addresses or coordinates, or a Plaid response. The browser never receives the access token. Disconnecting asks Plaid to remove the Item (waiting up to Plaid's 10-second timeout), then deletes all of it at once, even when Plaid is down or never answers: an Item Plaid did not confirm removed is queued, with its encrypted token, in the same private `plaid.account_cleanup` queue account deletion uses, and the daily reminders job removes it at Plaid (`20261118200000_disconnect_never_blocked.sql`). So that queue is filled by Disconnect as well as by account deletion, and its retry and give-up rules (`plaid.account_cleanup` in `api/data-contract.md`) apply to both. A student with 3 rows already waiting there cannot queue another: that Disconnect changes nothing and asks them to try again tomorrow (429). Schema: `supabase/migrations/20261025210000_bank_link_safe_to_spend.sql`.
 
 To try it on staging or a preview, follow the judge onboarding guide (see For judges above): it names our custom Plaid sandbox user, whose made-up transactions include a paycheck every two weeks, rent, a phone bill, a subscription and a student card. Plaid's default sandbox user has no paycheck, so its number is $0.
 
 Optional settings: `PLAID_REDIRECT_URI` (with the return screen `/safe-to-spend/oauth`) lets banks that sign in on their own site use Link, and `PLAID_WEBHOOK_URL` lets Plaid tell `POST /api/v1/bank-link/webhook` (signature checked) when new transactions are ready. Liabilities fills in a card's statement and due days on refresh, only when it is clearly the same card the student tracks.
-
-Locally and in CI the journey tests (`web/e2e/safe-to-spend.spec.ts`) never call Plaid: they start a stand-in on :3597 (`web/e2e/support/fake-plaid.ts`) and answer Link's script in the browser. Start the app for them with `PLAID_CLIENT_ID=e2e-client PLAID_SECRET=e2e-placeholder PLAID_ENV=sandbox PLAID_BASE_URL=http://127.0.0.1:3597` and a `PLAID_TOKEN_KEY` in `web/.env.local`, as the `e2e` job does.
 
 ### Production pilot
 
@@ -394,29 +297,7 @@ Locally and in CI the journey tests (`web/e2e/safe-to-spend.spec.ts`) never call
 
 Every number is in the database, so nothing a browser sends can change it: a pilot student calling `claim_plaid_bank_slot(institution)` (or the older `claim_plaid_item_slot()`) directly can use up only their own allowance (each slot of it also spends one of the budget), and never for a bank they already have or are linking, or past 10 banks.
 
-A student with no room left whose link breaks is never offered Connect again (it would delete the link and then refuse a new one): Accounts says to ask the team for a new spot, and Disconnect says first that it is their last link.
-
-Run these in the Supabase SQL editor (it runs as the database owner; no API role, service role included, can read or write the `pilot` schema):
-
-```sql
--- set the budget once (10 or less on Plaid's Trial plan; leave room for a retry)
-update pilot.plaid_item_budget set budget = 9;
--- add a student (allowance 1: one bank, no relink); no row back means a mistyped email
-insert into pilot.plaid_students (student_id) select id from auth.users where email = 'student@bu.edu' on conflict do nothing returning student_id;
--- let one student link again after a disconnect (spends another Item)
-update pilot.plaid_students set allowance = allowance + 1 where student_id = (select id from auth.users where email = 'student@bu.edu');
--- take a student off
-delete from pilot.plaid_students where student_id = (select id from auth.users where email = 'student@bu.edu');
--- how many Items have been made
-select budget, used from pilot.plaid_item_budget;
-```
-
-Never lower `used` by hand: Plaid does not forget an Item. To stop new links at once, set `budget` to `used`; banks already linked keep working.
-
-Switching environments. Each access token names its environment (`access-sandbox-...`, `access-production-...`), and the app never sends a token to the other one (`web/src/lib/plaid/client.ts`): a link from the other environment shows as "Your bank connection ended", and Disconnect or account deletion queues its Item in `plaid.account_cleanup`, where it waits until the app is back in that environment. So nothing is dropped as "already gone" while it still exists at Plaid, but it is also not removed. Do it in order:
-
-1. Going to production: while still on `sandbox`, disconnect every sandbox link (`select count(*) from public.bank_links;` should be 0) and let the cleanup queue empty (`select count(*) from plaid.account_cleanup where gave_up_at is null;` 0). Then apply the migration, set the budget, add the students, and set `PLAID_ENV=production`.
-2. Rolling back: while still on `production`, have each pilot student disconnect (or disconnect them), and wait for the cleanup queue to empty, so every real Item is removed at Plaid. Then set `PLAID_ENV=sandbox`, redeploy, write down `used`, and run `supabase/rollbacks/20261125120000_plaid_pilot.down.sql`.
+A student with no room left whose link breaks is never offered Connect again (it would delete the link and then refuse a new one): Accounts says to ask the team for a new spot, and Disconnect says first that it is their last link. Adding students, setting the budget and switching environments: [docs/operations.md](docs/operations.md).
 
 Banks that sign in on their own site (Chase, Bank of America, Wells Fargo) need `PLAID_REDIRECT_URI`, registered in the Plaid Dashboard. It is set in Production; no pilot student has linked one of those banks yet.
 
@@ -471,7 +352,7 @@ Icons come from `@gravity-ui/icons`. `web/components.json` still says `"iconLibr
 
 Who holds each account. Key values are never stored in this repo or sent over Slack. They live in Vercel's environment variables and the providers' dashboards; `web/.env.example` lists the variable names.
 
-| Account | Held by | Status (Dec 9) |
+| Account | Held by | Status (Dec 11) |
 | --- | --- | --- |
 | GitHub repository | Mabelle (owner) | Active; `main` deploys to production, `staging` follows `main` |
 | Vercel | Mabelle's team, Ben as member | Production, previews and staging |
@@ -481,7 +362,7 @@ Who holds each account. Key values are never stored in this repo or sent over Sl
 | PostHog | Ben | Active (US region) |
 | Anthropic API (Ask Penny) | Ben | Active, with spend limits; a separate low-limit key for staging |
 | Domain and DNS (`censefinance.com`, Cloudflare) | Ben | Active |
-| Google OAuth client | Ben, with Mabelle | Supabase's flow active; our own client not turned on yet (see Google sign-in) |
+| Google OAuth client | Ben, with Mabelle | Active |
 
 ## Known gaps
 
@@ -490,8 +371,6 @@ What we know is not done, so nobody has to find it:
 - **iOS:** `ios/` is a 32-line SwiftUI placeholder that CI builds. Students use the mobile web app, installable to the Home Screen. A native app is planned after Demo Day.
 - **Large screens:** a few components have grown past 450 lines (`home-view.tsx`, `approved-card.tsx`, `card-detail-view.tsx`, `penny-chat.tsx`, `sign-in-flow.tsx`). Splitting them is the first refactor after the code freeze.
 - **Banks with their own sign-in page** (Chase, Bank of America, Wells Fargo) are supported in code but not yet tested with a pilot student.
-- **Google's chooser** still names Supabase rather than Cense until our own Google client is turned on.
-- **`supabase/config.toml`** names a `seed.sql` that does not exist; seeding is `npm run seed:local`, through the app.
 
 ## How we work
 
