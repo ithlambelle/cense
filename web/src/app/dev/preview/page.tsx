@@ -64,6 +64,22 @@ const SCREENS = {
   "cards-matched": () => (
     <CardListView cards={listCards()} signedIn yourMatch={{ name: "Discover it Student Cash Back", tier: "likely_fit" }} />
   ),
+  // "Your cards" on the Cards tab: approved, applied, denied, and one added by hand with a long name.
+  "cards-tracked": () => (
+    <CardListView
+      cards={listCards()}
+      signedIn
+      yourMatch={{ name: "Chase Freedom Rise", tier: "likely_fit" }}
+      tracked={{
+        cards: [
+          { ...SAMPLE_APPLICATION, status: "approved", creditLimitCents: 50000 },
+          { ...SAMPLE_APPLICATION, id: "00000000-0000-4000-8000-000000000002", cardId: "capital-one-quicksilver", cardName: "Capital One Quicksilver", status: "applied" },
+          { ...SAMPLE_APPLICATION, id: "00000000-0000-4000-8000-000000000003", cardId: null, cardName: "Campus Federal Credit Union Student Rewards Visa", status: "rejected" },
+        ],
+        waitingOnLetter: [],
+      }}
+    />
+  ),
   denied: () => <DeniedOptionsView applicationId={SAMPLE_ID} />,
   // The reason step as frame 144:2002 draws it, then mid-save and after a failed save.
   "denied-reason": () => (
