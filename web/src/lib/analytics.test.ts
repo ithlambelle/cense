@@ -2,11 +2,16 @@ import posthog from "posthog-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EVENT_SEND_INTERVAL_MS } from "./analytics-config";
-import { applyAnalyticsChoice, browserAsksNotToTrack, captureError, forgetDeletedStudent, identify, pauseAnalytics, resetAnalytics, track } from "./analytics";
+import { applyAnalyticsChoice, browserAsksNotToTrack, captureError, forgetDeletedStudent, identify, pauseAnalytics, resetAnalytics, track, setPostHogForTests } from "./analytics";
 import { TRACKING_PLAN_VERSION } from "./analytics-catalog";
 
 const STUDENT = "00000000-0000-4000-8000-000000000001";
 const CLICK = "00000000-0000-4000-8000-0000000000c1";
+
+// The library's own instance, as startAnalytics would have loaded it.
+beforeEach(() => {
+  setPostHogForTests(posthog);
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -15,7 +20,8 @@ afterEach(() => {
 });
 
 describe("track", () => {
-  it("sends nothing while PostHog is not loaded (no token set)", () => {
+  it("sends nothing while PostHog never loads (no token set)", () => {
+    setPostHogForTests(null);
     const capture = vi.spyOn(posthog, "capture");
     const identifySpy = vi.spyOn(posthog, "identify");
     const reset = vi.spyOn(posthog, "reset");
@@ -207,7 +213,8 @@ describe("applyAnalyticsChoice", () => {
     expect(identifySpy).toHaveBeenCalledExactlyOnceWith(STUDENT);
   });
 
-  it("does nothing while PostHog is not loaded", () => {
+  it("does nothing while PostHog never loads (no token set)", () => {
+    setPostHogForTests(null);
     const optOut = vi.spyOn(posthog, "opt_out_capturing");
     applyAnalyticsChoice(false, STUDENT, false);
     expect(optOut).not.toHaveBeenCalled();
@@ -255,7 +262,8 @@ describe("pauseAnalytics and forgetDeletedStudent", () => {
     expect(order).toEqual(["reset", "opt out"]);
   });
 
-  it("does nothing while PostHog is not loaded", async () => {
+  it("does nothing while PostHog never loads (no token set)", async () => {
+    setPostHogForTests(null);
     const optOut = vi.spyOn(posthog, "opt_out_capturing");
     const reset = vi.spyOn(posthog, "reset");
     (await pauseAnalytics())();
@@ -277,7 +285,8 @@ describe("resetAnalytics", () => {
 });
 
 describe("captureError", () => {
-  it("sends nothing while PostHog is not loaded (no token set)", () => {
+  it("sends nothing while PostHog never loads (no token set)", () => {
+    setPostHogForTests(null);
     const captureException = vi.spyOn(posthog, "captureException");
     captureError("page", new Error("boom"));
     expect(captureException).not.toHaveBeenCalled();
