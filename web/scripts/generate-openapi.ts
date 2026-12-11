@@ -204,17 +204,17 @@ registry.registerPath({
 });
 registry.registerPath({
   method: "put", path: "/me/goal", operationId: "saveGoal", summary: "Save the student's goal, replacing any they had",
-  description: "The date is optional, from today to 30 years out; left out or null, it is fixed at 6 months from the save. The monthly amount (the amount over the whole months left, rounded up to the cent) is fixed at the save too, and kept when the same amount and date are saved again.",
+  description: "The date is optional, from today to 30 years out; left out or null, it is fixed at 6 months from the save. The monthly amount (the amount over the whole months left, rounded up to the cent) is fixed at the save too, and kept when the same amount and date are saved again. 409 goal_does_not_fit, with nothing saved, when safe to spend v2 found the student's pay and the monthly amount is more than a month leaves after their bills (details: monthlyCents, fitsCents); with no pay found the goal is not judged.",
   security: [{ studentSession: [] }],
   request: { body: body(saveGoalSchema) },
-  responses: { 200: ok(savedGoalSchema), 400: failure("Invalid goal"), ...protectedResponses },
+  responses: { 200: ok(savedGoalSchema), 400: failure("Invalid goal"), 409: failure("The goal needs more a month than fits after the student's bills (goal_does_not_fit)"), ...protectedResponses },
 });
 registry.registerPath({
   method: "post", path: "/me/goal/accept", operationId: "acceptGoalPlan", summary: "Accept the goal's plan: its monthly amount becomes the set-aside",
-  description: "Sends the monthly amount the screen showed. Writes only bank_links.set_aside_cents (through accept_goal_plan()), never the bill answers. 409 plan_changed when the goal was saved again since (the screen reloads the plan), 409 nothing_to_set_aside for a plan that sets nothing aside (Pay off my card), 404 not_found with no goal, 404 not_linked with no bank, 400 too_much past $100,000 a month.",
+  description: "Sends the monthly amount the screen showed. Writes only bank_links.set_aside_cents (through accept_goal_plan()), never the bill answers. 409 plan_changed when the goal was saved again since (the screen reloads the plan), 409 nothing_to_set_aside for a plan that sets nothing aside (Pay off my card), 409 goal_does_not_fit when the amount is more than a month leaves after the student's bills (as PUT /me/goal), 404 not_found with no goal, 404 not_linked with no bank, 400 too_much past $100,000 a month.",
   security: [{ studentSession: [] }],
   request: { body: body(acceptGoalPlanSchema) },
-  responses: { 204: { description: "Plan accepted" }, 400: failure("Invalid amount, or more than a set-aside can be (too_much)"), 404: failure("No goal or no bank linked"), 409: failure("The plan changed, or there is nothing to set aside"), ...protectedResponses },
+  responses: { 204: { description: "Plan accepted" }, 400: failure("Invalid amount, or more than a set-aside can be (too_much)"), 404: failure("No goal or no bank linked"), 409: failure("The plan changed, there is nothing to set aside, or it does not fit after the bills"), ...protectedResponses },
 });
 registry.registerPath({
   method: "delete", path: "/me/goal", operationId: "deleteGoal", summary: "Remove the student's goal",

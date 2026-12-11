@@ -6,7 +6,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const replace = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh: vi.fn() }) }));
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh }) }));
 const saveGoal = vi.fn();
 const deleteGoal = vi.fn();
 vi.mock("@/lib/api-client/goals", () => ({
@@ -272,5 +273,188 @@ describe("PickGoal", () => {
     render(<PickGoal saved={{ ...LAPTOP, acceptedMonthlyCents: null }} setAsideCents={0} today={TODAY} suggestions={SUGGESTIONS} />);
     fireEvent.click(screen.getByRole("button", { name: "Remove my goal" }));
     expect(screen.getByText("Remove your goal?")).toBeTruthy();
+  });
+});
+
+// Ben, Dec 9: "we should just not allow students to set a goal that is not
+// possible with their income." Staging, Dec 8: Trip, $1,500 by Jun 1 was
+// saved over a month that left $180, and Home showed $0 a day above "Your
+// plan for Trip is set."
+describe("PickGoal, a goal must fit after the bills", () => {
+  // Safe to spend v2's month: $180 is left after the bills, nothing set aside yet.
+  const MONTH = { incomeFound: true, leftMonthlyCents: 18_000, savingsMonthlyCents: 0 };
+  const show = (props: Partial<Parameters<typeof PickGoal>[0]> = {}) =>
+    render(<PickGoal saved={null} setAsideCents={0} today={TODAY} suggestions={SUGGESTIONS} month={MONTH} {...props} />);
+  // $1,500 by May 26, 6 months from today: $250 a month.
+  const typeTrip = (dollars = "1500", by = "2027-05-26") => {
+    choose("Trip");
+    fireEvent.change(amount(), { target: { value: dollars } });
+    fireEvent.change(date(), { target: { value: by } });
+  };
+  const NOTICE = "This goal needs $250 a month. $180 fits after your bills. Up to $1,080 fits by May 26, 2027.";
+
+  it("does not save a goal that needs more a month than fits, and says the student's numbers on the amount field", () => {
+    show();
+    typeTrip();
+    // Nothing is said while the student is still typing a new goal.
+    expect(screen.queryByRole("alert")).toBeNull();
+    submit();
+    expect(saveGoal).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe(NOTICE);
+    expect(amount().getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(amount());
+    // No advice, and no way out is needed: the amount and the date are right there.
+    expect(screen.queryByText(/should/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: "See this month" })).toBeNull();
+  });
+
+  it("follows the amount as it changes, and saves once it fits", async () => {
+    saveGoal.mockResolvedValue({ kind: "ok", data: { goal: {} } });
+    show();
+    typeTrip();
+    submit();
+    fireEvent.change(amount(), { target: { value: "1200" } });
+    expect(screen.getByRole("alert").textContent).toBe("This goal needs $200 a month. $180 fits after your bills. Up to $1,080 fits by May 26, 2027.");
+    // The most that fits, as the line said: exactly $180 a month.
+    fireEvent.change(amount(), { target: { value: "1080" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(amount().getAttribute("aria-invalid")).toBeNull();
+    submit();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/start/plan"));
+    expect(saveGoal).toHaveBeenCalledWith({ preset: "trip", name: "Trip", amountCents: 108_000, targetDate: "2027-05-26" });
+  });
+
+  it("follows the date as it changes, and saves once it fits", async () => {
+    saveGoal.mockResolvedValue({ kind: "ok", data: { goal: {} } });
+    show();
+    typeTrip();
+    submit();
+    // 8 months: $187.50 a month, still over.
+    fireEvent.change(date(), { target: { value: "2027-07-26" } });
+    expect(screen.getByRole("alert").textContent).toBe("This goal needs $187.50 a month. $180 fits after your bills. Up to $1,440 fits by July 26, 2027.");
+    // 9 months: $166.67 a month.
+    fireEvent.change(date(), { target: { value: "2027-08-26" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    submit();
+    await waitFor(() => expect(saveGoal).toHaveBeenCalledWith({ preset: "trip", name: "Trip", amountCents: 150_000, targetDate: "2027-08-26" }));
+  });
+
+  it("with no date, says what fits in the 6 months it plans for", () => {
+    show();
+    choose("Trip");
+    fireEvent.change(amount(), { target: { value: "1500" } });
+    submit();
+    expect(screen.getByRole("alert").textContent).toBe("This goal needs $250 a month. $180 fits after your bills. Up to $1,080 fits in 6 months.");
+    expect(saveGoal).not.toHaveBeenCalled();
+  });
+
+  it("saves a goal that needs exactly what fits", async () => {
+    saveGoal.mockResolvedValue({ kind: "ok", data: { goal: {} } });
+    show({ month: { ...MONTH, leftMonthlyCents: 25_000 } });
+    typeTrip();
+    submit();
+    await waitFor(() => expect(saveGoal).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("counts the savings goal the student has now as room, since the plan replaces it", async () => {
+    saveGoal.mockResolvedValue({ kind: "ok", data: { goal: {} } });
+    show({ setAsideCents: 20_000, month: { incomeFound: true, leftMonthlyCents: 5_000, savingsMonthlyCents: 20_000 } });
+    typeTrip();
+    submit();
+    await waitFor(() => expect(saveGoal).toHaveBeenCalledTimes(1));
+  });
+
+  it("holds the emergency fund Home suggests to the same rule", () => {
+    show({ preselect: "emergency_fund" });
+    expect(amount().value).toBe("1,240");
+    expect(screen.queryByRole("alert")).toBeNull();
+    submit();
+    expect(saveGoal).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("This goal needs $206.67 a month. $180 fits after your bills. Up to $1,080 fits in 6 months.");
+  });
+
+  it("never blocks Pay off my card, which sets nothing aside", async () => {
+    saveGoal.mockResolvedValue({ kind: "ok", data: { goal: {} } });
+    show({ month: { incomeFound: true, leftMonthlyCents: -12_000, savingsMonthlyCents: 0 } });
+    choose("Pay off my card");
+    submit();
+    await waitFor(() => expect(saveGoal).toHaveBeenCalledWith({ preset: "pay_off_card", name: "Pay off my card", amountCents: 31_000, targetDate: null }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("when the bills already use all the pay, says so and offers This month", () => {
+    show({ month: { incomeFound: true, leftMonthlyCents: -12_000, savingsMonthlyCents: 0 } });
+    typeTrip("50");
+    submit();
+    expect(saveGoal).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("Your bills already use all your pay. Nothing is left to set aside.");
+    expect(screen.getByRole("link", { name: "See this month" }).getAttribute("href")).toBe("/safe-to-spend?tab=month");
+    // Not now is still the way back.
+    expect(screen.getByRole("link", { name: "Not now" }).getAttribute("href")).toBe("/home");
+  });
+
+  it("does not judge when there is nothing to judge against: no month, or no pay found", async () => {
+    saveGoal.mockResolvedValue({ kind: "ok", data: { goal: {} } });
+    for (const month of [null, undefined, { incomeFound: false, leftMonthlyCents: -95_000, savingsMonthlyCents: 0 }]) {
+      const { unmount } = show({ month });
+      typeTrip("90000");
+      submit();
+      await waitFor(() => expect(saveGoal).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole("alert")).toBeNull();
+      unmount();
+      saveGoal.mockClear();
+    }
+  });
+
+  it("keeps the other checks first: an amount that is not one is asked for before anything is judged", () => {
+    show();
+    typeTrip("abc");
+    submit();
+    expect(screen.getByRole("alert").textContent).toBe("Enter an amount, like 500.");
+  });
+
+  // Home's goal step sends a student here to change a set plan that stopped
+  // fitting (#218): the screen opens saying so, and the goal is not touched.
+  const TRIP: Goal = { preset: "trip", name: "Trip", amountCents: 150_000, targetDate: "2027-05-26", dateChosen: true, monthlyCents: 25_000, acceptedMonthlyCents: 25_000, updatedAt: "2026-11-26T15:00:00.000Z" };
+
+  it("opens saying so for a saved goal that no longer fits, without saving or removing anything", () => {
+    // With its $250 set aside, the month is $70 short: $180 fits.
+    show({ saved: TRIP, setAsideCents: 25_000, month: { incomeFound: true, leftMonthlyCents: -7_000, savingsMonthlyCents: 25_000 } });
+    expect(screen.getByRole("alert").textContent).toBe(NOTICE);
+    submit();
+    expect(saveGoal).not.toHaveBeenCalled();
+    expect(deleteGoal).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Remove my goal" })).toBeTruthy();
+  });
+
+  it("judges a saved goal by the monthly amount it keeps, not one planned again from today", async () => {
+    saveGoal.mockResolvedValue({ kind: "ok", data: { goal: {} } });
+    // Saved weeks ago at $170 a month; planned from today it would be $250.
+    const kept: Goal = { ...TRIP, monthlyCents: 17_000, acceptedMonthlyCents: null };
+    show({ saved: kept });
+    expect(screen.queryByRole("alert")).toBeNull();
+    submit();
+    await waitFor(() => expect(saveGoal).toHaveBeenCalledWith({ preset: "trip", name: "Trip", amountCents: 150_000, targetDate: "2027-05-26" }));
+  });
+
+  it("says nothing about a saved goal that fits, and nothing about another goal until See my plan", () => {
+    show({ saved: { ...TRIP, amountCents: 60_000, monthlyCents: 10_000, acceptedMonthlyCents: 10_000 }, setAsideCents: 10_000, month: { incomeFound: true, leftMonthlyCents: 8_000, savingsMonthlyCents: 10_000 } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    choose("Emergency fund");
+    expect(amount().value).toBe("1,240");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the server's line and reads the month again when the server refuses a goal the screen let through", async () => {
+    saveGoal.mockResolvedValue({ kind: "failed", code: "goal_does_not_fit", message: "This goal needs $250 a month. $120 fits after your bills." });
+    show({ month: { ...MONTH, leftMonthlyCents: 30_000 } });
+    typeTrip();
+    submit();
+    expect((await screen.findByRole("alert")).textContent).toBe("This goal needs $250 a month. $120 fits after your bills.");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
   });
 });

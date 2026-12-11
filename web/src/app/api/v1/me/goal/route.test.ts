@@ -8,6 +8,11 @@ vi.mock("server-only", () => ({}));
 const auth = vi.hoisted(() => ({ authenticatedStudent: vi.fn() }));
 vi.mock("@/lib/api/auth", () => auth);
 
+// The month a goal has to fit in comes from safe to spend (loadSafeToSpend):
+// null is no bank linked, a value with no plan is safe to spend v2 off.
+const money = vi.hoisted(() => ({ loadSafeToSpend: vi.fn() }));
+vi.mock("@/lib/plaid/store", () => money);
+
 import { DELETE, PUT } from "./route";
 
 type Result = { data: unknown; error: unknown };
@@ -43,12 +48,14 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   // Noon in Boston, November 26.
   vi.setSystemTime(new Date("2026-11-26T17:00:00Z"));
+  money.loadSafeToSpend.mockResolvedValue({ ok: true, value: null });
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   auth.authenticatedStudent.mockReset();
+  money.loadSafeToSpend.mockReset();
 });
 
 describe("PUT /me/goal", () => {
@@ -181,6 +188,112 @@ describe("PUT /me/goal", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     auth.authenticatedStudent.mockResolvedValue(student({ saved: { data: null, error: { code: "23514", message: "check" } } }).value);
     expect((await put(BODY)).status).toBe(503);
+  });
+});
+
+// Ben, Dec 9: "we should just not allow students to set a goal that is not
+// possible with their income." Staging, Dec 8: Trip, $1,500 by Jun 1 saved
+// over a month that left $180, and Home showed $0 a day.
+describe("PUT /me/goal, a goal must fit after the bills", () => {
+  // Safe to spend v2's month: what is left with the savings goal counted.
+  const month = (leftMonthlyCents: number, savingsMonthlyCents = 0, incomeFound = true) =>
+    money.loadSafeToSpend.mockResolvedValue({ ok: true, value: { plan: { incomeFound, leftMonthlyCents, savingsMonthlyCents } } });
+  // $1,500 by May 26 is 6 months from Nov 26: $250 a month.
+  const TRIP = { preset: "trip", amountCents: 150_000, targetDate: "2027-05-26" };
+  const error = async (response: Response) => ((await response.json()) as { error: { code: string; message: string; details?: unknown } }).error;
+
+  it("refuses a goal that needs more a month than fits, with the student's numbers, and saves nothing", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const s = student(saved());
+    auth.authenticatedStudent.mockResolvedValue(s.value);
+    month(18_000);
+    const response = await put(TRIP);
+    expect(response.status).toBe(409);
+    expect(await error(response)).toEqual({
+      code: "goal_does_not_fit",
+      message: "This goal needs $250 a month. $180 fits after your bills.",
+      details: { monthlyCents: 25_000, fitsCents: 18_000 },
+    });
+    expect(s.calls.upsert).toBeUndefined();
+  });
+
+  it("saves a goal that needs exactly what fits, and refuses one a cent over", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let s = student(saved());
+    auth.authenticatedStudent.mockResolvedValue(s.value);
+    month(25_000);
+    expect((await put(TRIP)).status).toBe(200);
+    expect(s.calls.upsert).toMatchObject({ monthly_cents: 25_000 });
+    s = student(saved());
+    auth.authenticatedStudent.mockResolvedValue(s.value);
+    month(24_999);
+    expect((await put(TRIP)).status).toBe(409);
+    expect(s.calls.upsert).toBeUndefined();
+  });
+
+  it("counts the savings goal the student has now as room, since the plan replaces it", async () => {
+    const s = student(saved());
+    auth.authenticatedStudent.mockResolvedValue(s.value);
+    month(5_000, 20_000);
+    expect((await put(TRIP)).status).toBe(200);
+  });
+
+  it("says so plainly when the bills already use all the pay", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const s = student(saved());
+    auth.authenticatedStudent.mockResolvedValue(s.value);
+    month(-12_000);
+    const response = await put(TRIP);
+    expect(response.status).toBe(409);
+    expect(await error(response)).toMatchObject({ message: "Your bills already use all your pay. Nothing is left to set aside.", details: { monthlyCents: 25_000, fitsCents: 0 } });
+    expect(s.calls.upsert).toBeUndefined();
+  });
+
+  it("does not judge when there is nothing to judge against: no bank, safe to spend v2 off, or no pay found", async () => {
+    for (const value of [null, { plan: undefined }, { plan: { incomeFound: false, leftMonthlyCents: -95_000, savingsMonthlyCents: 0 } }]) {
+      const s = student(saved());
+      auth.authenticatedStudent.mockResolvedValue(s.value);
+      money.loadSafeToSpend.mockResolvedValue({ ok: true, value });
+      expect((await put(TRIP)).status, JSON.stringify(value)).toBe(200);
+      expect(s.calls.upsert).toMatchObject({ monthly_cents: 25_000 });
+    }
+  });
+
+  it("never blocks Pay off my card, which sets nothing aside, and does not read the month for it", async () => {
+    const s = student(saved({ ...ROW, preset: "pay_off_card", name: "Pay off my card", amount_cents: 31_000, monthly_cents: 0 }));
+    auth.authenticatedStudent.mockResolvedValue(s.value);
+    month(-12_000);
+    expect((await put({ preset: "pay_off_card", amountCents: 31_000 })).status).toBe(200);
+    expect(money.loadSafeToSpend).not.toHaveBeenCalled();
+  });
+
+  it("judges the monthly amount it is about to write: the kept one for a goal saved again unchanged", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Saved weeks ago at $200 a month; planned from today it would be $250.
+    const earlier = { data: { preset: "trip", amount_cents: "150000", target_date: "2027-05-26", target_date_chosen: true, monthly_cents: "20000" }, error: null };
+    let s = student({ existing: earlier, ...saved() });
+    auth.authenticatedStudent.mockResolvedValue(s.value);
+    month(20_000);
+    expect((await put(TRIP)).status).toBe(200);
+    expect(s.calls.upsert).toMatchObject({ monthly_cents: 20_000 });
+    // The same goal once the month leaves less: refused, and the saved goal is not touched.
+    s = student({ existing: earlier, ...saved() });
+    auth.authenticatedStudent.mockResolvedValue(s.value);
+    month(-5_000, 20_000);
+    const response = await put(TRIP);
+    expect(response.status).toBe(409);
+    expect(await error(response)).toMatchObject({ details: { monthlyCents: 20_000, fitsCents: 15_000 } });
+    expect(s.calls.upsert).toBeUndefined();
+    expect(s.calls.deleted).toBeUndefined();
+  });
+
+  it("answers 503 and saves nothing when the month cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const s = student(saved());
+    auth.authenticatedStudent.mockResolvedValue(s.value);
+    money.loadSafeToSpend.mockResolvedValue({ ok: false, error: { code: "57014", message: "timeout" } });
+    expect((await put(TRIP)).status).toBe(503);
+    expect(s.calls.upsert).toBeUndefined();
   });
 });
 
