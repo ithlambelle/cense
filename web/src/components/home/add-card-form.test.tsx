@@ -23,12 +23,49 @@ afterEach(() => {
   track.mockClear();
 });
 
+// Adds a card by the name typed: when the list suggests catalog cards, it
+// says the card is not one of them first, as a student must (Dec 10).
 function addCard(name: string) {
   fireEvent.change(screen.getByLabelText("Card name"), { target: { value: name } });
+  const notListed = screen.queryByRole("button", { name: "My card isn’t listed" });
+  if (notListed) fireEvent.click(notListed);
   fireEvent.click(screen.getByRole("button", { name: "Add card" }));
 }
 
 describe("AddCardScreen", () => {
+  // Ben, Dec 10: a catalog card typed in part and saved without picking it
+  // lost its photo and rewards. The list shows each card's art and rewards,
+  // the picked card is shown as it will be added, and a name the list still
+  // matches is not saved until the student picks or says it is not listed.
+  it("shows each match's art and rewards, previews the picked card, and saves its id", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchFn);
+    const catalog = CATALOG.map((card, index) => ({ ...card, image: `/cards/${card.id}.png`, rewards: index === 0 ? "5% in rotating categories, 1% on the rest" : null }));
+    render(<AddCardScreen catalog={catalog} />);
+    fireEvent.change(screen.getByLabelText("Card name"), { target: { value: "discover student" } });
+    const list = screen.getByRole("list", { name: "Cards that match" });
+    expect(list.textContent).toContain("5% in rotating categories, 1% on the rest");
+    expect(list.querySelectorAll("img").length).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: /^Discover it Student Cash Back/ }));
+    const picked = screen.getByRole("group", { name: "Your card" });
+    expect(picked.textContent).toContain("Discover it Student Cash Back");
+    expect(picked.textContent).toContain("5% in rotating categories, 1% on the rest");
+    expect(picked.querySelector("img")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add card" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/home"));
+    expect(JSON.parse(String(fetchFn.mock.calls[0][1]?.body))).toMatchObject({ cardId: "discover-it-student-cash-back", cardName: "Discover it Student Cash Back" });
+  });
+
+  it("asks which card a name the list still matches is, instead of saving it without its photo and rewards", () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchFn);
+    render(<AddCardScreen catalog={CATALOG} />);
+    fireEvent.change(screen.getByLabelText("Card name"), { target: { value: "discover student" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add card" }));
+    expect(screen.getByText("Pick your card from the list, or tap My card isn’t listed.")).toBeTruthy();
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   it("saves the card by name as approved, then goes Home", async () => {
     const fetchFn = vi.fn<typeof fetch>(async () => Response.json({}, { status: 201 }));
     vi.stubGlobal("fetch", fetchFn);

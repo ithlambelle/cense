@@ -156,10 +156,12 @@ test("autopay on the full balance and a $100 limit: Home, Updates and Reminder s
   await page.getByRole("button", { name: "Add card", exact: true }).click();
   await page.waitForURL((url) => url.pathname !== "/home/add-card");
   await page.goto("/home");
-  // Whichever card leads, the other opens its own setup list, never /plan.
-  await expect(page.getByRole("heading", { name: "Your other cards" })).toBeVisible();
+  // Both approved cards keep their full module (Ben, Dec 10), never a row
+  // under "Your other cards"; the new one opens its own setup list, never /plan.
+  await expect(page.getByRole("heading", { name: "Your other cards" })).toHaveCount(0);
   await expect(page.locator('a[href^="/plan"]')).toHaveCount(0);
-  const listed = page.getByRole("region", { name: "Your other cards" }).getByRole("link");
+  await expect(page.getByRole("region", { name: /^Discover it Student/ })).toBeVisible();
+  const listed = page.getByRole("region", { name: "Chase Freedom Rise" }).getByRole("link", { name: "Set up your card" });
   await expect(listed).toHaveCount(1);
   const href = await listed.getAttribute("href");
   expect(href).toMatch(/^\/applications\/[0-9a-f-]{36}\/setup$/);

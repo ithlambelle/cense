@@ -62,6 +62,8 @@ test("a student links a bank, checks it, picks an emergency fund, then turning o
   for (const name of ["Older Card", "Student Cash Card"]) {
     await page.goto("/home/add-card");
     await page.getByLabel("Card name").fill(name);
+    // "Student Cash Card" reads like catalog cards: the student says it is not one.
+    if (name === "Student Cash Card") await page.getByRole("button", { name: "My card isn’t listed" }).click();
     await page.getByRole("button", { name: "Add card", exact: true }).click();
     await expect(page).toHaveURL(/\/home$/);
   }

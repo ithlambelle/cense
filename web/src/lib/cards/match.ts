@@ -4,8 +4,9 @@
 // same words, written the ways students write them.
 
 // A catalog card as matching sees it: its id and the name students know it by
-// (cardDisplayName).
-export type CatalogChoice = { id: string; name: string };
+// (cardDisplayName). Add a card also gets its art and a one-line rewards
+// summary, so a card picked from the list shows what it brings (Ben, Dec 10).
+export type CatalogChoice = { id: string; name: string; image?: string | null; rewards?: string | null };
 
 // Short names students type for a bank, as whole words, to the catalog's.
 const ALIASES: [RegExp, string][] = [

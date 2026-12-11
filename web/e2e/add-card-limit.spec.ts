@@ -11,6 +11,8 @@ for (const limit of ["$1,250.50", ""]) {
     await signUp(page, uniqueEmail("add-limit"), async () => {});
     await page.goto("/home/add-card");
     await page.getByLabel("Card name").fill("Student Cash Card");
+    // It reads like catalog cards, so the student says it is not one of them.
+    await page.getByRole("button", { name: "My card isn’t listed" }).click();
     const field = page.getByLabel("Credit limit (optional)");
     await field.fill(limit);
     await expect(field.locator("xpath=ancestor::*[contains(@class, 'ph-sensitive')]")).toHaveCount(1);
@@ -49,6 +51,8 @@ test("invalid and failed saves keep the entered limit, and Cancel returns Home",
   await signUp(page, uniqueEmail("add-limit-errors"), async () => {});
   await page.goto("/home/add-card");
   await page.getByLabel("Card name").fill("Student Cash Card");
+  // It reads like catalog cards, so the student says it is not one of them.
+  await page.getByRole("button", { name: "My card isn’t listed" }).click();
   const field = page.getByLabel("Credit limit (optional)");
   await field.fill("-500");
   await page.getByRole("button", { name: "Add card", exact: true }).click();

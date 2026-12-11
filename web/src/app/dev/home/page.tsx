@@ -17,6 +17,7 @@ export const metadata: Metadata = { title: "Home preview", robots: { index: fals
 const ALL_SIX = { under21: true, incomeBand: "under_5k", student: true, standing: "none", recentDenial: false, canDeposit: true };
 
 const SAMPLE_ID = "00000000-0000-4000-8000-000000000001";
+const SECOND_ID = "00000000-0000-4000-8000-000000000002";
 
 function app(status: Application["status"], extra: Partial<Application> = {}): Application {
   return {
@@ -110,6 +111,17 @@ export default async function HomePreviewPage({ searchParams }: { searchParams: 
     denied: homeState([app("rejected")], none, 1),
     waiting: homeState([app("rejected")], none, 1),
     approved: homeState([app("approved", { creditLimitCents: 50000 })], none, 1),
+    // Two approved cards and one applied (Ben, Dec 10): both approved cards
+    // keep their full module; only the applied one is a row.
+    two_cards: homeState(
+      [
+        app("approved", { creditLimitCents: 50000 }),
+        app("approved", { id: SECOND_ID, cardId: "chase-freedom-rise", cardName: "Chase Freedom Rise", creditLimitCents: 30000, statusUpdatedAt: "2026-11-01T00:00:00Z" }),
+        app("applied", { id: "00000000-0000-4000-8000-000000000003", cardId: "chime-card", cardName: "Chime Card", statusUpdatedAt: "2026-10-01T00:00:00Z" }),
+      ],
+      none,
+      1,
+    ),
     several: homeState(
       [
         app("rejected", { id: "00000000-0000-4000-8000-000000000002", cardName: "Capital One Platinum Secured", statusUpdatedAt: "2026-10-01T00:00:00Z" }),
@@ -127,6 +139,7 @@ export default async function HomePreviewPage({ searchParams }: { searchParams: 
       detail={Object.hasOwn(DETAILS, state) ? DETAILS[state] : null}
       celebrateId={celebrate ? SAMPLE_ID : null}
       sampleStars={sampleStars}
+      otherDetails={state === "two_cards" ? { [SECOND_ID]: { ...DETAILS.rejected, autopayStatus: "on" } } : {}}
       comingUp={state === "approved" ? sampleComingUp(bank === "1") : []}
       safeToSpend={bank === "card" ? sampleBankWithCard() : undefined}
     />

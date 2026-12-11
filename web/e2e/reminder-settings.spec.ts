@@ -171,11 +171,11 @@ test("a second approved card reaches its reminders from its own page, and Back a
   const discover = await track(page, DISCOVER);
   await track(page, CHIME);
   await page.goto("/home");
-  // Chime leads Home; Discover is under Your other cards, which opens its
+  // Chime leads Home; Discover keeps its own module below, which opens its
   // setup list, and its page is the setup list's Card details.
   await expect(page.getByRole("region", { name: CHIME.name })).toBeVisible();
   const openCardPage = async () => {
-    await page.getByRole("region", { name: "Your other cards" }).getByRole("link", { name: new RegExp(`^${DISCOVER.name}`) }).click();
+    await page.getByRole("region", { name: DISCOVER.name }).getByRole("link", { name: "Set up your card" }).click();
     await expect(page).toHaveURL(new RegExp(`/applications/${discover}/setup$`));
     await page.getByRole("tab", { name: "Card details" }).click();
     await page.getByRole("link", { name: "See the card page" }).click();
