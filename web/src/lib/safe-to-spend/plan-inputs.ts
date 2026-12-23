@@ -3,6 +3,7 @@
 // (loadSafeToSpend) and the tests check.
 import "server-only";
 
+import { countableLeftOut, NO_CORRECTIONS, type Corrections } from "@/lib/budget/corrections";
 import { detectRecurringTransactions, incomeGroups, type RecurringTransaction } from "@/lib/budget/recurring";
 
 import { isCounted, type BalanceRow } from "./compute";
@@ -203,12 +204,14 @@ export type MyTransactionRow = {
   in_spending: boolean;
 };
 
-export function monthTransactions(rows: readonly MyTransactionRow[]): MonthTransaction[] {
-  return rows.map((row) => ({
+export function monthTransactions(rows: readonly MyTransactionRow[], corrections: Corrections = NO_CORRECTIONS): MonthTransaction[] {
+  const left = countableLeftOut(rows, corrections);
+  return rows.map((row, index) => ({
     postedOn: row.posted_on,
     amountCents: Number(row.amount_cents),
     category: row.category,
     categoryDetailed: row.category_detailed,
     inSpending: row.in_spending,
+    ...(left[index] > 0 ? { leftOutCents: left[index] } : {}),
   }));
 }
