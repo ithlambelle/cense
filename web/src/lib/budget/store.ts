@@ -2,10 +2,13 @@ import "server-only";
 
 import type { Student } from "@/lib/api/auth";
 import type { Budget, LineTransactions } from "@/lib/api/budget";
+import { readCorrections } from "@/lib/plaid/corrections";
+import { monthTransactionRows } from "@/lib/plaid/pages";
 import type { StoreResult } from "@/lib/plaid/store";
 import type { BillAnswer } from "@/lib/safe-to-spend/compute";
 
 import { CATEGORY_KEYS, type DetailedTotal } from "./categories";
+import { countableLeftOut, refundedTwice, withoutLeftOut } from "./corrections";
 import { lineTransactions, type MonthTransactionRow } from "./line-transactions";
 import { buildBudgetLines, lastFullMonth, summarize, type LineKey } from "./lines";
 
@@ -28,14 +31,19 @@ export async function loadBudget(
   const { supabase, studentId } = student;
   // Three months back, so the last full month is in the window whatever the
   // database's own date is at a month's edge.
-  const [income, detailed, recent, typed] = await Promise.all([
+  const [income, detailed, recent, typed, corrected] = await Promise.all([
     supabase.rpc("income_by_month", { p_months: 3 }),
     supabase.rpc("spending_by_detailed_category", { p_month: month }),
     supabase.rpc("spending_by_category", { p_months: 3 }),
     supabase.from("budget_amounts").select("line, amount_cents").eq("student_id", studentId),
+    readCorrections(student),
   ]);
   const error = income.error ?? detailed.error ?? recent.error ?? typed.error;
   if (error) return { ok: false, error };
+  if (!corrected.ok) return corrected;
+  const { corrections } = corrected.value;
+  const rows = corrections.size > 0 ? await monthTransactionRows(student, month) : null;
+  if (rows && !rows.ok) return rows;
 
   type IncomeRow = { month: string; income_cents: number | string };
   type DetailedRow = { category: string | null; category_detailed: string | null; out_cents: number | string; in_cents: number | string };
@@ -49,6 +57,7 @@ export async function loadBudget(
     outCents: Number(row.out_cents),
     inCents: Number(row.in_cents),
   }));
+  if (rows) totals.push(...refundedTwice(rows.value as MonthTransactionRow[], corrections));
   const typedAmounts: Partial<Record<LineKey, number>> = {};
   for (const row of (typed.data ?? []) as TypedRow[]) {
     if (LINE_KEYS.has(row.line)) typedAmounts[row.line as LineKey] = Number(row.amount_cents);
@@ -88,9 +97,13 @@ export async function deleteBudgetLine(student: Student, line: LineKey): Promise
 // (my_transactions, 20261204130000_my_transactions.sql), with the student's
 // own session, so the database only ever returns their rows.
 export async function loadLineTransactions(student: Student, month: string, line: LineKey): Promise<StoreResult<LineTransactions>> {
-  const { data, error } = await student.supabase.rpc("my_transactions", { p_month: month });
+  const [{ data, error }, corrected] = await Promise.all([student.supabase.rpc("my_transactions", { p_month: month }), readCorrections(student)]);
   if (error) return { ok: false, error };
-  const transactions = lineTransactions((data ?? []) as MonthTransactionRow[], line);
+  if (!corrected.ok) return corrected;
+  // Less what the student left out, as the line's own total is.
+  const rows = (data ?? []) as MonthTransactionRow[];
+  const { corrections } = corrected.value;
+  const transactions = lineTransactions(withoutLeftOut(rows, corrections, countableLeftOut(rows, corrections)), line);
   const totalCents = transactions.reduce((sum, row) => sum + row.amountCents, 0);
   return { ok: true, value: { line, month, totalCents, transactions } };
 }

@@ -32,15 +32,17 @@ let longBills: { data: unknown; error: { code: string; message: string } | null 
 // income_answers and paycheck_answers (Dec 7): what each read answers. Left unset: no rows.
 let incomeAnswers: { data: unknown; error: { code: string; message: string } | null } = { data: null, error: null };
 let paycheckAnswers: { data: unknown; error: { code: string; message: string } | null } = { data: [], error: null };
+// transaction_corrections (Dec 23). Left unset: no rows.
+let corrections: { data: unknown; error: { code: string; message: string } | null } = { data: [], error: null };
 function student(rpc: (name: string, args?: Record<string, unknown>) => { data: unknown; error: { message: string } | null }): Student {
   const query = (table: string) => {
-    const result = table === "long_cycle_bills" ? longBills : table === "income_answers" ? incomeAnswers : table === "paycheck_answers" ? paycheckAnswers : { data: TABLES[table], error: null };
+    const result = table === "long_cycle_bills" ? longBills : table === "income_answers" ? incomeAnswers : table === "paycheck_answers" ? paycheckAnswers : table === "transaction_corrections" ? corrections : { data: TABLES[table], error: null };
     // Awaitable after .eq() too: bill_coverage is read with no .order(), and
     // without this rent never reached the planner (audit of #191).
     const chain: Record<string, unknown> = {
       select: () => chain,
       eq: () => chain,
-      order: () => Promise.resolve(result),
+      order: () => Object.assign(Promise.resolve(result), { range: () => Promise.resolve(result) }),
       maybeSingle: () => Promise.resolve(result),
       then: (resolve: (value: typeof result) => unknown, reject: (reason: unknown) => unknown) => Promise.resolve(result).then(resolve, reject),
     };
@@ -86,6 +88,50 @@ describe("loadSafeToSpend with SAFE_TO_SPEND_MODEL=v2", () => {
     longBills = { data: null, error: null };
     incomeAnswers = { data: null, error: null };
     paycheckAnswers = { data: [], error: null };
+    corrections = { data: [], error: null };
+  });
+
+  // Dec 23: what the student left out comes off what they spent, and a
+  // deposit that paid them back is never pay. Made-up rows.
+  describe("corrections", () => {
+    const today = todayDate();
+    const first = `${today.slice(0, 7)}-01`;
+    const month = [
+      { transaction_id: "dinner", posted_on: first, merchant_name: "Lucia", description: "LUCIA", amount_cents: 12_000, category: "FOOD_AND_DRINK", category_detailed: "FOOD_AND_DRINK_RESTAURANT", in_income: false, in_spending: true },
+      { transaction_id: "coffee", posted_on: first, merchant_name: "Tatte", description: "TATTE", amount_cents: 500, category: "FOOD_AND_DRINK", category_detailed: "FOOD_AND_DRINK_COFFEE", in_income: false, in_spending: true },
+    ];
+    const read = () => readSafeToSpend(student((name) => ({ data: name === "my_transactions" ? month : [], error: null })));
+
+    it("come off what was spent; the same rows without them count in full", async () => {
+      const before = await read();
+      expect(before.ok && before.value.month).toMatchObject({ month: first, cents: 12_500, parts: ["counted", "counted"], available: true });
+      corrections = { data: [{ transaction_id: "dinner", left_out_cents: "12000", for_transaction_id: null }], error: null };
+      const after = await read();
+      expect(after.ok && after.value.month).toMatchObject({ cents: 500, parts: ["left_out", "counted"] });
+    });
+
+    it("the table not applied yet: nothing left out, nothing offered, no warning", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      corrections = { data: null, error: { code: "PGRST205", message: "not found" } };
+      const loaded = await read();
+      expect(loaded.ok && loaded.value.month).toMatchObject({ cents: 12_500, available: false });
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("a failed read never raises the number: everything counts, and it is logged", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      corrections = { data: null, error: { code: "57014", message: "timeout" } };
+      const loaded = await read();
+      expect(loaded.ok && loaded.value.month).toMatchObject({ cents: 12_500, available: false });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("corrections"));
+      warn.mockRestore();
+    });
+
+    it("the month's rows never reach the browser", async () => {
+      const loaded = await loadSafeToSpend(student((name) => ({ data: name === "my_transactions" ? month : [], error: null })));
+      expect(JSON.stringify(loaded)).not.toMatch(/dinner|Lucia|transaction_id/);
+    });
   });
 
   it("a failed transactions read is income unknown with $0, not today's model", async () => {

@@ -52,7 +52,7 @@ function lastMonthDay(day: number): string {
   return new Date(Date.UTC(year, month - 2, day)).toISOString().slice(0, 10);
 }
 
-function transaction(id: string, day: number, dollars: number, primary: string, detailed: string, merchant: string | null) {
+function transaction(id: string, day: number, dollars: number, primary: string, detailed: string, merchant: string | null, name?: string) {
   return {
     transaction_id: `txn-fake-${id}`,
     account_id: "acc-checking",
@@ -61,6 +61,7 @@ function transaction(id: string, day: number, dollars: number, primary: string, 
     date: lastMonthDay(day),
     pending: false,
     merchant_name: merchant,
+    ...(name === undefined ? {} : { name }),
     personal_finance_category: { primary, detailed },
   };
 }
@@ -81,6 +82,15 @@ const FAKE_TRANSACTIONS = [
   transaction("save", 23, 100, "TRANSFER_OUT", "TRANSFER_OUT_SAVINGS", null),
 ];
 
+// transactions "payback" (Dec 23): the same month, plus a $120 dinner a friend
+// paid back by Zelle two days later, which counts as income until the student
+// says so, and a $40 move between two savings buckets.
+const PAYBACK_TRANSACTIONS = [
+  transaction("dinner", 10, 120, "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", "Lucia"),
+  transaction("friend", 12, -120, "TRANSFER_IN", "TRANSFER_IN_TRANSFER_IN_FROM_APPS", null, "ZELLE PAYMENT FROM MAYA PATEL"),
+  transaction("bucket", 13, 40, "TRANSFER_OUT", "TRANSFER_OUT_WITHDRAWAL", null, "Travel Withdrawal CASH_CATEGORY"),
+];
+
 // What the next calls answer. Reset before each test.
 // "gone": the Item was removed at Plaid (for example from my.plaid.com), so
 // every call with its token answers INVALID_ACCESS_TOKEN.
@@ -91,7 +101,7 @@ const FAKE_TRANSACTIONS = [
 export const behavior = {
   accounts: "ok" as "ok" | "login_required" | "down" | "gone",
   remove: "ok" as "ok" | "down" | "hang",
-  transactions: "ok" as "ok" | "none",
+  transactions: "ok" as "ok" | "none" | "payback",
 };
 
 // Every request the app sent: the path, the client id and secret headers, and
@@ -229,10 +239,10 @@ function answer(path: string, body: Record<string, unknown>): { status: number; 
         return plaidError(400, "INVALID_INPUT", "INVALID_ACCESS_TOKEN");
       }
       // The first sync gets the month; a sync from a cursor gets no changes.
-      const first = (typeof body.cursor !== "string" || body.cursor === "") && behavior.transactions === "ok" && !secondBankTokens.has(String(body.access_token));
+      const first = (typeof body.cursor !== "string" || body.cursor === "") && behavior.transactions !== "none" && !secondBankTokens.has(String(body.access_token));
       return {
         status: 200,
-        body: { added: first ? FAKE_TRANSACTIONS : [], modified: [], removed: [], next_cursor: first ? "fake-cursor-1" : String(body.cursor ?? ""), has_more: false, request_id: requestId() },
+        body: { added: first ? [...FAKE_TRANSACTIONS, ...(behavior.transactions === "payback" ? PAYBACK_TRANSACTIONS : [])] : [], modified: [], removed: [], next_cursor: first ? "fake-cursor-1" : String(body.cursor ?? ""), has_more: false, request_id: requestId() },
       };
     }
     case "/item/remove": {

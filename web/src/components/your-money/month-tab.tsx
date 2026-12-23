@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { LineTransactionsSheet } from "@/components/your-money/line-transactions-sheet";
+import { SpendingSheet } from "@/components/your-money/spending-sheet";
 import { amountInput, EditRow, GroupHeading, MoneyHero, MoneyTabs, TotalRow, type SharedAnswers } from "@/components/your-money/parts";
 import { track } from "@/lib/analytics";
 import type { Budget } from "@/lib/api/budget";
@@ -20,6 +21,7 @@ import { parseAmount, saveSafeToSpendAnswers } from "@/lib/api-client/safe-to-sp
 import { parseDollarsToCents } from "@/lib/budget/amount";
 import { bankMonthLine, bankNumberLabel, daysLeftLine, fromAnswersLine, monthLeftLabel, noIncomeLine, stillToSpendLabel, YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { monthName, summarize, untypedCents, withBillAmount, type BudgetLine, type BudgetLines } from "@/lib/budget/lines";
+import { SPENDING_COPY } from "@/lib/budget/spending-copy";
 import { moneyAmount } from "@/lib/money";
 import { ROUTES, signInPath } from "@/lib/routes";
 import { BILL_COPY, shortDate } from "@/lib/safe-to-spend/copy";
@@ -72,6 +74,7 @@ export function MonthTab({ budget, shared, fromPay = false, plan = null }: { bud
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [undoing, setUndoing] = useState<string | null>(null);
+  const [correcting, setCorrecting] = useState(false);
   // The line whose payments are open (D44: only behind this tap), by key.
   const [opened, setOpened] = useState<{ key: string; open: boolean } | null>(null);
 
@@ -264,6 +267,17 @@ export function MonthTab({ budget, shared, fromPay = false, plan = null }: { bud
       {group("wants", YOUR_MONEY_COPY.wants, lines.wants)}
       {group("saving", YOUR_MONEY_COPY.saving, [{ ...savingLine, label: YOUR_MONEY_COPY.setAside }])}
       {budget.hasBankData ? <p className="pt-2 text-[13px] leading-[18px] text-indigo-black/70">{bankMonthLine(month, fromPay)}</p> : null}
+      {budget.hasBankData ? (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setCorrecting(true)}
+          className="-ml-1 min-h-11 self-start rounded-sm px-1 text-body-s font-semibold text-violet hover:text-violet-hover focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {SPENDING_COPY.open}
+        </button>
+      ) : null}
+      <SpendingSheet open={correcting} month={budget.month} onClose={() => setCorrecting(false)} />
       <LineTransactionsSheet
         line={opened === null ? null : ([lines.income, ...lines.needs, ...lines.wants].find((entry) => entry.key === opened.key) ?? null)}
         open={opened?.open ?? false}
