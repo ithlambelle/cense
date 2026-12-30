@@ -4,7 +4,8 @@ import { TRACKING_PLAN_VERSION } from "@/lib/analytics-catalog";
 import { dropPennyClicks } from "@/lib/penny/no-click-trace";
 
 // PostHog settings and the privacy filter every event passes through. Kept
-// apart from instrumentation-client.ts so it can be tested.
+// apart from analytics.ts, which starts PostHog with them, so they can be
+// tested on their own.
 
 // How often the browser sends its queued events (PostHog's request queue).
 // Delete my account waits this long after pausing analytics, so everything

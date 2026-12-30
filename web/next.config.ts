@@ -37,7 +37,7 @@ const nextConfig: NextConfig = {
       ...PROXY_SKIPPED.map((source) => ({ source, headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] })),
     ];
   },
-  // PostHog through this app's own origin (src/instrumentation-client.ts sets
+  // PostHog through this app's own origin (lib/analytics-config.ts sets
   // api_host "/rx"), so ad blockers keep the funnel intact. Static assets
   // first, then everything else to the ingestion host. The path is not
   // "posthog" or "analytics" on purpose, as blockers match those. A rewrite
