@@ -910,6 +910,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/safe-to-spend/spending/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the payments behind one month's spending, what was left out, and the deposits that could have paid something back
+         * @description Opened only when the student taps Spent so far (D44). For this month the list is the one safe to spend counts, so it adds up to it. A payment is named by a server-made key, never a transaction or account id.
+         */
+        get: operations["getSpending"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/safe-to-spend/spending/{month}/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Leave out part or all of one payment: an amount, or the deposits that paid it back
+         * @description Deposits must be ones the list offered; they stop counting as income. Answers the month's list and the new safe to spend. 503 corrections_unavailable until 20261223120000_transaction_corrections.sql is applied.
+         */
+        put: operations["saveSpendingCorrection"];
+        post?: never;
+        /** Undo: count one payment in full again, and the deposits that paid it back */
+        delete: operations["undoSpendingCorrection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/budget": {
         parameters: {
             query?: never;
@@ -1467,6 +1508,44 @@ export interface components {
             expiration: string;
             /** @enum {string} */
             mode: "create" | "update";
+        };
+        Spending: {
+            /** Format: date */
+            month: string;
+            totalCents: number;
+            dailyCents: number | null;
+            refundsOverCents: number;
+            leftCents: number | null;
+            available: boolean;
+            hasBills: boolean;
+            counted: {
+                key: string;
+                /** Format: date */
+                postedOn: string;
+                name: string;
+                amountCents: number;
+                leftOutCents: number;
+                refundedCents: number;
+                corrected: boolean;
+            }[];
+            notCounted: {
+                key: string;
+                /** Format: date */
+                postedOn: string;
+                name: string;
+                amountCents: number;
+                leftOutCents: number;
+                refundedCents: number;
+                corrected: boolean;
+            }[];
+            moneyIn: {
+                key: string;
+                /** Format: date */
+                postedOn: string;
+                name: string;
+                amountCents: number;
+                likely: boolean;
+            }[];
         };
         Budget: {
             /** Format: date */
@@ -4986,6 +5065,190 @@ export interface operations {
                 };
             };
             /** @description No such answer, or no bank linked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    getSpending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Spending"];
+                };
+            };
+            /** @description Invalid month, payment or amount */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No bank linked, or the payment is gone */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    saveSpendingCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    leftOutCents: number;
+                } | {
+                    paidBackBy: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Spending"];
+                };
+            };
+            /** @description Invalid month, payment or amount */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No bank linked, or the payment is gone */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Data unavailable or safe to spend off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    undoSpendingCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Spending"];
+                };
+            };
+            /** @description Invalid month, payment or amount */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Sign-in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No bank linked, or the payment is gone */
             404: {
                 headers: {
                     [name: string]: unknown;

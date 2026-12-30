@@ -48,6 +48,7 @@ import {
   savePaycheckAnswerSchema,
   saveSafeToSpendAnswersSchema,
 } from "../src/lib/api/safe-to-spend";
+import { saveCorrectionSchema, spendingKeySchema, spendingSchema } from "../src/lib/api/spending";
 import {
   passwordCredentialsSchema,
   passwordResetRequestSchema,
@@ -521,6 +522,33 @@ registry.registerPath({
   security: [{ studentSession: [] }],
   request: { params: z.object({ key: payerKeySchema }) },
   responses: { 200: ok(answeredPaychecksSchema), 400: failure("Invalid payer key"), 404: failure("No such answer, or no bank linked"), ...safeToSpendResponses },
+});
+
+// The payments behind "Spent so far", and what the student says does not count.
+const spendingContract = registry.register("Spending", spendingSchema);
+const spendingResponses = { 200: ok(spendingContract), 400: failure("Invalid month, payment or amount"), 404: failure("No bank linked, or the payment is gone"), ...safeToSpendResponses };
+registry.registerPath({
+  method: "get", path: "/safe-to-spend/spending/{month}", operationId: "getSpending",
+  summary: "Read the payments behind one month's spending, what was left out, and the deposits that could have paid something back",
+  description: "Opened only when the student taps Spent so far (D44). For this month the list is the one safe to spend counts, so it adds up to it. A payment is named by a server-made key, never a transaction or account id.",
+  security: [{ studentSession: [] }],
+  request: { params: z.object({ month: budgetMonthSchema }) },
+  responses: spendingResponses,
+});
+registry.registerPath({
+  method: "put", path: "/safe-to-spend/spending/{month}/{key}", operationId: "saveSpendingCorrection",
+  summary: "Leave out part or all of one payment: an amount, or the deposits that paid it back",
+  description: "Deposits must be ones the list offered; they stop counting as income. Answers the month's list and the new safe to spend. 503 corrections_unavailable until 20261223120000_transaction_corrections.sql is applied.",
+  security: [{ studentSession: [] }],
+  request: { params: z.object({ month: budgetMonthSchema, key: spendingKeySchema }), body: body(saveCorrectionSchema) },
+  responses: spendingResponses,
+});
+registry.registerPath({
+  method: "delete", path: "/safe-to-spend/spending/{month}/{key}", operationId: "undoSpendingCorrection",
+  summary: "Undo: count one payment in full again, and the deposits that paid it back",
+  security: [{ studentSession: [] }],
+  request: { params: z.object({ month: budgetMonthSchema, key: spendingKeySchema }) },
+  responses: spendingResponses,
 });
 
 // Your money, This month (US-12): totals from the student's stored

@@ -26,11 +26,13 @@
 // month's pace is set from the pay found as of the 1st (Dec 7), so its row
 // names that pace, and says "your daily amount on Dec 1" when it differs from today's.
 import ChevronDown from "@gravity-ui/icons/ChevronDown";
+import ChevronRight from "@gravity-ui/icons/ChevronRight";
 import { useId, useState } from "react";
 
 import { WithCushionInfo } from "@/components/safe-to-spend/bill-cushion-info";
 import { minus, planMonthLines } from "@/components/safe-to-spend/month-lines";
 import { minusMoney, signedMoney } from "@/components/safe-to-spend/parts";
+import { SpendingSheet } from "@/components/your-money/spending-sheet";
 import { SENSITIVE } from "@/lib/analytics";
 import { YOUR_MONEY_COPY } from "@/lib/budget/copy";
 import { moneyAmount } from "@/lib/money";
@@ -72,7 +74,8 @@ export function dueBillsLine(bills: BillAnswer[], today: string): string | null 
 
 
 // strong: a running total inside a section (Spending money), set apart like a total.
-type Line = { label: string; sub?: string | null; value: string; strong?: boolean };
+// opens: the row opens the payments behind it (Spent so far, Dec 23).
+type Line = { label: string; sub?: string | null; value: string; strong?: boolean; opens?: boolean };
 type Section = { title: string; lines: Line[]; total: { label: string; value: string; sub?: string | null } };
 // pace: shown when the step from "left each month" to the number goes
 // through it: this month's spending money is made from it, or the look-ahead
@@ -162,7 +165,7 @@ function planWorking(plan: SafeToSpendPlan, bills: BillAnswer[], cardCount: numb
               value: moneyAmount(month.monthSpendingCents),
               strong: true,
             },
-            { label: PLAN_COPY.spentSoFar, value: minus(month.spentCents) },
+            { label: PLAN_COPY.spentSoFar, value: minus(month.spentCents), opens: true },
             ...(month.keptCents > 0 ? [{ label: PLAN_COPY.keptForBills, value: minus(month.keptCents) }] : []),
             ...(cushion && month.cushionCents > 0 ? [{ label: PLAN_COPY.billCushion, sub: cushionDaysLine(cushion.dailyCents, month.daysLeft), value: minus(month.cushionCents) }] : []),
           ],
@@ -223,7 +226,7 @@ function monthChangeRows(plan: SafeToSpendPlan, month: NonNullable<SafeToSpendPl
 
 // A titled part of the working (this month, or the cash side): its rows and
 // the total under a rule.
-function SectionRows({ section }: { section: Section }) {
+function SectionRows({ section, onOpen }: { section: Section; onOpen: () => void }) {
   return (
     <>
       <li className="mt-1 border-t border-white/25 pt-2 pb-1 font-semibold">
@@ -234,10 +237,23 @@ function SectionRows({ section }: { section: Section }) {
           key={`${section.title}-${index}-${line.label}`}
           className={cn("flex items-baseline justify-between gap-3", line.strong ? "mt-1 border-t border-white/25 pt-2 pb-1 font-semibold" : "py-1")}
         >
-          <span className="flex min-w-0 flex-col">
-            <span>{line.label}</span>
-            {line.sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>{line.sub}</span> : null}
-          </span>
+          {line.opens ? (
+            // 44px to tap, in the space of a row.
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={onOpen}
+              className="-my-2.5 -ml-1 flex min-h-11 min-w-0 items-center gap-1 rounded-sm px-1 font-semibold text-white hover:text-light-blue focus-visible:outline-2 focus-visible:outline-off-white"
+            >
+              {line.label}
+              <ChevronRight aria-hidden="true" width={14} height={14} className="shrink-0" />
+            </button>
+          ) : (
+            <span className="flex min-w-0 flex-col">
+              <span>{line.label}</span>
+              {line.sub ? <span className={cn(SENSITIVE, "text-[13px] leading-[18px] text-white/75")}>{line.sub}</span> : null}
+            </span>
+          )}
           <span className={cn(SENSITIVE, "shrink-0 tabular-nums")}>{line.value}</span>
         </li>
       ))}
@@ -279,6 +295,7 @@ export function HowItAddsUp({
   // Open on arrival when the number is $0; the student can still close it.
   const [open, setOpen] = useState(openAtZero && working.daily.cents === 0);
   const lines = working.lines;
+  const [spending, setSpending] = useState(false);
   return (
     // Above Home's card link, so a tap here opens the working, not Your money.
     <div className="relative z-10 -mx-1 mt-2">
@@ -342,7 +359,7 @@ export function HowItAddsUp({
           ) : null}
           {[working.month, working.lookAhead].map((section) =>
             section ? (
-              <SectionRows key={section.title} section={section} />
+              <SectionRows key={section.title} section={section} onOpen={() => setSpending(true)} />
             ) : null,
           )}
           <li className="flex items-baseline justify-between gap-3 py-1">
@@ -367,6 +384,7 @@ export function HowItAddsUp({
           </ul>
         ) : null}
       </div>
+      {plan?.rollover ? <SpendingSheet open={spending} month={`${plan.today.slice(0, 7)}-01`} onClose={() => setSpending(false)} /> : null}
     </div>
   );
 }

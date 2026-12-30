@@ -22,6 +22,7 @@
 import "server-only";
 
 import type { Student } from "@/lib/api/auth";
+import { isBucketMove } from "@/lib/budget/bucket-move";
 import type { RecurringTransaction } from "@/lib/budget/recurring";
 import type { MyTransactionRow } from "@/lib/safe-to-spend/plan-inputs";
 
@@ -78,6 +79,11 @@ export async function readAllPages<T>(page: (from: number, to: number) => Page<T
 
 type RecentRow = Omit<RecurringTransaction, "amount_cents"> & { amount_cents: number | string };
 
+// Each row once, amounts as numbers, moves between savings buckets left out
+// (Dec 23): they are never pay or a bill.
+const recentRows = (rows: readonly RecentRow[]): RecurringTransaction[] =>
+  once(rows).filter((row) => !isBucketMove(row.description)).map((row) => ({ ...row, amount_cents: Number(row.amount_cents) }));
+
 // The student's own transactions from the last p_days, in the detector's
 // shape, newest first. By keyset, 1,000 a page, up to RECENT_MAX_PAGES; until
 // that function is applied, by offset from my_recent_transactions(), as
@@ -101,7 +107,7 @@ export async function recentTransactions(student: Student, days: number): Promis
       break;
     }
   }
-  return { ok: true, value: once(rows).map((row) => ({ ...row, amount_cents: Number(row.amount_cents) })), partial };
+  return { ok: true, value: recentRows(rows), partial };
 }
 
 async function oldRecentTransactions(student: Student, days: number): Promise<Read<RecurringTransaction[]>> {
@@ -110,7 +116,7 @@ async function oldRecentTransactions(student: Student, days: number): Promise<Re
     OLD_RECENT_CAP,
   );
   if (!read.ok) return read;
-  return { ok: true, value: read.value.map((row) => ({ ...row, amount_cents: Number(row.amount_cents) })), partial: read.partial };
+  return { ok: true, value: recentRows(read.value), partial: read.partial };
 }
 
 // This month's posted transactions by This month's rule (my_transactions(),

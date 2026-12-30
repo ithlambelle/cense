@@ -1602,6 +1602,132 @@ components:
         - expiration
         - mode
       additionalProperties: false
+    Spending:
+      type: object
+      properties:
+        month:
+          type: string
+          format: date
+        totalCents:
+          type: integer
+          minimum: 0
+        dailyCents:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+        refundsOverCents:
+          type: integer
+          minimum: 0
+        leftCents:
+          type:
+            - integer
+            - "null"
+        available:
+          type: boolean
+        hasBills:
+          type: boolean
+        counted:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+              postedOn:
+                type: string
+                format: date
+              name:
+                type: string
+              amountCents:
+                type: integer
+              leftOutCents:
+                type: integer
+                minimum: 0
+              refundedCents:
+                type: integer
+                minimum: 0
+              corrected:
+                type: boolean
+            required:
+              - key
+              - postedOn
+              - name
+              - amountCents
+              - leftOutCents
+              - refundedCents
+              - corrected
+            additionalProperties: false
+        notCounted:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+              postedOn:
+                type: string
+                format: date
+              name:
+                type: string
+              amountCents:
+                type: integer
+              leftOutCents:
+                type: integer
+                minimum: 0
+              refundedCents:
+                type: integer
+                minimum: 0
+              corrected:
+                type: boolean
+            required:
+              - key
+              - postedOn
+              - name
+              - amountCents
+              - leftOutCents
+              - refundedCents
+              - corrected
+            additionalProperties: false
+        moneyIn:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+              postedOn:
+                type: string
+                format: date
+              name:
+                type: string
+              amountCents:
+                type: integer
+                minimum: 1
+              likely:
+                type: boolean
+            required:
+              - key
+              - postedOn
+              - name
+              - amountCents
+              - likely
+            additionalProperties: false
+      required:
+        - month
+        - totalCents
+        - dailyCents
+        - refundsOverCents
+        - leftCents
+        - available
+        - hasBills
+        - counted
+        - notCounted
+        - moneyIn
+      additionalProperties: false
     Budget:
       type: object
       properties:
@@ -4943,6 +5069,186 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "404":
           description: No such answer, or no bank linked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /safe-to-spend/spending/{month}:
+    get:
+      operationId: getSpending
+      summary: Read the payments behind one month's spending, what was left out, and
+        the deposits that could have paid something back
+      description: Opened only when the student taps Spent so far (D44). For this
+        month the list is the one safe to spend counts, so it adds up to it. A
+        payment is named by a server-made key, never a transaction or account
+        id.
+      security:
+        - studentSession: []
+      parameters:
+        - schema:
+            type: string
+            format: date
+          required: true
+          name: month
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spending"
+        "400":
+          description: Invalid month, payment or amount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked, or the payment is gone
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /safe-to-spend/spending/{month}/{key}:
+    put:
+      operationId: saveSpendingCorrection
+      summary: "Leave out part or all of one payment: an amount, or the deposits that
+        paid it back"
+      description: Deposits must be ones the list offered; they stop counting as
+        income. Answers the month's list and the new safe to spend. 503
+        corrections_unavailable until 20261223120000_transaction_corrections.sql
+        is applied.
+      security:
+        - studentSession: []
+      parameters:
+        - schema:
+            type: string
+            format: date
+          required: true
+          name: month
+          in: path
+        - schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          required: true
+          name: key
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - type: object
+                  properties:
+                    leftOutCents:
+                      type: integer
+                      minimum: 1
+                      maximum: 1000000000
+                  required:
+                    - leftOutCents
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    paidBackBy:
+                      type: array
+                      items:
+                        type: string
+                        pattern: ^[0-9a-f]{64}$
+                      minItems: 1
+                      maxItems: 10
+                  required:
+                    - paidBackBy
+                  additionalProperties: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spending"
+        "400":
+          description: Invalid month, payment or amount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked, or the payment is gone
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Data unavailable or safe to spend off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    delete:
+      operationId: undoSpendingCorrection
+      summary: "Undo: count one payment in full again, and the deposits that paid it
+        back"
+      security:
+        - studentSession: []
+      parameters:
+        - schema:
+            type: string
+            format: date
+          required: true
+          name: month
+          in: path
+        - schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+          required: true
+          name: key
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spending"
+        "400":
+          description: Invalid month, payment or amount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: No bank linked, or the payment is gone
           content:
             application/json:
               schema:

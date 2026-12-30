@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import type { DetailedTotal } from "./categories";
+import { censeCategory, type CategoryKey, type DetailedTotal } from "./categories";
 import { lineTransactions, transactionName, type MonthTransactionRow } from "./line-transactions";
 import { buildBudgetLines } from "./lines";
 import { loadLineTransactions } from "./store";
@@ -111,10 +111,17 @@ describe("lineTransactions", () => {
   });
 });
 
+// transaction_corrections as the student reads it.
+const corrected = (rows: unknown[]) => () => {
+  const chain = { select: () => chain, eq: () => chain, order: () => chain, range: () => Promise.resolve({ data: rows, error: null }) };
+  return chain;
+};
+const lineOf = (row: (typeof ROWS)[number]) => censeCategory(row.category, row.category_detailed) as CategoryKey;
+
 describe("loadLineTransactions", () => {
   it("reads the month with the student's own session and totals the line", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: ROWS, error: null });
-    const student = { supabase: { rpc }, studentId: "s1", email: null } as never;
+    const student = { supabase: { rpc, from: corrected([]) }, studentId: "s1", email: null } as never;
     const read = await loadLineTransactions(student, "2026-11-01", "income");
     expect(rpc).toHaveBeenCalledWith("my_transactions", { p_month: "2026-11-01" });
     expect(read).toEqual({ ok: true, value: { line: "income", month: "2026-11-01", totalCents: 174000, transactions: lineTransactions(ROWS, "income") } });
@@ -122,7 +129,16 @@ describe("loadLineTransactions", () => {
 
   it("passes a database error on", async () => {
     const error = { code: "PGRST202", message: "not found" };
-    const student = { supabase: { rpc: vi.fn().mockResolvedValue({ data: null, error }) }, studentId: "s1", email: null } as never;
+    const student = { supabase: { rpc: vi.fn().mockResolvedValue({ data: null, error }), from: corrected([]) }, studentId: "s1", email: null } as never;
     expect(await loadLineTransactions(student, "2026-11-01", "income")).toEqual({ ok: false, error });
+  });
+
+  it("takes off what the student left out, as the line's own total does (Dec 23)", async () => {
+    const spent = ROWS.find((row) => row.in_spending && Number(row.amount_cents) > 100)!;
+    const line = lineOf(spent);
+    const student = (rows: unknown[]) => ({ supabase: { rpc: vi.fn().mockResolvedValue({ data: ROWS, error: null }), from: corrected(rows) }, studentId: "s1", email: null }) as never;
+    const before = await loadLineTransactions(student([]), "2026-11-01", line);
+    const after = await loadLineTransactions(student([{ transaction_id: spent.transaction_id, left_out_cents: 100, for_transaction_id: null }]), "2026-11-01", line);
+    expect(before.ok && after.ok && before.value.totalCents - after.value.totalCents).toBe(100);
   });
 });

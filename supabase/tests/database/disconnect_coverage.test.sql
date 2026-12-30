@@ -34,6 +34,7 @@ insert into disconnect_inventory values
   ('public.long_cycle_bills', 'bank', 'bills every few months read from the transactions; cascades from bank_links, cleared when any one bank goes (20261207120000)'),
   ('public.income_answers', 'bank', 'the least the student makes a month, asked from the bank''s money in; cascades from bank_links (20261207130000)'),
   ('public.paycheck_answers', 'bank', 'answers about payers the bank showed; cascades from bank_links, and from its own bank_items row (20261207130000)'),
+  ('public.transaction_corrections', 'bank', 'what the student said is not spending; cascades from plaid.transactions (20261223120000)'),
   ('plaid.account_cleanup', 'kept', 'the queue that finishes a removal at Plaid; it must outlive the link'),
   ('public.card_applications', 'kept', 'the student''s cards; statement and due days filled in from the bank stay (Data Policy section 8)'),
   ('public.profiles', 'kept', 'account settings, not bank data'),
@@ -78,6 +79,9 @@ insert into public.bank_links (student_id) values
 insert into plaid.transactions (student_id, item_id, transaction_id, account_id, posted_on, amount_cents, pending) values
   ('f0000000-0000-4000-8000-000000000001', 'item-disconnect-ana', 'disconnect-a-1', 'acc', current_date, 1200, false),
   ('f0000000-0000-4000-8000-000000000002', 'item-disconnect-ben', 'disconnect-b-1', 'acc', current_date, 3400, false);
+insert into public.transaction_corrections (student_id, transaction_id, left_out_cents) values
+  ('f0000000-0000-4000-8000-000000000001', 'disconnect-a-1', 600),
+  ('f0000000-0000-4000-8000-000000000002', 'disconnect-b-1', 3400);
 insert into public.bank_items (student_id, item_id, institution_name) values
   ('f0000000-0000-4000-8000-000000000001', 'item-disconnect-ana', 'First Platypus Bank'),
   ('f0000000-0000-4000-8000-000000000002', 'item-disconnect-ben', 'First Platypus Bank');

@@ -14,14 +14,17 @@ import {
   type BillCoverageRow,
   type SafeToSpend,
 } from "@/lib/api/safe-to-spend";
+import { NO_CORRECTIONS, withoutLeftOut } from "@/lib/budget/corrections";
+import type { MonthTransactionRow } from "@/lib/budget/line-transactions";
 import { addDays } from "@/lib/reminders/schedule";
 import type { BalanceRow, BillAnswer } from "@/lib/safe-to-spend/compute";
 import { safeToSpendModel } from "@/lib/safe-to-spend/model";
-import { NEED_LINES, spentThisMonth, type FoundBill, type IncomeStream, type LongBill, type Payment, type TypedAmounts } from "@/lib/safe-to-spend/plan";
+import { NEED_LINES, monthSpending, type FoundBill, type IncomeStream, type LongBill, type Payment, type TypedAmounts } from "@/lib/safe-to-spend/plan";
 import { answeredIncome, countedAccountIds, incomeFromTransactions, monthIncomeFromTransactions, monthTransactions, withCountedFrom, type AnsweredPayer, type IncomeQuestions } from "@/lib/safe-to-spend/plan-inputs";
 import { createServiceClient } from "@/lib/supabase/service";
 
 import type { PlaidConfig } from "./config";
+import { readCorrections, type MonthRead } from "./corrections";
 import { readIncomeAnswers } from "./income-answers";
 import { readLongBills } from "./long-bills";
 import { monthTransactionRows, recentTransactions } from "./pages";
@@ -50,8 +53,9 @@ export async function loadSafeToSpend(student: Student): Promise<StoreResult<Saf
 // reading, and the bank the payer asked about now is paid into (bankId:
 // bank_items.id, from the account its pay lands in; null when it cannot be
 // told, an account saved before account ids were kept, unless the student
-// has one bank).
-export type SafeToSpendRead = { safeToSpend: SafeToSpend | null; answered: (AnsweredPayer & { bankId: string | null })[]; askedBankId: string | null };
+// has one bank). month: this month's payments and what each is to its
+// spending (Dec 23); null when they were not read.
+export type SafeToSpendRead = { safeToSpend: SafeToSpend | null; answered: (AnsweredPayer & { bankId: string | null })[]; askedBankId: string | null; month: MonthRead | null };
 
 export async function readSafeToSpend(student: Student): Promise<StoreResult<SafeToSpendRead>> {
   const { supabase, studentId } = student;
@@ -64,14 +68,14 @@ export async function readSafeToSpend(student: Student): Promise<StoreResult<Saf
   const error = link.error ?? banks.error ?? accounts.error ?? coverage.error;
   if (error) return { ok: false, error };
   const bankRows = (banks.data ?? []) as BankItemRow[];
-  if (!link.data || bankRows.length === 0) return { ok: true, value: { safeToSpend: null, answered: [], askedBankId: null } };
+  if (!link.data || bankRows.length === 0) return { ok: true, value: { safeToSpend: null, answered: [], askedBankId: null, month: null } };
   const linkRow = link.data as BankLinkRow;
   const accountRows = (accounts.data ?? []) as BankAccountRow[];
   const coverageRows = (coverage.data ?? []) as BillCoverageRow[];
   const today = todayDate();
   const v1 = safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today);
-  if (safeToSpendModel() !== "v2" || !v1.answered) return { ok: true, value: { safeToSpend: v1, answered: [], askedBankId: null } };
-  const { questions, answered, askedAccountId, ...v2 } = await planInputs(student, today, v1.bills, countedAccountIds(v1.accounts));
+  if (safeToSpendModel() !== "v2" || !v1.answered) return { ok: true, value: { safeToSpend: v1, answered: [], askedBankId: null, month: null } };
+  const { questions, answered, askedAccountId, month, ...v2 } = await planInputs(student, today, v1.bills, countedAccountIds(v1.accounts));
   const value = safeToSpendFromRows(linkRow, bankRows, accountRows, coverageRows, today, v2);
   const bankOf = (accountId: string | null) => (accountId === null ? null : (value.accounts.find((account) => account.accountId === accountId)?.bankId ?? null)) ?? (value.banks.length === 1 ? value.banks[0].id : null);
   return {
@@ -80,6 +84,7 @@ export async function readSafeToSpend(student: Student): Promise<StoreResult<Saf
       safeToSpend: questions ? { ...value, income: questions } : value,
       answered: answered.map((payer) => ({ ...payer, bankId: bankOf(payer.accountId) })),
       askedBankId: questions?.paycheckQuestion ? bankOf(askedAccountId) : null,
+      month,
     },
   };
 }
@@ -122,14 +127,19 @@ async function planInputs(
   questions: IncomeQuestions | null;
   answered: AnsweredPayer[];
   askedAccountId: string | null;
+  month: MonthRead | null;
 }> {
-  const [rows, month, long, answers, typedRows] = await Promise.all([
+  const [rows, month, long, answers, typedRows, corrected] = await Promise.all([
     recentTransactions(student, V2_READ_DAYS + Number(today.slice(8)) - 1),
     monthTransactionRows(student, `${today.slice(0, 7)}-01`),
     readLongBills(student),
     readIncomeAnswers(student),
     student.supabase.from("budget_amounts").select("line, amount_cents, updated_at").eq("student_id", student.studentId),
+    readCorrections(student),
   ]);
+  // What the student left out (Dec 23). Not read: nothing is, the lower number.
+  if (!corrected.ok) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "corrections" }));
+  const { corrections, available } = corrected.ok ? corrected.value : { corrections: NO_CORRECTIONS, available: false };
   // A failed read of the typed numbers leaves them out: the bank's, as before.
   if (typedRows.error) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_failed", read: "budget_amounts" }));
   const typed = typedAmounts((typedRows.error ? [] : (typedRows.data ?? [])) as TypedRow[]);
@@ -144,18 +154,22 @@ async function planInputs(
   // This month's spending cut at the page cap would be too little spent: not read, so the pace (Dec 8).
   if (month.ok && month.partial) console.warn(JSON.stringify({ event: "safe_to_spend_v2_read_partial", read: "month" }));
   const monthRead = month.ok && !month.partial;
+  // A deposit that paid the student back is never pay. Payments keep their
+  // full amount here: a bill is paid whoever chipped in after.
+  const allRows = rows.ok ? rows.value.flatMap((row) => (row.amount_cents < 0 ? withoutLeftOut([row], corrections) : [row])) : [];
   // Today's reading sees the last V2_READ_DAYS only, as before.
-  const recent = rows.ok ? rows.value.filter((row) => row.posted_on >= addDays(today, -V2_READ_DAYS)) : [];
+  const recent = rows.ok ? allRows.filter((row) => row.posted_on >= addDays(today, -V2_READ_DAYS)) : [];
   const read = rows.ok ? incomeFromTransactions(recent, today, countedAccounts) : { income: [], foundBills: [], payments: [], incomeRead: "failed" as const };
   const answered = answeredIncome(recent, today, read, answers.ok ? answers.value : null, countedAccounts);
   // A payer the student said No to never sets this month's pace either.
-  const monthIncome = rows.ok ? monthIncomeFromTransactions(rows.value, today, V2_READ_DAYS, countedAccounts).filter((stream) => !(stream.key && answered.rejected.has(stream.key))) : [];
+  const monthIncome = rows.ok ? monthIncomeFromTransactions(allRows, today, V2_READ_DAYS, countedAccounts).filter((stream) => !(stream.key && answered.rejected.has(stream.key))) : [];
+  const spending = monthRead ? monthSpending(monthTransactions(month.value, corrections), bills, read.foundBills, longBills) : null;
   return {
     ...read,
     // Pay not found as of the 1st counts in this month's pace from the day it
     // was counted (Dec 8: a Yes, or the detector finding a new job).
     income: withCountedFrom(answered.income, monthIncome, recent, today, answers.ok ? answers.value.answeredOn : undefined, countedAccounts),
-    spentThisMonthCents: monthRead ? spentThisMonth(monthTransactions(month.value), bills, read.foundBills, longBills) : null,
+    spentThisMonthCents: spending?.cents ?? null,
     monthIncome,
     longBills,
     // Only while money with no schedule still comes in, at most its average now (Dec 8).
@@ -164,6 +178,7 @@ async function planInputs(
     questions: answered.questions,
     answered: answered.answered,
     askedAccountId: answered.askedAccountId,
+    month: monthRead && spending ? { month: `${today.slice(0, 7)}-01`, rows: month.value as MonthTransactionRow[], ...spending, corrections, available } : null,
   };
 }
 

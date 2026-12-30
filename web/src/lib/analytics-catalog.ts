@@ -26,7 +26,7 @@ import { PAYCHECK_ANSWERS } from "./safe-to-spend/income-questions";
 // reminder job, an email's unsubscribe link).
 
 // Bump when an event or property is added, changed or removed.
-export const TRACKING_PLAN_VERSION = 10;
+export const TRACKING_PLAN_VERSION = 11;
 
 const cardId = z.string().regex(/^[a-z0-9-]{1,100}$/);
 const fitTier = z.enum(["likely_fit", "stretch", "not_yet"]);
@@ -236,6 +236,13 @@ export const EVENTS = {
       tab: z.enum(["today", "this_month"]),
       line: z.enum(["bill", "set_aside", "income", "need", "want"]),
     }),
+  },
+  spending_corrected: {
+    question: "US-14: do students tell us what wasn't really spending, and which way: a deposit paid them back, an amount they typed, not spending at all, or an undo? Never the payment, the payer or an amount.",
+    owner: "Ben",
+    addedIn: 11,
+    ledger: "transaction_corrections",
+    properties: z.strictObject({ how: z.enum(["paid_back", "typed", "not_spending", "undo"]) }),
   },
   goal_saved: {
     question: "US-17: after Looks right, do students pick a goal, which one, and do they keep the amount Cense suggested? Never the amount or the name.",

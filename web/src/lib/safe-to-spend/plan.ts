@@ -634,7 +634,14 @@ export type Payment = {
 
 // One of this month's posted transactions, as my_transactions() reads it
 // (in_spending is This month's rule, plaid.is_spending).
-export type MonthTransaction = Payment & { inSpending: boolean };
+// leftOutCents: how much of it the student said does not count (Dec 23,
+// lib/budget/corrections.ts): someone paid them back, or it was not spending.
+export type MonthTransaction = Payment & { inSpending: boolean; leftOutCents?: number };
+
+// What each of the month's rows is to this month's spending: counted (less
+// what was left out), left_out (all of it, by the student), bill (it paid a
+// bill the pace already budgets), or none (never spending).
+export type SpendingPart = "counted" | "left_out" | "bill" | "none";
 
 // A payment sent by transfer (Zelle, Venmo, a bank transfer) is a bill the
 // student pays when its amount is within 10% of the bill and it went out
@@ -747,18 +754,32 @@ function paymentFor(rows: readonly Payment[], open: readonly number[], amountCen
 // share, from 10 days before its due date or last payment to 5 after): the
 // pace already budgets them.
 export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAnswer[], found: readonly FoundBill[] = [], long: readonly LongBill[] = []): number {
+  return monthSpending(rows, bills, found, long).cents;
+}
+
+// The same, with what each row (in the order given) is to it, so the list
+// behind the number is the number's own. A payment is matched to a bill at its
+// full amount, never at what is left of it: half of a $1,200 ski house a
+// friend paid back is not the student's $600 rent (review, Dec 23). So $1,200
+// of rent a roommate paid half of counts $600 too much, never too little,
+// until the student leaves it all out.
+export function monthSpending(rows: readonly MonthTransaction[], bills: BillAnswer[], found: readonly FoundBill[] = [], long: readonly LongBill[] = []): { cents: number; parts: SpendingPart[] } {
   const covered = coverFoundBills(found, bills);
   const paid = covered.bills.filter(pays);
   const billCategories = new Set(paid.flatMap((answer) => BILL_CATEGORIES[answer.bill]));
   const foundOpen = covered.open;
   const longOpen = long.filter((bill) => Number.isSafeInteger(bill.amountCents) && bill.amountCents > 0);
-  const sorted = [...rows].sort((a, b) => a.postedOn.localeCompare(b.postedOn));
+  const order = rows.map((_, index) => index).sort((a, b) => rows[a].postedOn.localeCompare(rows[b].postedOn));
+  const sorted = order.map((index) => rows[index]);
+  const leftOut = (row: MonthTransaction) => (row.amountCents > 0 ? Math.min(row.leftOutCents ?? 0, row.amountCents) : 0);
+  const net = sorted.map((row) => ({ ...row, amountCents: row.amountCents - leftOut(row) }));
+  const parts: SpendingPart[] = rows.map(() => "none");
   const billPayments = new Set<number>();
   if (sorted.length > 0) {
     const from = addDays(sorted[0].postedOn, -BILL_MATCH_DAYS);
     const through = addDays(sorted[sorted.length - 1].postedOn, RENT_EARLY_DAYS);
     const transfers = sorted.flatMap((row, i) =>
-      row.inSpending && row.category === "TRANSFER_OUT" && row.amountCents > 0 && !(row.categoryDetailed !== null && billCategories.has(row.categoryDetailed)) ? [i] : [],
+      row.inSpending && row.category === "TRANSFER_OUT" && net[i].amountCents > 0 && !(row.categoryDetailed !== null && billCategories.has(row.categoryDetailed)) ? [i] : [],
     );
     for (const answer of paid) {
       const dueDay = dueDayOf(answer);
@@ -771,15 +792,24 @@ export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAns
   }
   const byCategory = new Map<CategoryKey, number>();
   for (const [i, row] of sorted.entries()) {
-    if (!row.inSpending || billPayments.has(i)) continue;
+    if (!row.inSpending) continue;
     const key = censeCategory(row.category, row.categoryDetailed);
     if (key === null) continue;
-    if (row.categoryDetailed !== null && billCategories.has(row.categoryDetailed)) continue;
+    if (billPayments.has(i) || (row.categoryDetailed !== null && billCategories.has(row.categoryDetailed))) {
+      parts[order[i]] = "bill";
+      continue;
+    }
+    const netCents = net[i].amountCents;
+    if (row.amountCents > 0 && netCents === 0) {
+      parts[order[i]] = "left_out";
+      continue;
+    }
     if (row.amountCents > 0) {
       const match = foundOpen.findIndex((bill) =>
         Math.abs(row.amountCents - bill.amountCents) <= bill.amountCents * BILL_MATCH_SHARE && nearDueDay(row.postedOn, ymd(bill.nextDate)[2], BILL_MATCH_DAYS));
       if (match !== -1) {
         foundOpen.splice(match, 1);
+        parts[order[i]] = "bill";
         continue;
       }
       const longMatch = longOpen.findIndex((bill) =>
@@ -787,14 +817,16 @@ export function spentThisMonth(rows: readonly MonthTransaction[], bills: BillAns
         [bill.nextDue, bill.lastSeen].some((date) => row.postedOn >= addDays(date, -RENT_EARLY_DAYS) && row.postedOn <= addDays(date, BILL_MATCH_DAYS)));
       if (longMatch !== -1) {
         longOpen.splice(longMatch, 1);
+        parts[order[i]] = "bill";
         continue;
       }
     }
     // Money in counts as a refund only under a category (D35, D37).
     if (row.amountCents < 0 && row.category === null) continue;
-    byCategory.set(key, (byCategory.get(key) ?? 0) + row.amountCents);
+    parts[order[i]] = "counted";
+    byCategory.set(key, (byCategory.get(key) ?? 0) + netCents);
   }
-  return [...byCategory.values()].reduce((sum, cents) => sum + Math.max(0, cents), 0);
+  return { cents: [...byCategory.values()].reduce((sum, cents) => sum + Math.max(0, cents), 0), parts };
 }
 
 // A bill already paid is not kept back again: a payment posted on its due

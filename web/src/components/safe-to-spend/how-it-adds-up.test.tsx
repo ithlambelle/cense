@@ -44,7 +44,7 @@ function cents(text: string): number {
 function amounts() {
   const list = within(screen.getByRole("list", { name: "How it adds up" }));
   return list.getAllByRole("listitem").map((item) => {
-    const spans = item.querySelectorAll(":scope > span");
+    const spans = item.querySelectorAll(":scope > span, :scope > button");
     return { label: spans[0].textContent!.trim(), value: spans[spans.length - 1].textContent!.trim() };
   });
 }
