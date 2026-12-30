@@ -2,8 +2,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+// One router for every render, as Next's is. A new one each time ran the read
+// again after a test had ended, which failed at random (Dec 30).
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const router = { refresh };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const client = vi.hoisted(() => ({ refreshBank: vi.fn() }));
 vi.mock("@/lib/api-client/safe-to-spend", () => client);
@@ -41,5 +44,6 @@ describe("RefreshWhenStale", () => {
     render(<RefreshWhenStale refreshedAt={HOURS_AGO} />);
     expect(await screen.findByText(/Couldn’t update/)).toBeTruthy();
     expect(refresh).not.toHaveBeenCalled();
+    expect(client.refreshBank).toHaveBeenCalledTimes(1);
   });
 });

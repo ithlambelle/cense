@@ -324,13 +324,14 @@ function Correct({
       }}
     >
       <div className="-mt-3 flex items-center justify-between gap-3">
-        <p className="text-body-m text-indigo-black/70">
-          <span className={cn(SENSITIVE, "tabular-nums")}>{moneyAmount(item.amountCents)}</span> on {shortDate(item.postedOn)}
-        </p>
-        <button ref={back} type="button" aria-disabled={pending || undefined} onClick={onBack} className="-mr-1 flex min-h-11 shrink-0 items-center gap-1 rounded-sm px-1 text-body-s font-semibold text-violet hover:text-violet-hover focus-visible:outline-2 focus-visible:outline-ring">
+        {/* On the left: under the X, a tap that lands low went back instead of closing (Dec 30). */}
+        <button ref={back} type="button" aria-disabled={pending || undefined} onClick={onBack} className="-ml-1 flex min-h-11 shrink-0 items-center gap-1 rounded-sm px-1 text-body-s font-semibold text-violet hover:text-violet-hover focus-visible:outline-2 focus-visible:outline-ring">
           <ChevronLeft aria-hidden="true" width={14} height={14} />
           {SPENDING_COPY.back}
         </button>
+        <p className="text-body-m text-indigo-black/70">
+          <span className={cn(SENSITIVE, "tabular-nums")}>{moneyAmount(item.amountCents)}</span> on {shortDate(item.postedOn)}
+        </p>
       </div>
 
       {item.corrected ? (

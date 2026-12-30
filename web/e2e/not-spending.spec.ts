@@ -111,3 +111,43 @@ test("one student can never see or change another's payment", async ({ page, bro
   const still = await (await page.request.get(`/api/v1/safe-to-spend/spending/${MONTH}`)).json();
   expect(still.totalCents).toBe(mine.totalCents);
 });
+
+// Ben, Dec 30: opened from the end of the page on a phone, the list could not
+// be closed. A real phone's own browser is not here, so this holds the ways
+// out: the X, a tap outside and a swipe down, from the list and a payment.
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true });
+
+  test("the list closes with the X, a tap outside and a swipe down, and never moves the page", async ({ page }) => {
+    await linked(page, "close-list");
+    const touch = await page.context().newCDPSession(page);
+    async function swipeDown(x: number, from: number, to: number) {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: from }] });
+      for (let step = 1; step <= 8; step += 1) {
+        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: from + ((to - from) * step) / 8 }] });
+      }
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+
+    const list = await openList(page);
+    const at = await page.evaluate(() => window.scrollY);
+    await list.getByRole("button", { name: "Close" }).tap();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    const reopen = async () => {
+      await page.getByRole("button", { name: "Not all spending? Fix it" }).tap();
+      await expect(list.getByRole("button", { name: /Lucia/ })).toBeVisible();
+    };
+    await reopen();
+    await page.touchscreen.tap(195, 10);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await reopen();
+    await list.getByRole("button", { name: /Lucia/ }).tap();
+    const payment = page.getByRole("dialog", { name: "Lucia" });
+    const title = (await payment.getByRole("heading", { name: "Lucia" }).boundingBox())!;
+    await swipeDown(title.x + 10, title.y + 10, title.y + 500);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(at);
+  });
+});
