@@ -60,7 +60,9 @@ select set_eq(
   array['remind_statement_closing', 'remind_payment_due', 'remind_check_autopay', 'reminders_unsubscribed_at',
         'analytics_opted_out_at', 'welcomed_at', 'budget_checked_at',
         -- 20261126160000_application_check_ins.sql: the Application updates switch
-        'remind_application_updates'],
+        'remind_application_updates',
+        -- 20261209120000_next_step_emails.sql: the Your next step switch
+        'remind_next_steps'],
   'and otherwise only the reminder settings, the Analytics switch and the budget check (20261125130000_profiles_budget_checked_at.sql)');
 select ok(not has_column_privilege('anon', 'public.profiles', 'welcomed_at', 'UPDATE'),
   'signed out, no one can change it');

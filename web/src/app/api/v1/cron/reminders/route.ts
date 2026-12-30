@@ -5,6 +5,7 @@ import { cronAuthorized, reminderSettings, resendEmailsUrl } from "@/lib/reminde
 import { raiseFollowUps } from "@/lib/reminders/follow-ups";
 import { pingHeartbeat } from "@/lib/reminders/heartbeat";
 import { ReminderJobError, runReminderJob } from "@/lib/reminders/job";
+import { runNextStepEmails } from "@/lib/reminders/next-step-job";
 import { createServiceClient } from "@/lib/supabase/service";
 
 // The daily reminder job, called by Vercel Cron (web/vercel.json) with
@@ -19,6 +20,9 @@ import { createServiceClient } from "@/lib/supabase/service";
 // other, and one bad reminder never fails the run. Each authorized run pings the heartbeat check
 // (lib/reminders/heartbeat.ts), so a failed send or a run that never comes
 // alerts the team.
+// Last, and only with NEXT_STEP_EMAILS=on, the next step emails
+// (lib/reminders/next-step-job.ts): after every card reminder has gone, a
+// few at most, inside the same time and the same limit of emails a run.
 
 // Room for the 45-second sending budget (lib/reminders/job.ts), counted from
 // the start of this request; 60 is the most Vercel's Hobby plan allows
@@ -69,15 +73,21 @@ export async function GET(request: Request): Promise<Response> {
   if (!config.ok) return notConfigured(config.missing, { followUps });
 
   try {
-    const sent = await runReminderJob(supabase, { ...config.settings, resendUrl: resendEmailsUrl() }, { startedAt });
-    const result = { ...sent, followUps };
+    const jobConfig = { ...config.settings, resendUrl: resendEmailsUrl() };
+    const sent = await runReminderJob(supabase, jobConfig, { startedAt });
+    // Card reminders first, always. Never throws. With the switch off it
+    // asks the database nothing and the answer below is as it always was.
+    const nextSteps = await runNextStepEmails(supabase, jobConfig, { remindersClaimed: sent.claimed, startedAt });
+    const result = { ...sent, followUps, ...(nextSteps.on ? { nextSteps } : {}) };
     // A person needs to look at any of these: a send failed, one was sent but
     // not marked (it may go again tomorrow), or a reminder was given up on
     // (its third try, which can also be a run that ran out of time). Deferred
     // ones alone simply go on the next run.
     // So is a follow-up call that failed as a whole, and a refresh that
     // failed or ran out of time (some students' next reminders not planned).
-    const problem = sent.failed > 0 || sent.unconfirmed > 0 || sent.abandoned > 0 || followUps.failed || !sent.refreshed;
+    // The same for a next step email, and for its claim failing as a whole.
+    const nextStepProblem = nextSteps.failed > 0 || nextSteps.unconfirmed > 0 || nextSteps.abandoned > 0 || nextSteps.claimFailed;
+    const problem = sent.failed > 0 || sent.unconfirmed > 0 || sent.abandoned > 0 || followUps.failed || !sent.refreshed || nextStepProblem;
     await finish(problem ? "fail" : "success", result);
     return Response.json({ ...result, plaidCleanup: await cleanup }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

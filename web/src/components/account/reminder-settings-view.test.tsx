@@ -116,3 +116,36 @@ describe("ReminderSettingsView", () => {
     expect(toggle("Statement closes soon").getAttribute("aria-checked")).toBe("true");
   });
 });
+
+// "Your next step": the next step email's switch, a row only while the
+// settings carry it (NEXT_STEP_EMAILS on).
+describe("the Your next step row", () => {
+  it("is not shown when the settings do not carry it: four rows, as before", () => {
+    render(<ReminderSettingsView settings={ALL_ON} email={null} save={vi.fn()} />);
+    expect(screen.queryByRole("switch", { name: "Your next step" })).toBeNull();
+    expect(screen.getAllByRole("switch")).toHaveLength(4);
+  });
+
+  it("is the last row when they do, in the other rows' words and shape", () => {
+    render(<ReminderSettingsView settings={{ ...ALL_ON, nextSteps: true }} email={null} save={vi.fn()} />);
+    const switches = screen.getAllByRole("switch");
+    expect(switches).toHaveLength(5);
+    expect(switches[4]).toBe(toggle("Your next step"));
+    expect(toggle("Your next step").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("Once, if it waits a few days")).toBeTruthy();
+    expect(toggle("Your next step").getAttribute("aria-describedby")).toBeTruthy();
+  });
+
+  it("shows off as off, and saves a flip like any other kind", async () => {
+    const save = vi.fn(async (change: Partial<ReminderSettings>): Promise<ReminderSettingsSave> => ({
+      kind: "ok",
+      settings: { ...ALL_ON, nextSteps: false, ...change },
+    }));
+    render(<ReminderSettingsView settings={{ ...ALL_ON, nextSteps: false }} email={null} save={save} />);
+    expect(toggle("Your next step").getAttribute("aria-checked")).toBe("false");
+    await act(async () => fireEvent.click(toggle("Your next step")));
+    expect(save).toHaveBeenCalledWith({ nextSteps: true });
+    expect(toggle("Your next step").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("status").textContent).toBe("Saved.");
+  });
+});

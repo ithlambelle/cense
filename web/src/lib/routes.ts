@@ -309,9 +309,12 @@ export function paymentRemindersPath(applicationId: string, from?: ApplicationOr
   return `${path}?${params}`;
 }
 
-// The reminder kinds an email can be about (reminders.kind).
-export const REMINDER_KINDS = ["statement_closing", "payment_due", "check_autopay", "reapply", "heard_back", "letter_check"] as const;
+// The reminder kinds an email can be about (reminders.kind), and next_step:
+// the next step email, whose button opens Home (lib/reminders/next-step-email.ts).
+export const REMINDER_KINDS = ["statement_closing", "payment_due", "check_autopay", "reapply", "heard_back", "letter_check", "next_step"] as const;
 export type ReminderKind = (typeof REMINDER_KINDS)[number];
+// The kinds that are a reminders row, and so a card in Updates.
+export type CardReminderKind = Exclude<ReminderKind, "next_step">;
 
 // Where a reminder email's button goes: Updates, where the same reminder is a
 // card (Flow B), marked with the email's kind so the visit is counted

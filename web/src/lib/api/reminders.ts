@@ -139,6 +139,10 @@ export const reminderSettingsSchema = z.strictObject({
   checkAutopay: z.boolean(),
   // The check-ins while waiting on an issuer (heard_back, letter_check).
   applicationUpdates: z.boolean(),
+  // The next step email (lib/reminders/next-step-email.ts). Only present
+  // while that email is switched on (NEXT_STEP_EMAILS): left out, the
+  // screen shows no row for it.
+  nextSteps: z.boolean().optional(),
 }).openapi("ReminderSettings");
 
 export const updateReminderSettingsSchema = z.strictObject({
@@ -147,6 +151,8 @@ export const updateReminderSettingsSchema = z.strictObject({
   paymentDue: z.boolean().optional(),
   checkAutopay: z.boolean().optional(),
   applicationUpdates: z.boolean().optional(),
+  // Refused (400) while the next step email is switched off.
+  nextSteps: z.boolean().optional(),
 }).refine((body) => Object.values(body).some((value) => value !== undefined), {
   message: "Send at least one setting to change.",
 });
@@ -156,12 +162,19 @@ export type ReminderSettings = z.infer<typeof reminderSettingsSchema>;
 export const REMINDER_SETTINGS_FIELDS =
   "reminders_unsubscribed_at, remind_statement_closing, remind_payment_due, remind_check_autopay, remind_application_updates";
 
+// The next step email's own column (20261209120000_next_step_emails.sql).
+// Kept out of REMINDER_SETTINGS_FIELDS: it is read only while that email is
+// switched on, so the app never asks for it before the migration is applied.
+export const NEXT_STEPS_SETTING_FIELD = "remind_next_steps";
+
 export type ReminderSettingsRow = {
   reminders_unsubscribed_at: string | null;
   remind_statement_closing: boolean;
   remind_payment_due: boolean;
   remind_check_autopay: boolean;
   remind_application_updates: boolean;
+  // only when NEXT_STEPS_SETTING_FIELD was read
+  remind_next_steps?: boolean;
 };
 
 export function reminderSettingsFromRow(row: ReminderSettingsRow): ReminderSettings {
@@ -171,5 +184,6 @@ export function reminderSettingsFromRow(row: ReminderSettingsRow): ReminderSetti
     paymentDue: row.remind_payment_due,
     checkAutopay: row.remind_check_autopay,
     applicationUpdates: row.remind_application_updates,
+    ...(typeof row.remind_next_steps === "boolean" ? { nextSteps: row.remind_next_steps } : {}),
   };
 }
