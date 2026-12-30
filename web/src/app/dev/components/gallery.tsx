@@ -32,6 +32,7 @@ export function Gallery() {
   const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [longSheetOpen, setLongSheetOpen] = useState(false);
 
   return (
     <div className="flex min-h-dvh justify-center bg-background">
@@ -136,6 +137,19 @@ export function Gallery() {
             </Button>
             <Sheet open={sheetOpen} onOpenChange={setSheetOpen} title="Check first, then decide" description="A sample sheet.">
               <Button onClick={() => setSheetOpen(false)}>Close</Button>
+            </Sheet>
+            {/* The last button on the page, so its sheet opens with the page at its end. */}
+            <Button variant="secondary" onClick={() => setLongSheetOpen(true)}>
+              Open a long sheet
+            </Button>
+            <Sheet open={longSheetOpen} onOpenChange={setLongSheetOpen} title="A long list" titleClassName="text-h4 font-semibold">
+              <ul>
+                {Array.from({ length: 30 }, (_, row) => (
+                  <li key={row} className="border-b border-off-white py-3 text-body-m text-indigo-black">
+                    Row {row + 1}
+                  </li>
+                ))}
+              </ul>
             </Sheet>
           </Section>
         </main>
