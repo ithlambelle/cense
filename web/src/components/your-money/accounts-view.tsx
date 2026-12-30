@@ -245,7 +245,7 @@ export function AccountsView({ data, canLink = true, canUpdate = true, sandbox =
           ) : null}
           <div className="min-h-6 flex-1" />
           {several ? null : (
-            <Button type="button" variant="outline" chevron={false} className="text-button text-violet" onClick={() => openSheet(data.banks[0])}>
+            <Button type="button" variant="outline" onClick={() => openSheet(data.banks[0])}>
               Disconnect bank
             </Button>
           )}

@@ -89,7 +89,8 @@ describe("Button", () => {
     expect(secondary).not.toMatch(/\bbg-/);
     const outline = buttonVariants({ variant: "outline" });
     expect(outline).toContain("border-violet");
-    expect(outline).toContain("text-navy");
+    expect(outline).toMatch(/\btext-button\b.*\btext-violet\b/);
+    expect(outline).not.toContain("navy");
     expect(buttonVariants({ variant: "link" })).toContain("underline");
   });
 });

@@ -66,7 +66,6 @@ export function Gallery() {
             <Button chevron={false}>Primary, no chevron</Button>
             <Button variant="secondary">Secondary</Button>
             <Button variant="outline">Outline</Button>
-            <Button variant="navyOutline">Navy outline</Button>
             <Button variant="link" className="self-center">
               Link
             </Button>

@@ -11,7 +11,7 @@
 import ChevronLeft from "@gravity-ui/icons/ChevronLeft";
 import ChevronRight from "@gravity-ui/icons/ChevronRight";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { minusMoney } from "@/components/safe-to-spend/parts";
 import { shortDate } from "@/components/your-money/line-transactions-sheet";
@@ -293,6 +293,9 @@ function Correct({
   const [ticked, setTicked] = useState<string[]>(likely ? [likely.key] : []);
   const [typed, setTyped] = useState("");
   const [invalid, setInvalid] = useState(false);
+  // Which of the two buttons was pressed, so only that one shows it is saving.
+  const [transfer, setTransfer] = useState(false);
+  const transferHint = useId();
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     back.current?.focus();
@@ -303,6 +306,7 @@ function Correct({
   const cents = Math.min(most, typed.trim() === "" ? tickedCents : (typedCents ?? 0));
 
   function submit() {
+    setTransfer(false);
     if (typed.trim() !== "") {
       if (typedCents === null || typedCents < 1 || typedCents > most) return setInvalid(true);
       return onSave({ leftOutCents: typedCents }, "typed", typedCents);
@@ -394,20 +398,27 @@ function Correct({
             }}
           />
           {error ? <ErrorMessage>{error}</ErrorMessage> : null}
-          <Button type="submit" chevron={false} pending={pending} disabled={cents === 0 && typed.trim() === ""}>
+          <Button type="submit" chevron={false} pending={pending && !transfer} disabled={pending || (cents === 0 && typed.trim() === "")}>
             {leaveOut(cents)}
           </Button>
-          <button
-            type="button"
-            aria-disabled={pending || undefined}
-            onClick={() => {
-              if (!pending) onSave({ leftOutCents: most }, "not_spending", most);
-            }}
-            className="flex min-h-11 flex-col items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <span className="text-button-s font-semibold text-violet">{SPENDING_COPY.notSpending}</span>
-            <span className={QUIET}>{SPENDING_COPY.notSpendingSub}</span>
-          </button>
+          <div className="flex flex-col items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              aria-describedby={transferHint}
+              pending={pending && transfer}
+              disabled={pending}
+              onClick={() => {
+                setTransfer(true);
+                onSave({ leftOutCents: most }, "not_spending", most);
+              }}
+            >
+              {SPENDING_COPY.transfer}
+            </Button>
+            <p id={transferHint} className={QUIET}>
+              {SPENDING_COPY.transferHint}
+            </p>
+          </div>
         </>
       )}
     </form>

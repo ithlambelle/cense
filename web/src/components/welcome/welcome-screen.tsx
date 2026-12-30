@@ -88,7 +88,7 @@ export function WelcomeScreen() {
           <Link href={ROUTES.signUp} className={buttonVariants({ chevron: false })}>
             Get started
           </Link>
-          <Link href={ROUTES.signIn} className={buttonVariants({ variant: "navyOutline" })}>
+          <Link href={ROUTES.signIn} className={buttonVariants({ variant: "outline" })}>
             I already have an account
           </Link>
           {/* Not in the frame: Ben's MVP1 flow starts with browsing cards. Proposed to design. */}

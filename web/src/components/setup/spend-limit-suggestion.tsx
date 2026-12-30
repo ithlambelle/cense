@@ -103,7 +103,7 @@ export function SpendLimitSuggestion({
       <Button pending={saving} onClick={use} className={SENSITIVE}>
         Use {suggested}
       </Button>
-      <Link href={spendLimitPickPath(applicationId, from, cardFrom)} className={cn(buttonVariants({ variant: "outline" }), "text-button text-violet")}>
+      <Link href={spendLimitPickPath(applicationId, from, cardFrom)} className={buttonVariants({ variant: "outline" })}>
         Pick my own
       </Link>
       <InfoCallout title="Educational, not financial advice">A starting point. Change it any time.</InfoCallout>

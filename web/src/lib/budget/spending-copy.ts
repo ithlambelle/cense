@@ -3,7 +3,7 @@
 import { moneyAmount } from "@/lib/money";
 
 export const SPENDING_COPY = {
-  intro: "Paid back, or not really spending? Tap it.",
+  intro: "Paid back, or just a transfer? Tap it.",
   safeToSpend: "Safe to spend today",
   spentSoFar: "Spent so far",
   total: "Total",
@@ -18,8 +18,8 @@ export const SPENDING_COPY = {
   refunded: "Refunded",
   restIsBill: "the rest is a bill",
   refundsOver: "Refunds from before",
-  notSpending: "Not spending at all",
-  notSpendingSub: "Like moving your own money",
+  transfer: "This was a bank transfer",
+  transferHint: "Between your own accounts",
   none: "No spending yet this month",
   bills: "Bills you told us about aren’t here. Money for them is already kept.",
   tryAgain: "Try again",
