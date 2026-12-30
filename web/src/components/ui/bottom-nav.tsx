@@ -1,7 +1,7 @@
 "use client"
 
 import Image from "next/image"
-import Link from "next/link"
+import Link, { useLinkStatus } from "next/link"
 import { usePathname } from "next/navigation"
 
 import { LegacyBottomNav } from "@/components/legacy/bottom-nav-three-tab"
@@ -56,36 +56,67 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`)
 }
 
+// The other look's art, drawn invisible and fetched at low priority, so it is
+// already in the browser when the tab changes. Without it the newly current
+// and newly left icons were blank for a round trip (0.6 s on a phone, Dec 8).
+// Each preload uses the same file, size and sizes as the image it stands in
+// for, so the browser asks for the very same file.
+const PRELOAD = "pointer-events-none absolute size-px opacity-0"
+const WINK = { src: "/nav/penny-wink.png", width: 722, height: 616, sizes: "79px" } as const
+const STAR = { src: "/nav/penny-star.png", width: 747, height: 896, sizes: "52px" } as const
+
 // The Penny tab's art (Tab / Penny, 770:907 and 770:963). Inactive: the star
 // Penny (52 by 62, 8px above the circle) over her 47px Off-white backdrop.
 // Active: the winking Penny in a 52px Off-white circle with a 3px Light Blue
-// ring, cropped as the frame crops her.
-function PennyArt({ active }: { active: boolean }) {
+// ring, cropped as the frame crops her. While her screen loads, a band of the
+// light (TabIcon) shows around the circle or the backdrop.
+function PennyArt({ active, pending }: { active: boolean; pending: boolean }) {
+  const light = (position: string) =>
+    pending ? <span aria-hidden="true" data-slot="bottom-nav-pending" className={cn("absolute rounded-pill animate-nav-pending", position)} /> : null
   if (active) {
     return (
-      <span className="relative size-[52px] overflow-hidden rounded-pill border-3 border-light-blue bg-off-white">
-        <Image
-          src="/nav/penny-wink.png"
-          alt=""
-          width={722}
-          height={616}
-          sizes="79px"
-          className="absolute top-[-12.94%] left-[-3.03%] h-[129.36%] w-[151.52%] max-w-none"
-        />
+      <span className="relative size-[52px]">
+        {light("-inset-[3px]")}
+        <span className="absolute inset-0 overflow-hidden rounded-pill border-3 border-light-blue bg-off-white">
+          <Image {...WINK} alt="" className="absolute top-[-12.94%] left-[-3.03%] h-[129.36%] w-[151.52%] max-w-none" />
+        </span>
+        <Image {...STAR} alt="" fetchPriority="low" data-preload="" className={PRELOAD} />
+        <Image src="/nav/penny-backdrop.svg" alt="" width={47} height={47} fetchPriority="low" data-preload="" className={PRELOAD} />
       </span>
     )
   }
   return (
     <span className="relative size-[52px]">
+      {/* A 55px pill centred on the 47px backdrop: a 4px band. */}
+      {light("top-[1.7px] left-[-1.5px] size-[55px]")}
       <Image src="/nav/penny-backdrop.svg" alt="" width={47} height={47} className="absolute top-[5.7px] left-[2.5px]" />
-      <Image
-        src="/nav/penny-star.png"
-        alt=""
-        width={747}
-        height={896}
-        sizes="52px"
-        className="pointer-events-none absolute top-[-8px] left-0 h-[62px] w-[52px] max-w-none object-contain"
-      />
+      <Image {...STAR} alt="" className="pointer-events-none absolute top-[-8px] left-0 h-[62px] w-[52px] max-w-none object-contain" />
+      <Image {...WINK} alt="" fetchPriority="low" data-preload="" className={PRELOAD} />
+    </span>
+  )
+}
+
+// From the tap until the tab's screen arrives (1.3 to 1.7 s on a phone, load
+// speed audit, Dec 7), the tapped tab's own pill, the 48px circle its hover
+// lights at 5%, fills with white and breathes, so a tap never looks missed.
+// Nothing shows for the first 120ms (animate-nav-pending), so a fast screen
+// never flickers. Next sets `pending` for the tapped link only, and clears it
+// when the screen arrives or another tap replaces it. Tapping the current tab
+// reloads its data, and lights it too.
+function TabIcon({ tab, active }: { tab: Tab; active: boolean }) {
+  const { pending } = useLinkStatus()
+  if (tab.icon === "penny") return <PennyArt active={active} pending={pending} />
+  return (
+    <span
+      aria-hidden="true"
+      data-slot={pending ? "bottom-nav-pending" : undefined}
+      className={cn(
+        "relative flex size-12 items-center justify-center rounded-pill transition-colors duration-200",
+        pending ? "animate-nav-pending" : !active && "group-hover:bg-white/5"
+      )}
+    >
+      <Image src={`/nav/${tab.icon}-${active ? "active" : "inactive"}.svg`} alt="" width={32} height={32} />
+      <Image src={`/nav/${tab.icon}-${active ? "inactive" : "active"}.svg`} alt="" width={32} height={32} fetchPriority="low" data-preload="" className={PRELOAD} />
     </span>
   )
 }
@@ -137,19 +168,7 @@ function FiveTabNav() {
                       tab.icon === "penny" ? cn("overflow-hidden", active ? "h-[59px]" : "h-[67px]") : "h-[53px]"
                     )}
                   >
-                    {tab.icon === "penny" ? (
-                      <PennyArt active={active} />
-                    ) : (
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "flex size-12 items-center justify-center rounded-pill transition-colors duration-200",
-                          !active && "group-hover:bg-white/5"
-                        )}
-                      >
-                        <Image src={`/nav/${tab.icon}-${active ? "active" : "inactive"}.svg`} alt="" width={32} height={32} />
-                      </span>
-                    )}
+                    <TabIcon tab={tab} active={active} />
                   </Link>
                 </li>
               )

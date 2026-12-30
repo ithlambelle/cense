@@ -8,9 +8,23 @@ import { BottomNav as SwitchedBottomNav } from "./bottom-nav";
 
 let pathname = "/home";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
+// The tab that started a navigation, as Next reports it to that link only.
+let pendingHref: string | null = null;
+vi.mock("next/link", async (original) => {
+  const actual = await original<typeof import("next/link")>();
+  const { createContext, useContext } = await import("react");
+  const Href = createContext<string | null>(null);
+  const Link = (props: ComponentProps<typeof actual.default>) => (
+    <Href.Provider value={String(props.href)}>
+      <actual.default {...props} />
+    </Href.Provider>
+  );
+  return { ...actual, default: Link, useLinkStatus: () => ({ pending: useContext(Href) === pendingHref }) };
+});
 
 beforeEach(() => {
   pathname = "/home";
+  pendingHref = null;
 });
 
 // Pinned to the main look, so flipping UI_VERSION for a rollback does not turn
@@ -89,9 +103,35 @@ describe("BottomNav", () => {
     }
     pathname = "/home";
     render(<BottomNav />);
-    const srcs = [...screen.getByRole("link", { name: "Penny" }).querySelectorAll("img")].map((img) => img.getAttribute("src"));
+    const srcs = [...screen.getByRole("link", { name: "Penny" }).querySelectorAll("img:not([data-preload])")].map((img) => img.getAttribute("src"));
     expect(srcs.join(" ")).toContain("penny-star.png");
     expect(srcs.join(" ")).not.toContain("penny-wink.png");
+  });
+
+  it("has every tab's other look in the browser before the tab changes, invisible and fetched last (Dec 8)", () => {
+    render(<BottomNav />);
+    const preloads = (name: string) =>
+      [...screen.getByRole("link", { name }).querySelectorAll<HTMLImageElement>("img[data-preload]")].map((img) => {
+        expect(img.getAttribute("fetchpriority"), name).toBe("low");
+        expect(img.className.split(/\s+/), name).toEqual(expect.arrayContaining(["absolute", "opacity-0"]));
+        return img.getAttribute("src") ?? "";
+      });
+    expect(preloads("Home")).toEqual(["/nav/home-inactive.svg"]);
+    expect(preloads("Calendar")).toEqual(["/nav/calendar-active.svg"]);
+    // The winking Penny, asked for exactly as the Penny tab will draw it.
+    const image = (selector: string) => {
+      const img = screen.getByRole("link", { name: "Penny" }).querySelector(selector);
+      return { src: img?.getAttribute("src"), srcset: img?.getAttribute("srcset"), sizes: img?.getAttribute("sizes") };
+    };
+    const winkPreload = image('img[data-preload][src*="penny-wink"]');
+    const starDrawn = image('img:not([data-preload])[src*="penny-star"]');
+    cleanup();
+    pathname = "/learn";
+    render(<BottomNav />);
+    expect(image('img:not([data-preload])[src*="penny-wink"]')).toEqual(winkPreload);
+    expect(image('img[data-preload][src*="penny-star"]')).toEqual(starDrawn);
+    expect(winkPreload.srcset).toBeTruthy();
+    expect(starDrawn.srcset).toBeTruthy();
   });
 
   it("marks Profile on Your account and its pages", () => {
@@ -169,5 +209,46 @@ describe("BottomNav", () => {
     expect(nav().hidden).toBe(false);
     act(() => radio.focus());
     expect(nav().hidden).toBe(false);
+  });
+
+  it("lights the tapped tab's own icon pill while its screen loads, and only that tab (load speed, Dec 7)", () => {
+    pendingHref = "/calendar";
+    render(<BottomNav />);
+    const lit = [...document.querySelectorAll<HTMLElement>('[data-slot="bottom-nav-pending"]')];
+    expect(lit).toHaveLength(1);
+    expect(lit[0].closest("a")?.getAttribute("aria-label")).toBe("Calendar");
+    // The light is the 48px pill the icon sits in, not a layer over the icon.
+    expect(lit[0].className.split(/\s+/)).toEqual(expect.arrayContaining(["animate-nav-pending", "size-12", "rounded-pill"]));
+    expect(lit[0].querySelector("img")?.getAttribute("src")).toContain("calendar-inactive");
+    expect(lit[0].getAttribute("aria-hidden")).toBe("true");
+    // The current tab is still Home until Calendar arrives.
+    expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("rings Penny's backdrop while Learn loads, under her art", () => {
+    pendingHref = "/learn";
+    render(<BottomNav />);
+    const lit = [...document.querySelectorAll<HTMLElement>('[data-slot="bottom-nav-pending"]')];
+    expect(lit).toHaveLength(1);
+    expect(lit[0].closest("a")?.getAttribute("aria-label")).toBe("Penny");
+    expect(lit[0].className.split(/\s+/)).toEqual(expect.arrayContaining(["animate-nav-pending", "rounded-pill", "size-[55px]"]));
+    // Drawn first, so the backdrop and the star paint over it.
+    expect(lit[0].nextElementSibling?.getAttribute("src")).toContain("penny-backdrop");
+  });
+
+  it("rings the winking Penny too, when she is tapped from a page under Learn", () => {
+    pathname = "/learn/penny";
+    pendingHref = "/learn";
+    render(<BottomNav />);
+    const lit = [...document.querySelectorAll<HTMLElement>('[data-slot="bottom-nav-pending"]')];
+    expect(lit).toHaveLength(1);
+    expect(lit[0].closest("a")?.getAttribute("aria-label")).toBe("Penny");
+    expect(lit[0].className.split(/\s+/)).toContain("-inset-[3px]");
+  });
+
+  it("lights nothing when no tab was tapped", () => {
+    render(<BottomNav />);
+    expect(document.querySelectorAll('[data-slot="bottom-nav-pending"]')).toHaveLength(0);
+    expect(document.querySelectorAll(".animate-nav-pending")).toHaveLength(0);
   });
 });
