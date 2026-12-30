@@ -53,7 +53,7 @@ describe("PennyChat", () => {
     expect(screen.getByRole("article", { name: "You" }).textContent).toBe("Preapproval vs. applying");
     const answer = pennyMessages()[0];
     expect(answer.textContent).toContain(preapproval.answer);
-    const source = within(answer).getByRole("link", { name: "Source: CFPB" });
+    const source = within(answer).getByRole("link", { name: "Source: Consumer Financial Protection Bureau" });
     expect(source.getAttribute("href")).toBe(preapproval.source.url);
     expect(source.getAttribute("rel")).toBe("noopener noreferrer");
     expect(within(answer).getByRole("link", { name: /More about credit/ }).getAttribute("href")).toBe("/learn/credit");

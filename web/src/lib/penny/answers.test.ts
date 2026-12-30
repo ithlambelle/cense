@@ -46,6 +46,25 @@ describe("Penny's checked answers", () => {
     expect(answer.source.name.length).toBeGreaterThan(0);
   });
 
+  // "Source: CFPB" told a student nothing (Abhi, Nov 22). The name is spelled
+  // out; letters may follow it in brackets, never stand alone.
+  it.each(PENNY_ANSWERS.map((a) => [a.id, a] as const))("%s names its source in full, not by an acronym", (_id, answer) => {
+    expect(answer.source.name).not.toMatch(/^[A-Z.]{2,8}$/);
+    expect(answer.source.name.split(" ").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("names each agency one way", () => {
+    const byHost = new Map<string, Set<string>>();
+    for (const answer of PENNY_ANSWERS) {
+      const host = new URL(answer.source.url).hostname.replace(/^(www|files)\./, "");
+      byHost.set(host, (byHost.get(host) ?? new Set()).add(answer.source.name));
+    }
+    expect(byHost.get("consumerfinance.gov")).toEqual(new Set(["Consumer Financial Protection Bureau"]));
+    expect(byHost.get("consumer.gov")).toEqual(new Set(["Federal Trade Commission"]));
+    expect(byHost.get("fdic.gov")).toEqual(new Set(["Federal Deposit Insurance Corporation (FDIC)"]));
+    expect(byHost.get("studentaid.gov")).toEqual(new Set(["Federal Student Aid"]));
+  });
+
   it("never names a card, bank or issuer from the catalog", () => {
     const names = new Set(listCards().flatMap((card) => [card.brand, card.issuingBank, card.name]));
     for (const answer of PENNY_ANSWERS) {
