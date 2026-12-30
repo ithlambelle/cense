@@ -5,8 +5,7 @@ import { authenticatedStudent, type Student } from "@/lib/api/auth";
 import { signInPath } from "@/lib/routes";
 
 // The signed-in student, or null, looked up once per request: the (app)
-// layout and the page both ask, and React's cache makes that one call to
-// Supabase instead of two.
+// layout and the page both ask, and React's cache checks the token once.
 export const currentStudent = cache(authenticatedStudent);
 
 // Call at the top of every signed-in page. It runs on the server, so a
