@@ -20,6 +20,10 @@ export const metadata: Metadata = { title: "Pick a goal | CENSE" };
 // your emergency fund"), that goal starts picked with its suggestion; any
 // other value is ignored.
 // Opened from Profile (?from=account), its way out returns to Profile.
+// A goal that needs more a month than fits after the bills cannot be saved
+// (Ben, Dec 9; lib/goals/fit.ts). The screen judges it against safe to spend
+// v2's month, the one Home shows; only the three numbers the rule reads go to
+// the browser. With v2 off or the questions not answered there is none.
 export default async function StartGoalPage({ searchParams }: PageProps<"/start/goal">) {
   const params = await searchParams;
   const asked = params[PRESET_PARAM];
@@ -33,12 +37,15 @@ export default async function StartGoalPage({ searchParams }: PageProps<"/start/
   if (!goal.ok) throw new Error("Could not read the student's goal.");
   if (!money.value) redirect(ROUTES.safeToSpendConnect);
   const from = { bills: money.value.bills, cardCents: money.value.cardCents };
+  const plan = money.value.plan;
+  const month = plan ? { incomeFound: plan.incomeFound, leftMonthlyCents: plan.leftMonthlyCents, savingsMonthlyCents: plan.savingsMonthlyCents } : null;
   return (
     <PickGoal
       saved={goal.value}
       preselect={preselect}
       setAsideCents={money.value.setAsideCents}
       today={today}
+      month={month}
       suggestions={{ emergency_fund: suggestedAmount("emergency_fund", from), pay_off_card: suggestedAmount("pay_off_card", from) }}
       fromAccount={fromAccount}
     />

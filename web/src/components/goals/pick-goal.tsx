@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 
 import { AppHeader } from "@/components/ui/app-header";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,12 +13,15 @@ import { typedAmount } from "@/lib/amount-field";
 import { SENSITIVE, track } from "@/lib/analytics";
 import type { Goal } from "@/lib/api/goals";
 import { deleteGoal, saveGoal } from "@/lib/api-client/goals";
-import { GOAL_COPY, GOAL_LABELS, suggestionHint } from "@/lib/goals/copy";
-import { addMonthsIso, MAX_YEARS } from "@/lib/goals/plan";
+import { formatIsoDate } from "@/lib/dates";
+import { doesNotFitLine, GOAL_COPY, GOAL_LABELS, suggestionHint } from "@/lib/goals/copy";
+import { goalFit, mostThatFits, type GoalMonth } from "@/lib/goals/fit";
+import { addMonthsIso, MAX_YEARS, monthsLeft, planForSave } from "@/lib/goals/plan";
 import { FIRST_PRESETS, goalName, MAX_GOAL_CENTS, MORE_PRESETS, type GoalPreset, type Suggestion } from "@/lib/goals/presets";
 import { centsToInput, dollarsToCents, moneyAmount } from "@/lib/money";
-import { ROUTES, signInPath, startGoalPath, startPlanPath } from "@/lib/routes";
+import { ROUTES, signInPath, startGoalPath, startPlanPath, yourMoneyPath } from "@/lib/routes";
 import { useIsMounted } from "@/lib/use-is-mounted";
+import { cn } from "@/lib/utils";
 
 // Created with Claude Code (2026-11-26). Pick a goal (US-17, Demo Day step 4):
 // the goal as borderless Choice cards (G1), three first and the rest behind
@@ -27,6 +30,15 @@ import { useIsMounted } from "@/lib/use-is-mounted";
 // now goes Home. No Figma frame exists for goals yet, so the screen is built
 // from the setup questions' parts. A saved goal comes back filled in, with a
 // way to remove it that first says in one line what happens to the set-aside.
+//
+// A goal that needs more a month than fits after the bills cannot be saved
+// (Ben, Dec 9; lib/goals/fit.ts). See my plan then saves nothing and the
+// amount field says, in its error state (Text field 371:3457), what the goal
+// needs a month and what fits, and the most that fits by its date. The line
+// follows the amount and date as they change and goes once the goal fits. A
+// saved goal that no longer fits says so as the screen opens (Home's goal
+// step sends the student here to change it, #218). When nothing fits, the
+// way out is This month.
 
 type FieldError = { field: "pick" | "name" | "amount" | "date" | "form"; text: string };
 type Suggestions = Partial<Record<GoalPreset, Suggestion | null>>;
@@ -36,6 +48,7 @@ export function PickGoal({
   preselect = null,
   setAsideCents,
   today,
+  month = null,
   suggestions,
   fromAccount = false,
 }: {
@@ -46,6 +59,9 @@ export function PickGoal({
   // The student's set-aside now, for what Remove my goal does to it.
   setAsideCents: number;
   today: string;
+  // Safe to spend v2's month, to judge the goal against. Null: v2 is off or
+  // the questions are not answered, and nothing is judged.
+  month?: GoalMonth | null;
   suggestions: Suggestions;
   // Opened from Profile's Goal and plan row: Back, Not now and Remove return
   // to Profile, and Your plan keeps the flag.
@@ -73,16 +89,32 @@ export function PickGoal({
   const [error, setError] = useState<FieldError | null>(null);
   const [pending, setPending] = useState<"save" | "remove" | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // Whether the goal on screen is judged against the month yet: after See my
+  // plan, or from the start for the saved goal, which nobody is still typing.
+  const [judged, setJudged] = useState(fresh === null && saved !== null);
+  const amountField = useRef<HTMLInputElement>(null);
 
   const suggestion = preset ? (suggestions[preset] ?? null) : null;
   const tomorrow = nextDay(today);
   const latest = addMonthsIso(today, MAX_YEARS * 12);
+
+  // The goal as typed, once it is one the checks below would save: the plan a
+  // save would write (the store's own rule) and whether it fits the month.
+  const typedCents = dollarsToCents(amount, { minCents: 1, maxCents: MAX_GOAL_CENTS });
+  const typedDate = preset === "pay_off_card" ? "" : date;
+  const typed = preset !== null && typedCents !== null && (typedDate === "" || (typedDate > today && typedDate <= latest))
+    ? { preset, amountCents: typedCents, targetDate: typedDate || null }
+    : null;
+  const fit = typed ? goalFit(planForSave(saved, typed, today).monthlyCents, month) : null;
+  const tooMuch = fit?.known && !fit.fits ? fit : null;
+  const notice = judged && typed && tooMuch ? fitNotice(tooMuch.needsCents, tooMuch.fitsCents, today, typed.targetDate) : null;
 
   // A new pick starts from its own suggestion, or the saved goal's amount
   // when it is the saved goal again.
   function pick(next: GoalPreset) {
     setError(null);
     setPreset(next);
+    setJudged(saved?.preset === next);
     if (saved?.preset === next) {
       setAmount(centsToInput(saved.amountCents));
       setName(next === "other" ? saved.name : "");
@@ -110,6 +142,14 @@ export function PickGoal({
     const targetDate = preset === "pay_off_card" ? "" : date;
     if (targetDate && targetDate <= today) return setError({ field: "date", text: GOAL_COPY.dateAfterToday });
     if (targetDate && targetDate > latest) return setError({ field: "date", text: GOAL_COPY.dateTooLate });
+    // More a month than fits after the bills: nothing is saved, and the
+    // amount field says the numbers until the amount or the date makes it fit.
+    if (tooMuch) {
+      setError(null);
+      setJudged(true);
+      amountField.current?.focus();
+      return;
+    }
 
     setPending("save");
     setError(null);
@@ -124,6 +164,12 @@ export function PickGoal({
     }
     setPending(null);
     if (result.kind === "signed-out") return router.replace(signInPath(startGoalPath(undefined, fromAccount)));
+    // The server judged it against a month that moved since this screen
+    // loaded: its line shows, and the screen reads the month again.
+    if (result.code === "goal_does_not_fit") {
+      setJudged(true);
+      router.refresh();
+    }
     setError({ field: "form", text: result.message });
   }
 
@@ -201,6 +247,7 @@ export function PickGoal({
                   />
                 ) : null}
                 <TextField
+                  ref={amountField}
                   label={GOAL_COPY.amountLabel}
                   hint={suggestion ? suggestionHint(moneyAmount(suggestion.amountCents), suggestion.source) : undefined}
                   inputMode="decimal"
@@ -211,9 +258,16 @@ export function PickGoal({
                     setError(null);
                     setAmount(typedAmount(event));
                   }}
-                  error={error?.field === "amount" ? error.text : undefined}
+                  error={error?.field === "amount" ? error.text : (notice ?? undefined)}
                   disabled={pending !== null}
                 />
+                {/* Nothing fits, so no amount or date gets through: the way
+                    out is the month itself. */}
+                {notice && tooMuch?.fitsCents === 0 ? (
+                  <Link href={yourMoneyPath("month")} className={cn(buttonVariants({ variant: "secondary" }), "w-auto justify-start self-start px-0")}>
+                    {GOAL_COPY.seeMonth}
+                  </Link>
+                ) : null}
                 {/* Switching to Pay off my card, which sets nothing aside. */}
                 {preset === "pay_off_card" && saved && saved.preset !== "pay_off_card" && setAsideLine(saved, setAsideCents) ? (
                   <p className="text-body-s text-indigo-black">{setAsideLine(saved, setAsideCents)}</p>
@@ -239,7 +293,8 @@ export function PickGoal({
             ) : null}
 
             <div className="flex-1" />
-            {error?.field === "form" ? <ErrorMessage>{error.text}</ErrorMessage> : null}
+            {/* Not twice: the amount field already says a goal does not fit. */}
+            {error?.field === "form" && !notice ? <ErrorMessage>{error.text}</ErrorMessage> : null}
             <div className="flex flex-col gap-2">
               <Button type="submit" pending={pending === "save"} disabled={pending === "remove"}>
                 {GOAL_COPY.continue}
@@ -285,6 +340,16 @@ function setAsideLine(goal: Goal, setAsideCents: number): string | null {
 function removeLine(goal: Goal, setAsideCents: number): string {
   const line = setAsideLine(goal, setAsideCents);
   return line ? `${GOAL_COPY.removeAsk} ${line}` : GOAL_COPY.removeAsk;
+}
+
+// Under the amount when the goal does not fit: what it needs a month and what
+// fits, then the most that fits by its date (in 6 months with none). With
+// nothing left after the bills there is no amount to name.
+function fitNotice(needsCents: number, fitsCents: number, today: string, targetDate: string | null): string {
+  const line = doesNotFitLine(needsCents, fitsCents);
+  if (fitsCents === 0) return line;
+  const most = moneyAmount(Math.min(MAX_GOAL_CENTS, mostThatFits(fitsCents, monthsLeft(today, targetDate))));
+  return `${line} ${targetDate ? GOAL_COPY.fitsBy(most, formatIsoDate(targetDate) ?? targetDate) : GOAL_COPY.fitsInDefault(most)}`;
 }
 
 // The day after an ISO date.

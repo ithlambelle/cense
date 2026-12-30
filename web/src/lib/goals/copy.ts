@@ -3,6 +3,8 @@
 // "Goals and Invest have no screens yet"), so these are written to the app's
 // copy rules: short, plain, no advice.
 
+import { moneyAmount } from "@/lib/money";
+
 import type { GoalPreset, SuggestionSource } from "./presets";
 
 export const GOAL_LABELS: Record<GoalPreset, string> = {
@@ -25,6 +27,18 @@ const SUGGESTION_SOURCES: Record<SuggestionSource, string> = {
 
 export function suggestionHint(amount: string, source: SuggestionSource): string {
   return `Suggested ${amount}: ${SUGGESTION_SOURCES[source]}.`;
+}
+
+// A goal that needs more a month than fits after the bills is not saved or
+// accepted (Ben, Dec 9; lib/goals/fit.ts). The line Pick a goal shows under
+// the amount, and the two goal routes answer with: the student's own two
+// numbers, no advice. Home's words for a set plan that stopped fitting
+// (lib/home/copy.ts, planShort, #218) use the same "fits after your bills".
+// With nothing left after the bills, that is said instead.
+export function doesNotFitLine(needsCents: number, fitsCents: number): string {
+  return fitsCents > 0
+    ? `This goal needs ${moneyAmount(needsCents)} a month. ${moneyAmount(fitsCents)} fits after your bills.`
+    : "Your bills already use all your pay. Nothing is left to set aside.";
 }
 
 export const GOAL_COPY = {
@@ -52,6 +66,12 @@ export const GOAL_COPY = {
   amountTooBig: "Goals go up to $1,000,000.",
   dateAfterToday: "Pick a date after today.",
   dateTooLate: "Pick a date in the next 30 years.",
+  // After doesNotFitLine: the most that fits by the goal's date, or in the 6
+  // months a goal with no date is planned over. "Up to $1,080 fits by June 1, 2027."
+  fitsBy: (amount: string, date: string) => `Up to ${amount} fits by ${date}.`,
+  fitsInDefault: (amount: string) => `Up to ${amount} fits in 6 months.`,
+  // The way out when nothing fits: Your money, This month.
+  seeMonth: "See this month",
   // One goal at a time: picking another goal than the saved one replaces it on save.
   replacesGoal: (name: string) => `This replaces your ${name} goal.`,
 } as const;
