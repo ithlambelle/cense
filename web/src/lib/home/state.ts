@@ -3,6 +3,7 @@ import type { ReminderSettings } from "../api/reminders";
 import { monthDay } from "../reminders/in-app";
 import { addDays, nextOnDay } from "../reminders/schedule";
 import type { ResultOption, ResultView } from "../results/compute";
+import { applicationPath, cardSetupPath, deniedPath } from "../routes";
 
 export type HomeState =
   // No complete quiz and nothing tracked. `answered` is how many questions are
@@ -110,16 +111,48 @@ export function needsDetail(state: HomeState): state is Extract<HomeState, { kin
 // newest decision is what Home talks about. Ties keep the API's order.
 export function homeState(applications: Application[], quiz: ResultView, quizAnswered: number): HomeState {
   if (applications.length > 0) {
-    const sorted = [...applications].sort(
-      (a, b) => Date.parse(b.statusUpdatedAt) - Date.parse(a.statusUpdatedAt),
-    );
-    const [primary, ...others] = sorted;
+    const [primary, ...others] = byLatestChange(applications);
     return { kind: "tracking", primary, others };
   }
   if (quiz.kind === "match") return { kind: "matched", result: quiz.options[0] };
   if (quiz.kind === "no_card") return { kind: "no_card", reason: quiz.reason };
   return { kind: "no_quiz", answered: quizAnswered };
 }
+
+// Home's order for tracked cards: the most recently changed first, so the one
+// Home leads with is first and "Your other cards" follow. Ties keep the order
+// given. The Cards tab lists every tracked card in this order too.
+export function byLatestChange(applications: Application[]): Application[] {
+  return [...applications].sort((a, b) => Date.parse(b.statusUpdatedAt) - Date.parse(a.statusUpdatedAt));
+}
+
+// A tracked card's status, in the words of the designers' status pill.
+export const STATUS_PILLS: Record<Application["status"], string> = {
+  applied: "APPLIED",
+  approved: "APPROVED",
+  // Ben, 2026-10-23 (Flow 2 C9).
+  rejected: "NOT APPROVED",
+};
+
+// Where a tracked card that Home does not lead with opens. Each card opens
+// where its next step is: an applied card Mark result, a denied card its
+// five-step plan (or the denial options while it waits on the letter), as
+// Home's own denied card does, and an approved card its setup list, as Home's
+// approved card does (persona walk, Nov 25: a second card opened the old
+// first-month plan, and a denied one the reason question again). Here rather
+// than in home-view.tsx so the public Cards tab can use it without loading
+// Home's screen.
+export function otherCardHref(application: Application, waitingOnLetter: readonly string[]): string {
+  if (application.status === "applied") return applicationPath(application.id);
+  if (application.status === "rejected") {
+    return deniedPath(waitingOnLetter.includes(application.id) ? "options" : "plan", application.id);
+  }
+  return cardSetupPath(application.id);
+}
+
+// Every card a student tracks, in Home's order (the one Home leads with
+// first), and the ids of the denied ones still waiting on the issuer's letter.
+export type TrackedCards = { cards: Application[]; waitingOnLetter: readonly string[] };
 
 // Which approved card the first-month plan is for: the one asked for (from
 // Home's "Your other cards"), or else the most recently changed approved card.

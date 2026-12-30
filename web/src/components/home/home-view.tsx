@@ -31,11 +31,11 @@ import type { SafeToSpend } from "@/lib/api/safe-to-spend";
 import type { ComingUpRow } from "@/lib/home/coming-up";
 import { BANK_CARD_COPY } from "@/lib/home/copy";
 import type { NextStep as PriorityStep } from "@/lib/home/next-step";
-import { ALL_REMINDERS_ON, celebrating, nextStatementLabel, paymentReminderOn, type CardDetail, type HomeState, type StarSettings } from "@/lib/home/state";
+import { ALL_REMINDERS_ON, celebrating, nextStatementLabel, otherCardHref, paymentReminderOn, STATUS_PILLS, type CardDetail, type HomeState, type StarSettings } from "@/lib/home/state";
 import { moneyAmount } from "@/lib/money";
 import { quizProgress } from "@/lib/quiz/progress";
 import { QUIZ_STEP_COUNT } from "@/lib/quiz/spending";
-import { applicationPath, cardPath, cardSetupPath, deniedPath, ROUTES, type ReminderKind } from "@/lib/routes";
+import { applicationPath, cardPath, ROUTES, type ReminderKind } from "@/lib/routes";
 import { SAFE_TO_SPEND_COPY } from "@/lib/safe-to-spend/copy";
 import { UI_VERSION } from "@/lib/ui-version";
 import { cn } from "@/lib/utils";
@@ -370,13 +370,6 @@ function HomeContent({
   );
 }
 
-const PILLS: Record<Application["status"], string> = {
-  applied: "APPLIED",
-  approved: "APPROVED",
-  // Ben, 2026-10-23 (Flow 2 C9).
-  rejected: "NOT APPROVED",
-};
-
 // An applied card, waiting on the issuer's decision.
 function TrackedCard({ application }: { application: Application }) {
   const card = application.cardId ? findCard(application.cardId) : undefined;
@@ -570,18 +563,9 @@ function QuizPrompt({ answered, bankCard }: { answered: number; bankCard: boolea
   );
 }
 
-// Each card opens where its next step is: an applied card Mark result, a
-// denied card its five-step plan (or the denial options while it waits on the
-// letter), as Home's own denied card does, and an approved card its setup
-// list, as Home's approved card does (persona walk, Nov 25: a second card
-// opened the old first-month plan, and a denied one the reason question again).
-export function otherCardHref(application: Application, waitingOnLetter: readonly string[]): string {
-  if (application.status === "applied") return applicationPath(application.id);
-  if (application.status === "rejected") {
-    return deniedPath(waitingOnLetter.includes(application.id) ? "options" : "plan", application.id);
-  }
-  return cardSetupPath(application.id);
-}
+// Where each card in the list opens. It lives in lib/home/state.ts, so the
+// Cards tab can use it too; exported from here as before for other screens.
+export { otherCardHref };
 
 function OtherCards({ applications, waitingOnLetter }: { applications: Application[]; waitingOnLetter: readonly string[] }) {
   return (
@@ -597,7 +581,7 @@ function OtherCards({ applications, waitingOnLetter }: { applications: Applicati
               className="flex items-center justify-between gap-3 rounded-card border border-hairline bg-white px-5 py-4 hover:bg-off-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <span className="min-w-0 truncate font-heading text-h6 font-medium text-navy">{application.cardName}</span>
-              <StatusPill className={SENSITIVE}>{PILLS[application.status]}</StatusPill>
+              <StatusPill className={SENSITIVE}>{STATUS_PILLS[application.status]}</StatusPill>
             </Link>
           </li>
         ))}

@@ -4,16 +4,19 @@ import type { Application } from "../api/application";
 import { listCards } from "../cards/catalog";
 import { computeResult } from "../results/compute";
 import {
+  byLatestChange,
   cardApplication,
   celebrating,
   firstStatementEmailUpcoming,
   homeState,
   needsDetail,
   nextStatementLabel,
+  otherCardHref,
   paymentReminderOn,
   planApplication,
   profileInitial,
   reminderStatus,
+  STATUS_PILLS,
 } from "./state";
 
 const ALL_SIX = { under21: true, incomeBand: "under_5k", student: true, standing: "none", recentDenial: false, canDeposit: true };
@@ -59,6 +62,32 @@ describe("homeState", () => {
     const added = { ...app("3", "approved", "2026-10-05T00:00:00Z"), creditLimitCents: 50000 };
     const state = homeState([added], computeResult(undefined, cards), 0);
     expect(state).toEqual({ kind: "tracking", primary: added, others: [] });
+  });
+});
+
+// Home and the Cards tab's "Your cards" share these, so they cannot drift.
+describe("tracked cards, as Home lists them", () => {
+  const older = app("1", "approved", "2026-10-01T00:00:00Z");
+  const newer = app("2", "rejected", "2026-10-10T00:00:00Z");
+  const tied = app("3", "applied", "2026-10-01T00:00:00Z");
+
+  it("orders them newest change first, ties as given, without changing the list it was handed", () => {
+    const given = [older, tied, newer];
+    expect(byLatestChange(given)).toEqual([newer, older, tied]);
+    expect(given).toEqual([older, tied, newer]);
+    const state = homeState(given, computeResult(undefined, cards), 0);
+    expect(state.kind === "tracking" ? [state.primary, ...state.others] : []).toEqual(byLatestChange(given));
+  });
+
+  it("opens each card where its next step is", () => {
+    expect(otherCardHref(tied, [])).toBe(`/applications/${tied.id}`);
+    expect(otherCardHref(older, [])).toBe(`/applications/${older.id}/setup`);
+    expect(otherCardHref(newer, [])).toBe(`/denied/plan?application=${newer.id}`);
+    expect(otherCardHref(newer, [newer.id])).toBe(`/denied?application=${newer.id}`);
+  });
+
+  it("names each status in the status pill's words", () => {
+    expect(STATUS_PILLS).toEqual({ applied: "APPLIED", approved: "APPROVED", rejected: "NOT APPROVED" });
   });
 });
 
