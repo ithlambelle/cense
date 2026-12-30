@@ -8,7 +8,7 @@ import type { StoreResult } from "@/lib/plaid/store";
 import type { BillAnswer } from "@/lib/safe-to-spend/compute";
 
 import { CATEGORY_KEYS, type DetailedTotal } from "./categories";
-import { countableLeftOut, refundedTwice, withoutLeftOut } from "./corrections";
+import { countableLeftOut, refundedTwice, takenOff, withoutLeftOut } from "./corrections";
 import { lineTransactions, type MonthTransactionRow } from "./line-transactions";
 import { buildBudgetLines, lastFullMonth, summarize, type LineKey } from "./lines";
 
@@ -66,6 +66,7 @@ export async function loadBudget(
     month,
     incomeCents: monthIncome ? Number(monthIncome.income_cents) : null,
     totals,
+    bankTotals: rows ? [...totals, ...takenOff(rows.value as MonthTransactionRow[], corrections)] : totals,
     typed: typedAmounts,
     setAsideCents,
     bills,

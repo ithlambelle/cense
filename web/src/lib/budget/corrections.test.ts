@@ -13,6 +13,7 @@ import { isBucketMove } from "./bucket-move";
 import { countableLeftOut, NO_CORRECTIONS, refundedCents, refundedTwice, spendingLists, withoutLeftOut, type Correction, type Corrections } from "./corrections";
 import { lineTransactions, type MonthTransactionRow } from "./line-transactions";
 import { likelyPayback, paybacksFor } from "./payback";
+import { loadBudget } from "./store";
 
 const row = (id: string, day: number, cents: number, category: string, detailed: string, over: Partial<MonthTransactionRow> = {}): MonthTransactionRow => ({
   transaction_id: id, posted_on: `2026-12-${String(day).padStart(2, "0")}`, amount_cents: cents, merchant_name: id, description: id, category, category_detailed: detailed, in_income: false, in_spending: true, ...over,
@@ -63,6 +64,13 @@ describe("the month's spending with corrections", () => {
     expect(monthSpending(dinner, [], phone as never)).toEqual({ cents: 6_000, parts: ["counted"] });
   });
 
+  it("a move between savings buckets is never a refund", () => {
+    const gift = row("donation", 5, 5_000, "GOVERNMENT_AND_NON_PROFIT", "GOVERNMENT_AND_NON_PROFIT_DONATIONS");
+    const move = row("Giving Deposit CASH_CATEGORY", 9, -5_000, "GOVERNMENT_AND_NON_PROFIT", "GOVERNMENT_AND_NON_PROFIT_DONATIONS", { in_spending: false });
+    expect(refundedCents([gift, move])).toEqual([0, 0]);
+    expect(spent([gift, move], leaving({ donation: 5_000 })).cents).toBe(0);
+  });
+
   it("a purchase refunded and left out comes off once", () => {
     const shop = (id: string, day: number, cents: number, store: string) => row(id, day, cents, "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES", { merchant_name: store });
     const rows = [shop("jacket", 5, 10_000, "Uniqlo"), shop("shoes", 6, 8_000, "Nike"), shop("back", 8, -10_000, "Uniqlo")];
@@ -95,6 +103,54 @@ describe("the month's spending with corrections", () => {
   it("parts keep the order the rows came in", () => {
     const newestFirst = [food("late", 20, 100), row("landlord", 1, 60_000, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER"), food("early", 1, 200)];
     expect(spent(newestFirst, NO_CORRECTIONS, [rent]).parts).toEqual(["counted", "bill", "counted"]);
+  });
+});
+
+// Review, Dec 29: a payment left out looked as if the bank had never shown its
+// bill, so the bill was added again and the month's total went up.
+describe("This month's lines with corrections", () => {
+  const load = async (rows: MonthTransactionRow[], corrections: Corrections, bills: BillAnswer[]) => {
+    // spending_by_detailed_category(): each row less all that was saved for it.
+    const totals = rows.flatMap((r) => {
+      const cents = Number(r.amount_cents);
+      const out = cents > 0 ? cents - Math.min(cents, corrections.get(r.transaction_id)?.leftOutCents ?? 0) : 0;
+      return r.in_spending ? [{ category: r.category, category_detailed: r.category_detailed, out_cents: out, in_cents: cents < 0 ? -cents : 0 }] : [];
+    });
+    const saved = [...corrections].map(([transaction_id, c]) => ({ transaction_id, left_out_cents: c.leftOutCents, for_transaction_id: c.forId }));
+    const query = (data: unknown[]) => {
+      const result = { data, error: null };
+      const chain: Record<string, unknown> = { then: (done: (value: unknown) => unknown) => Promise.resolve(result).then(done) };
+      for (const name of ["select", "eq", "order", "range", "limit"]) chain[name] = () => chain;
+      return chain;
+    };
+    const answers: Record<string, unknown[]> = { income_by_month: [{ month: "2026-12-01", income_cents: 200_000 }], spending_by_detailed_category: totals, spending_by_category: totals, my_transactions: rows };
+    const student = { studentId: "s", supabase: { rpc: (name: string) => query(answers[name] ?? []), from: (table: string) => query(table === "transaction_corrections" ? saved : []) } };
+    const result = await loadBudget(student as unknown as Parameters<typeof loadBudget>[0], 0, new Date("2027-01-10T17:00:00Z"), bills);
+    if (!result.ok) throw new Error(result.error.message);
+    const lines = [...result.value.needs, ...result.value.wants];
+    return { left: result.value.remainingCents, spent: lines.reduce((sum, line) => sum + line.amountCents, 0), answers: lines.flatMap((line) => line.answers) };
+  };
+  const answer = (bill: BillAnswer["bill"], monthlyCents: number): BillAnswer => ({ bill, coveredBy: "me", monthlyCents, dueDay: 1 });
+  const shop = row("market", 5, 8_000, "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES");
+  const zelle = row("landlord", 1, 120_000, "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER");
+  const phone = row("phone", 3, 4_500, "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_TELEPHONE");
+
+  it.each([
+    ["groceries", shop, answer("groceries", 30_000)],
+    ["rent by Zelle", zelle, answer("rent", 120_000)],
+    ["phone", phone, answer("phone", 4_500)],
+  ])("%s: every cent left out lowers the month by a cent, and no bill comes back", async (_, payment, bill) => {
+    const full = Number(payment.amount_cents);
+    expect(await load([payment], NO_CORRECTIONS, [bill])).toEqual({ left: 200_000 - full, spent: full, answers: [] });
+    for (const left of [1, full / 2, full - 1, full]) {
+      expect(await load([payment], leaving({ [payment.transaction_id]: left }), [bill])).toEqual({ left: 200_000 - full + left, spent: full - left, answers: [] });
+    }
+  });
+
+  it("a bill the bank never showed is still added", async () => {
+    const { spent: total, answers } = await load([shop], leaving({ market: 8_000 }), [answer("rent", 120_000)]);
+    expect(total).toBe(120_000);
+    expect(answers).toHaveLength(1);
   });
 });
 

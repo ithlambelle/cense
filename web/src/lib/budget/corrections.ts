@@ -33,7 +33,7 @@ export function withoutLeftOut<T extends Row>(rows: readonly T[], corrections: C
   });
 }
 
-type RefundRow = Row & { posted_on: string; merchant_name?: string | null; category: string | null; category_detailed: string | null };
+type RefundRow = Row & { posted_on: string; merchant_name?: string | null; category: string | null; category_detailed: string | null; in_spending: boolean };
 
 // The first word of a store's name, so "Uniqlo" and "UNIQLO Online" are one.
 function storeOf(row: RefundRow): string | null {
@@ -44,10 +44,11 @@ function storeOf(row: RefundRow): string | null {
 // How much of each payment the month's own refunds already gave back, in the
 // rows' order. A refund belongs to earlier purchases in its category: the
 // same store's (one of exactly its amount first, then the latest, until it is
-// used up), else any store's one purchase of exactly its amount.
+// used up), else any store's one purchase of exactly its amount. A move between
+// savings buckets is not spending, so it is neither.
 export function refundedCents(rows: readonly RefundRow[]): number[] {
   const refunded = rows.map(() => 0);
-  const refunds = rows.filter((row) => Number(row.amount_cents) < 0).sort((a, b) => a.posted_on.localeCompare(b.posted_on));
+  const refunds = rows.filter((row) => row.in_spending && Number(row.amount_cents) < 0).sort((a, b) => a.posted_on.localeCompare(b.posted_on));
   for (const refund of refunds) {
     const key = censeCategory(refund.category, refund.category_detailed);
     if (refund.category === null || key === null || refund.category === "INCOME" || refund.category.startsWith("TRANSFER")) continue;
@@ -56,7 +57,7 @@ export function refundedCents(rows: readonly RefundRow[]): number[] {
     const left = (index: number) => Number(rows[index].amount_cents) - refunded[index];
     const open = rows
       .map((_, index) => index)
-      .filter((index) => left(index) > 0 && rows[index].posted_on <= refund.posted_on && censeCategory(rows[index].category, rows[index].category_detailed) === key)
+      .filter((index) => rows[index].in_spending && left(index) > 0 && rows[index].posted_on <= refund.posted_on && censeCategory(rows[index].category, rows[index].category_detailed) === key)
       .sort((a, b) => Number(left(b) === back) - Number(left(a) === back) || rows[b].posted_on.localeCompare(rows[a].posted_on));
     const same = store === null ? [] : open.filter((index) => storeOf(rows[index]) === store);
     for (const index of same.length > 0 ? same : open.filter((index) => left(index) === back).slice(0, 1)) {
@@ -80,12 +81,21 @@ export function countableLeftOut(rows: readonly RefundRow[], corrections: Correc
 // spending_by_detailed_category() takes off all that was saved. What refunds
 // had already given back of it is put back here, so a line, the payments
 // behind it and the list all say the same.
-export function refundedTwice(rows: readonly (RefundRow & { in_spending: boolean })[], corrections: Corrections): DetailedTotal[] {
+export function refundedTwice(rows: readonly RefundRow[], corrections: Corrections): DetailedTotal[] {
   const lefts = countableLeftOut(rows, corrections);
   return rows.flatMap((row, index) => {
     const twice = row.in_spending && Number(row.amount_cents) > 0 ? leftOutCents(row, corrections) - lefts[index] : 0;
     return twice > 0 ? [{ category: row.category, categoryDetailed: row.category_detailed, outCents: twice, inCents: 0 }] : [];
   });
+}
+
+// What was taken off the totals, to add back when asking what the bank showed.
+// A $1,200 rent payment half paid back still shows that the rent was paid.
+export function takenOff(rows: readonly RefundRow[], corrections: Corrections): DetailedTotal[] {
+  const lefts = countableLeftOut(rows, corrections);
+  return rows.flatMap((row, index) =>
+    row.in_spending && Number(row.amount_cents) > 0 && lefts[index] > 0 ? [{ category: row.category, categoryDetailed: row.category_detailed, outCents: lefts[index], inCents: 0 }] : [],
+  );
 }
 
 // corrected: the student left some of it out, so it can be undone, even when a

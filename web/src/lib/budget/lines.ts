@@ -175,6 +175,7 @@ export function buildBudgetLines({
   month,
   incomeCents,
   totals,
+  bankTotals = totals,
   typed,
   setAsideCents,
   bills = [],
@@ -184,6 +185,9 @@ export function buildBudgetLines({
   // null when the month had no income
   incomeCents: number | null;
   totals: DetailedTotal[];
+  // Before anything the student left out: whether the bank showed a bill does
+  // not change when a friend pays some of it back.
+  bankTotals?: DetailedTotal[];
   typed: Partial<Record<LineKey, number>>;
   setAsideCents: number;
   // The safe-to-spend answers. Only read once the bank has sent something:
@@ -192,7 +196,7 @@ export function buildBudgetLines({
   hasBankData: boolean;
 }): BudgetLines {
   const spent = spendingByCategory(totals);
-  const fromAnswers = hasBankData ? billsFromAnswers(bills, totals) : {};
+  const fromAnswers = hasBankData ? billsFromAnswers(bills, bankTotals) : {};
   const line = (key: LineKey, label: string, group: LineGroup, bankCents: number | null): BudgetLine => {
     const answers = key === "income" ? [] : (fromAnswers[key] ?? []);
     return {
