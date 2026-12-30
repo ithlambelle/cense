@@ -14,7 +14,8 @@ import { useIsMounted } from "@/lib/use-is-mounted";
 import styles from "./welcome.module.css";
 
 // Created with Claude Code (2026-11-19). The first sign-in welcome (Flow 1,
-// Figma 821:8408), shown once to a new student by /start.
+// Figma 821:8408), shown once to a new student by /start or Welcome (/),
+// through lib/landing.ts.
 // W1 (821:8422): Penny floats in while the stars light one by one, then
 // "We're so glad you're here!". About 1.5 seconds later it moves on to W2 by
 // itself, and a tap anywhere moves on sooner.

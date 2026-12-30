@@ -91,7 +91,7 @@ describe("allowedNext", () => {
     "/learn/penny?answer=credit-score",
     "/learn/Credit",
     "/learn/a/b",
-    // First sign-in's screens: only /start decides who sees them.
+    // First sign-in's screens: only the landing (lib/landing.ts) decides who sees them.
     "/start/welcome",
     "/start/link-bank",
     "/start/next-step",

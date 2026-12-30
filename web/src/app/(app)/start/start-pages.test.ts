@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WelcomeFlow } from "@/components/first-login/welcome-flow";
 import { NextStepNoBank } from "@/components/first-login/next-step-no-bank";
 import { ConnectView } from "@/components/safe-to-spend/connect-view";
+import { WelcomeScreen } from "@/components/welcome/welcome-screen";
 
 // "server-only" refuses to load outside a server build; this test is the server.
 vi.mock("server-only", () => ({}));
@@ -58,8 +59,10 @@ import StartPage from "./page";
 import StartLinkBankPage from "./link-bank/page";
 import StartNextStepPage from "./next-step/page";
 import StartWelcomePage from "./welcome/page";
+import WelcomePage from "../../page";
 
 const PAGES: Record<string, () => Promise<unknown>> = {
+  "/": WelcomePage,
   "/start": StartPage,
   "/start/welcome": StartWelcomePage,
   "/start/link-bank": StartLinkBankPage,
@@ -140,6 +143,36 @@ describe("/start", () => {
         expect(trail.length, `${String(JSON.stringify(state))} from ${path}`).toBeLessThanOrEqual(3);
       }
     }
+  });
+});
+
+// Welcome (/) opened by a signed-in student: straight to the screen /start
+// would pick, in one redirect, never through /start (load speed, Dec 7).
+describe("/ signed in", () => {
+  it("lands where /start would, in one redirect, for every student whatever their profile and cards", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const snapshots = [
+      { applications: [], quiz: { kind: "quiz_unfinished" } },
+      { applications: [], quiz: { kind: "match" } },
+      { applications: [{ id: "a" }], quiz: { kind: "match" } },
+    ];
+    for (const state of [NEW, WELCOMED, null, "read fails"] as Profile[]) {
+      for (const shape of snapshots) {
+        profile = state;
+        snapshot = shape;
+        const fromWelcome = (await visit("/")).trail;
+        const fromStart = (await visit("/start")).trail;
+        expect(fromWelcome.at(-1), `${String(JSON.stringify(state))} ${JSON.stringify(shape)}`).toBe(fromStart.at(-1));
+        expect(fromWelcome).toHaveLength(2);
+      }
+    }
+  });
+
+  it("shows Welcome to a visitor who is not signed in", async () => {
+    profile = "signed out";
+    const { trail, screen } = await visit("/");
+    expect(trail).toEqual(["/"]);
+    expect(screen?.type).toBe(WelcomeScreen);
   });
 });
 

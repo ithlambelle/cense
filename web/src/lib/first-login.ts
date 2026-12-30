@@ -7,10 +7,11 @@ import type { Student } from "@/lib/api/auth";
 // bank (E1). profiles.welcomed_at (20261119100000_profiles_welcomed_at.sql)
 // is when they tapped "Let's go"; null means they have not seen it.
 //
-// Only /start asks. Every sign-in without a `next` lands there, so the
+// Only the ordinary landing asks (lib/landing.ts): /start, where every
+// sign-in without a `next` lands, and Welcome (/) opened signed in. So the
 // welcome comes at the first ordinary landing, and a student who signed up
 // from an email or an issuer link goes straight to that screen, never trapped
-// behind the welcome (they see it the next time they land on /start). The
+// behind the welcome (they see it the next time they land). The
 // flag lives in the database, not the browser, so a new phone or a cleared
 // browser never shows it twice.
 
