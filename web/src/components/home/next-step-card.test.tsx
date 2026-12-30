@@ -53,7 +53,7 @@ describe("NextStepCard", () => {
     track.mockClear();
     rerender(<NextStepCard step={nextStep(inputs())} />);
     expect(track).not.toHaveBeenCalled();
-    rerender(<NextStepCard step={nextStep(inputs({ goal: { preset: "emergency_fund", name: "Emergency fund", accepted: true } }))} />);
+    rerender(<NextStepCard step={nextStep(inputs({ goal: { preset: "emergency_fund", name: "Emergency fund", accepted: true, plan: "set", short: null } }))} />);
     expect(track).toHaveBeenCalledWith("next_step_viewed", { step: "your_goals" });
   });
 });
