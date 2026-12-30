@@ -18,7 +18,7 @@ vi.mock("@/lib/api-client/client", async (original) => ({
   apiRequest: (method: string, path: string) => apiRequest(method, path),
 }));
 
-import { ADVANCE_MS, WELCOME_COPY, WelcomeFlow } from "./welcome-flow";
+import { WELCOME_COPY, WelcomeFlow } from "./welcome-flow";
 import { STARS } from "./star-field";
 
 const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
@@ -34,6 +34,9 @@ afterEach(() => {
 
 describe("W1, We're so glad you're here", () => {
   it("shows Penny's hello and the stars, with no button to find", () => {
+    // The title is from when W1 had no visible button. It is kept as it was
+    // so this file merges cleanly with the open Penny animation change; W1
+    // now has one visible button, Continue, checked below.
     const { container } = render(<WelcomeFlow next="/start/link-bank" />);
     expect(heading()).toBe("We’re so glad you’re here!");
     expect(screen.getByText("Hi, I’m Penny.")).toBeTruthy();
@@ -42,22 +45,23 @@ describe("W1, We're so glad you're here", () => {
     );
     expect(container.querySelectorAll("[data-star]")).toHaveLength(8);
     expect(screen.queryByRole("button", { name: WELCOME_COPY.goAction })).toBeNull();
+    // One button, the white one W2 uses, and nothing else to tap.
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].textContent).toBe("Continue");
+    expect(buttons[0].className).toContain("bg-white");
   });
 
-  it("moves on to W2 by itself after about 1.5 seconds", () => {
+  // Ben, Dec 9: W1 moved on by itself after 1.5 seconds, too fast to take in.
+  it("never moves on by itself: the student reads, then taps Continue", () => {
     render(<WelcomeFlow next="/start/link-bank" />);
-    act(() => vi.advanceTimersByTime(ADVANCE_MS - 1));
+    act(() => vi.advanceTimersByTime(60_000));
     expect(heading()).toBe("We’re so glad you’re here!");
-    act(() => vi.advanceTimersByTime(1));
-    expect(heading()).toBe("Let’s make money make Cense!");
-    expect(ADVANCE_MS).toBe(1500);
-  });
-
-  it("moves on at once with a tap anywhere on the screen", () => {
-    render(<WelcomeFlow next="/start/link-bank" />);
-    act(() => vi.advanceTimersByTime(300));
+    expect(apiRequest).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(heading()).toBe("Let’s make money make Cense!");
+    // W2 has its own button and no second Continue.
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
   });
 
   it("lights the stars one by one, then turns each into its W2 place and state", () => {

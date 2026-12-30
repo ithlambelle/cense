@@ -55,12 +55,16 @@ test("a new student is welcomed once: W1, W2, Let's go, Link your bank, Skip for
   const email = uniqueEmail("first-login");
   await signUp(page, email, checkA11y, { welcome: true });
 
-  // W1: Penny's hello, then W2 by itself after about 1.5 seconds, no tap.
+  // W1: Penny's hello. It waits for the student (Ben, Dec 9: it used to move
+  // on by itself after 1.5 seconds), then Continue opens W2.
   await expect(page).toHaveURL(/\/start\/welcome$/);
   await expect(heading(page, W1)).toBeVisible();
   await expect(page.getByText("Hi, I’m Penny.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Let’s go" })).toHaveCount(0);
-  await expect(heading(page, W2)).toBeVisible({ timeout: 4000 });
+  await page.waitForTimeout(2500);
+  await expect(heading(page, W1)).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(heading(page, W2)).toBeVisible();
   await expect(page.getByText("First, link your bank so I can find your next step.")).toBeVisible();
   await checkA11y("first login: W2");
   // W2 waits for the student (Ben, on the W2 card).
@@ -68,8 +72,7 @@ test("a new student is welcomed once: W1, W2, Let's go, Link your bank, Skip for
   await expect(page).toHaveURL(/\/start\/welcome$/);
   await expect(heading(page, W2)).toBeVisible();
 
-  // A reload mid-welcome starts it again (nothing is saved until Let's go),
-  // and a tap anywhere on W1 moves on at once.
+  // A reload mid-welcome starts it again (nothing is saved until Let's go).
   await page.reload();
   await expect(heading(page, W1)).toBeVisible();
   await checkA11y("first login: W1");
@@ -169,7 +172,7 @@ test("a new student who signs up from a link goes straight there, and is welcome
   await expect(heading(page, W1)).toBeVisible();
 });
 
-test("with reduced motion the welcome shows its words with no movement, and still moves on", async ({ page }) => {
+test("with reduced motion the welcome shows its words with no movement, and Continue still moves on", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signUp(page, uniqueEmail("first-login-still"), async () => {}, { welcome: true });
   await expect(heading(page, W1)).toBeVisible();
@@ -178,7 +181,12 @@ test("with reduced motion the welcome shows its words with no movement, and stil
   );
   expect(still.length).toBeGreaterThan(8);
   expect(new Set(still)).toEqual(new Set(["none"]));
-  await expect(heading(page, W2)).toBeVisible({ timeout: 4000 });
+  // W1 waits for the student; its button is there at once, with no entrance.
+  const next = page.getByRole("button", { name: "Continue" });
+  await expect(next).toBeVisible();
+  expect(await next.evaluate((button) => getComputedStyle(button.parentElement!).animationName)).toBe("none");
+  await next.click();
+  await expect(heading(page, W2)).toBeVisible();
   const stillOnW2 = await page.evaluate(() =>
     [...document.querySelectorAll("main img, main h1, main button")].map((element) => getComputedStyle(element).animationName),
   );
