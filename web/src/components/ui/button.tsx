@@ -17,13 +17,10 @@ const baseButtonVariants = cva(
         // Button/Secondary (79:9), as in "Back to your plan" (144:2581): Amethyst text, no fill or border.
         secondary:
           "h-11 justify-center rounded-button px-6 text-button-s font-semibold text-violet hover:text-violet-hover active:text-violet-pressed disabled:opacity-40 aria-busy:opacity-100",
-        // "Compare side by side" (144:2785): white, Amethyst border, navy label.
+        // Button, Type=Secondary (371:2821, pressed 371:2843): white, Amethyst
+        // border and label. The one bordered button: no navy ones (Ben, Dec 30).
         outline:
-          "h-14 justify-center rounded-button border-[1.5px] border-violet bg-white px-6 text-button-s font-semibold text-navy hover:bg-off-white active:bg-off-white disabled:opacity-40 aria-busy:opacity-100",
-        // "I already have an account" on the welcome frame (397:1505): navy outline and label.
-        // Rectangular like every button: design made the 16px button canonical on 2026-10-24.
-        navyOutline:
-          "h-14 justify-center rounded-button border-[1.5px] border-navy bg-white px-6 text-button-s font-semibold text-navy hover:bg-off-white active:bg-off-white disabled:opacity-40 aria-busy:opacity-100",
+          "h-14 justify-center rounded-button border-[1.5px] border-violet bg-white px-6 text-button font-semibold text-violet hover:bg-violet/8 active:bg-violet/15 disabled:opacity-40 aria-busy:opacity-100",
         // "Log out" (144:3588) and the auth frames' supporting actions (397:1886).
         link: "h-auto min-h-11 justify-center rounded-none px-0 text-body-s text-violet underline underline-offset-2 hover:text-violet-hover",
         // Button, Type=On dark (371:2829, pressed 371:2851): the primary on a
@@ -58,8 +55,8 @@ const baseButtonVariants = cva(
 )
 
 // Merged with cn() so a caller's className wins over the variant's classes,
-// for links styled as buttons as well as for Button. Only the outline variants
-// have a border, so the label and chevron sit at the frame's exact insets.
+// for links styled as buttons as well as for Button. Only the outline variant
+// has a border, so the label and chevron sit at the frame's exact insets.
 function buttonVariants(...args: Parameters<typeof baseButtonVariants>): string {
   return cn(baseButtonVariants(...args))
 }

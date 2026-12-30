@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Created with Claude Code (2026-12-23). Saying a payment wasn't really
-// spending: the two-tap payback, a typed part, not spending at all, Undo, and
+// spending: the two-tap payback, a typed part, a transfer, Undo, and
 // a save that fails. Made-up payments.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,12 +93,12 @@ describe("SpendingSheet", () => {
     expect(track).toHaveBeenCalledWith("spending_corrected", { how: "typed" });
   });
 
-  it("not spending at all leaves out the whole payment", async () => {
+  it("a transfer between their own accounts leaves out the whole payment", async () => {
     await show({ ...START, moneyIn: [] });
     await tap(/Tatte/);
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect((screen.getByRole("button", { name: "Leave it out" }) as HTMLButtonElement).disabled).toBe(true);
-    await tap(/Not spending at all/);
+    await tap("This was a bank transfer");
     expect(api.saveCorrection).toHaveBeenCalledWith("2026-12-01", "c", { leftOutCents: 500 });
   });
 
@@ -111,6 +111,21 @@ describe("SpendingSheet", () => {
     expect((screen.getByRole("checkbox", { name: /Venmo/ }) as HTMLInputElement).checked).toBe(true);
     expect(router.refresh).not.toHaveBeenCalled();
     expect(track).not.toHaveBeenCalled();
+  });
+
+  it("a transfer being saved shows on its own button, and neither can be pressed again", async () => {
+    let finish: (value: unknown) => void = () => {};
+    api.saveCorrection.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await show();
+    await tap(/Lucia/);
+    await tap("This was a bank transfer");
+    const busy = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-busy");
+    expect([busy("This was a bank transfer"), busy("Leave out $120")]).toEqual(["true", null]);
+    await tap("This was a bank transfer");
+    await tap("Leave out $120");
+    await act(async () => finish(ok(AFTER)));
+    expect(api.saveCorrection).toHaveBeenCalledTimes(1);
+    expect(api.saveCorrection).toHaveBeenCalledWith("2026-12-01", "d", { leftOutCents: 12_000 });
   });
 
   it("two quick taps save once", async () => {
@@ -142,7 +157,7 @@ describe("SpendingSheet", () => {
     expect(screen.queryByRole("button", { name: /Lucia/ })).toBeNull();
     expect(screen.getByText("Refunded")).toBeTruthy();
     await tap(/Tatte/);
-    await tap(/Not spending at all/);
+    await tap("This was a bank transfer");
     expect(api.saveCorrection).toHaveBeenCalledWith("2026-12-01", "c", { leftOutCents: 300 });
   });
 

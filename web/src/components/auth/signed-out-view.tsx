@@ -30,7 +30,7 @@ export function SignedOutView({ passwordOnly = false }: { passwordOnly?: boolean
         <p className="text-body-m text-indigo-black">Sign in to see your cards and reminders.</p>
         <div className="flex-1" />
         {passwordOnly ? null : <GoogleButton href={googleSignInPath(ROUTES.home)} />}
-        <Link href={ROUTES.signIn} className={buttonVariants({ variant: "outline", className: "text-button text-violet" })}>
+        <Link href={ROUTES.signIn} className={buttonVariants({ variant: "outline" })}>
           Continue with email
         </Link>
       </main>

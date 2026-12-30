@@ -50,8 +50,6 @@ export function LogOutButton() {
     <div className="flex flex-col items-start gap-2">
       <Button
         variant="outline"
-        chevron={false}
-        className="text-button text-violet"
         onClick={() => logOut("log-out")}
         disabled={pending !== null}
         pending={pending === "log-out"}

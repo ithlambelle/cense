@@ -53,7 +53,7 @@ export function SnoozedView({
             </p>
           </section>
           <div className="flex-1" />
-          <Link href={ROUTES.updates} className={buttonVariants({ variant: "outline", className: "text-violet text-button" })}>
+          <Link href={ROUTES.updates} className={buttonVariants({ variant: "outline" })}>
             Back to Updates
           </Link>
         </main>

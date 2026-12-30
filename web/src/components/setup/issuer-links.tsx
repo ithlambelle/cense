@@ -11,7 +11,6 @@ import type { MouseEvent } from "react";
 
 import { ButtonChevron, buttonVariants } from "@/components/ui/button";
 import type { Issuer } from "@/lib/cards/issuers";
-import { cn } from "@/lib/utils";
 
 export function IssuerLinks({ issuer, confirmHref }: { issuer: Issuer; confirmHref: string }) {
   const router = useRouter();
@@ -38,7 +37,7 @@ export function IssuerLinks({ issuer, confirmHref }: { issuer: Issuer; confirmHr
         target="_blank"
         rel="noopener noreferrer"
         onClick={moveOn}
-        className={cn(buttonVariants({ variant: "outline" }), "text-button text-violet")}
+        className={buttonVariants({ variant: "outline" })}
       >
         Open {issuer.site.label}
       </a>
